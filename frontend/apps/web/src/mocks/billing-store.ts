@@ -653,13 +653,6 @@ export function completeMockPayment(
     wallet.billingStatus = 'active';
     setWorkspaceBilling(workspaceId, { billingStatus: 'active' });
   }
-  if (!wallet.paymentMethod) {
-    wallet.paymentMethod = {
-      providerPaymentMethodId: `pm_${paymentId}`,
-      cardMask: '**** 4242',
-      type: 'bank_card',
-    };
-  }
   payment.receiptId = `yookassa-receipt-${paymentId.slice(-8)}`;
   const txId = nextId('tx01', String(state.transactions.length + 20));
   const tx: Transaction = {

@@ -2,6 +2,7 @@ package ru.posts.api.billing;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
+import static com.github.tomakehurst.wiremock.client.WireMock.notContaining;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
@@ -148,7 +149,7 @@ class BillingYooKassaIT {
         assertThat(payment.getWorkspaceId()).isEqualTo(workspaceId);
 
         yookassa.verify(postRequestedFor(urlPathEqualTo("/payments"))
-                .withRequestBody(containing("\"save_payment_method\":true"))
+                .withRequestBody(notContaining("save_payment_method"))
                 .withRequestBody(containing(workspaceId.toString())));
     }
 

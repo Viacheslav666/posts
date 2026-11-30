@@ -63,7 +63,8 @@ export function AutopayForm({ workspaceId, canManage }: AutopayFormProps) {
     if (!query.data) {
       return;
     }
-    setEnabled(Boolean(query.data.enabled));
+    const methodSaved = Boolean(query.data.paymentMethod?.providerPaymentMethodId);
+    setEnabled(Boolean(query.data.enabled) && methodSaved);
     setThresholdRub(String(kopecksToRubles(query.data.thresholdKopecks ?? 10_000)));
     setTopupRub(String(kopecksToRubles(query.data.topupAmountKopecks ?? 50_000)));
   }, [query.data]);
@@ -78,6 +79,7 @@ export function AutopayForm({ workspaceId, canManage }: AutopayFormProps) {
 
   const cardMask = query.data?.paymentMethod?.cardMask;
   const hasMethod = Boolean(query.data?.paymentMethod?.providerPaymentMethodId);
+  const autopayOn = enabled && hasMethod;
 
   return (
     <section className="space-y-4 rounded-xl border border-border p-4" data-testid="billing-autopay">
@@ -89,9 +91,14 @@ export function AutopayForm({ workspaceId, canManage }: AutopayFormProps) {
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="text-sm font-medium text-foreground">{t('enabled')}</p>
-          <p className="text-xs text-muted-foreground">
-            {hasMethod ? t('card', { mask: cardMask ?? '—' }) : t('noCard')}
+          <p className="text-xs text-muted-foreground" data-testid="billing-autopay-status">
+            {autopayOn ? t('statusOn') : hasMethod ? t('statusOff') : t('noCard')}
           </p>
+          {hasMethod ? (
+            <p className="text-xs text-muted-foreground" data-testid="billing-autopay-card">
+              {cardMask ? t('card', { mask: cardMask }) : t('cardSaved')}
+            </p>
+          ) : null}
         </div>
         <Switch
           id="billing-autopay-enabled"

@@ -38,6 +38,15 @@ public class YooKassaProperties {
 
     private boolean receiptEnabled = true;
 
+    /**
+     * When true, {@code createPayment} sends {@code save_payment_method: true}. Default false: shops
+     * without recurring payments (for example a self-employed YooKassa shop) reject that field with
+     * HTTP 403. Bound like {@link #receiptEnabled} from
+     * {@code POSTS_BILLING_YOOKASSA_SAVE_PAYMENT_METHOD} or
+     * {@code POSTS_BILLING_YOOKASSA_SAVEPAYMENTMETHOD}.
+     */
+    private boolean savePaymentMethod = false;
+
     private int vatCode = 1;
 
     public String shopId() {
@@ -102,6 +111,14 @@ public class YooKassaProperties {
 
     public void setReceiptEnabled(boolean receiptEnabled) {
         this.receiptEnabled = receiptEnabled;
+    }
+
+    public boolean savePaymentMethod() {
+        return savePaymentMethod;
+    }
+
+    public void setSavePaymentMethod(boolean savePaymentMethod) {
+        this.savePaymentMethod = savePaymentMethod;
     }
 
     public int vatCode() {

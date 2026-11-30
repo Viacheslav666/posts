@@ -101,7 +101,8 @@ public class BillingPaymentProcessor {
         }
         String paymentMethodId = null;
         String cardMask = null;
-        if (verified.paymentMethod() != null && verified.paymentMethod().id() != null) {
+        // A payment_method id with saved=false/absent cannot be charged again. Ignore it.
+        if (reusablePaymentMethod(verified)) {
             paymentMethodId = verified.paymentMethod().id();
             Map<String, Object> metadata =
                     new HashMap<>(payment.getMetadata() == null ? Map.of() : payment.getMetadata());
@@ -239,6 +240,17 @@ public class BillingPaymentProcessor {
                 "payment:" + payment.getId() + ":credit",
                 payment.getId(),
                 "YooKassa " + (payment.getPurpose() == null ? "payment" : payment.getPurpose()));
+    }
+
+    static boolean reusablePaymentMethod(PaymentResponse verified) {
+        if (verified == null || verified.paymentMethod() == null) {
+            return false;
+        }
+        if (!Boolean.TRUE.equals(verified.paymentMethod().saved())) {
+            return false;
+        }
+        String id = verified.paymentMethod().id();
+        return id != null && !id.isBlank();
     }
 
     private void savePaymentMethod(UUID workspaceId, String paymentMethodId, String cardMask, UUID paymentId) {

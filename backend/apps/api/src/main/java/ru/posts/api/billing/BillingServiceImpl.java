@@ -263,10 +263,7 @@ public class BillingServiceImpl implements BillingService {
             yooPayment = yooKassaClient.createPayment(
                     new CreatePaymentRequest(yooAmount, description, metadata, receipt), yooIdempotenceKey);
         } catch (YooKassaException ex) {
-            throw new ApiException(
-                    HttpStatus.BAD_GATEWAY,
-                    ProblemCodes.PAYMENT_PROVIDER_ERROR,
-                    "YooKassa payment failed: " + ex.getMessage());
+            throw paymentProviderError(ex);
         }
         return persistPendingPayment(
                 paymentId,
@@ -340,10 +337,7 @@ public class BillingServiceImpl implements BillingService {
             yooPayment = yooKassaClient.createPayment(
                     new CreatePaymentRequest(yooAmount, description, metadata, receipt), yooIdempotenceKey);
         } catch (YooKassaException ex) {
-            throw new ApiException(
-                    HttpStatus.BAD_GATEWAY,
-                    ProblemCodes.PAYMENT_PROVIDER_ERROR,
-                    "YooKassa payment failed: " + ex.getMessage());
+            throw paymentProviderError(ex);
         }
         return persistPendingPayment(
                 paymentId,
@@ -693,13 +687,13 @@ public class BillingServiceImpl implements BillingService {
         access.requirePermission(workspaceId, userId, "billing.view");
         AutopaySettingsEntity settings =
                 autopaySettingsRepository.findById(workspaceId).orElse(null);
-        if (settings != null && settings.getProviderPaymentMethodId() != null) {
+        if (settings != null && hasSavedMethod(settings.getProviderPaymentMethodId())) {
             return new BillingDtos.PaymentMethod(
                     settings.getProviderPaymentMethodId(), settings.getCardMask(), "bank_card");
         }
         return subscriptionRepository
                 .findFirstByWorkspaceIdOrderByCreatedAtDesc(workspaceId)
-                .filter(s -> s.getProviderPaymentMethodId() != null)
+                .filter(s -> hasSavedMethod(s.getProviderPaymentMethodId()))
                 .map(s -> new BillingDtos.PaymentMethod(s.getProviderPaymentMethodId(), null, "bank_card"))
                 .orElse(null);
     }
@@ -996,7 +990,7 @@ public class BillingServiceImpl implements BillingService {
 
     private BillingDtos.AutopaySettings toAutopayDto(AutopaySettingsEntity settings) {
         BillingDtos.PaymentMethod method = null;
-        if (settings.getProviderPaymentMethodId() != null) {
+        if (hasSavedMethod(settings.getProviderPaymentMethodId())) {
             method = new BillingDtos.PaymentMethod(
                     settings.getProviderPaymentMethodId(), settings.getCardMask(), "bank_card");
         }
@@ -1007,6 +1001,31 @@ public class BillingServiceImpl implements BillingService {
                 settings.getTopupAmountKopecks(),
                 method,
                 settings.getLastTriggeredAt());
+    }
+
+    /**
+     * YooKassa 4xx becomes HTTP 400 with the provider description. Other failures stay 502.
+     * The detail is a single sentence, not a stack trace.
+     */
+    static ApiException paymentProviderError(YooKassaException ex) {
+        int upstream = ex.httpStatus() == null ? 0 : ex.httpStatus();
+        HttpStatus status = upstream >= 400 && upstream < 500 ? HttpStatus.BAD_REQUEST : HttpStatus.BAD_GATEWAY;
+        return new ApiException(status, ProblemCodes.PAYMENT_PROVIDER_ERROR, readableProviderDetail(ex.getMessage()));
+    }
+
+    private static String readableProviderDetail(String message) {
+        if (message == null || message.isBlank()) {
+            return "YooKassa payment failed";
+        }
+        String compact = message.replaceAll("\\s+", " ").trim();
+        if (compact.length() > 400) {
+            compact = compact.substring(0, 400).trim();
+        }
+        return "YooKassa payment failed: " + compact;
+    }
+
+    private static boolean hasSavedMethod(String providerPaymentMethodId) {
+        return providerPaymentMethodId != null && !providerPaymentMethodId.isBlank();
     }
 
     private static String blankToNull(String value) {

@@ -4,10 +4,12 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.notContaining;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
@@ -44,7 +46,12 @@ class YooKassaClientWireMockTest {
     }
 
     @Test
-    void createPaymentSendsAuthIdempotenceSaveMethodAndReceipt() {
+    void savePaymentMethodDefaultsToFalse() {
+        assertThat(new YooKassaProperties().savePaymentMethod()).isFalse();
+    }
+
+    @Test
+    void createPaymentOmitsSavePaymentMethodByDefault() {
         wireMock.stubFor(
                 com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/payments"))
                         .willReturn(
@@ -84,11 +91,83 @@ class YooKassaClientWireMockTest {
                 .withHeader("Authorization", equalTo(expectedAuth))
                 .withHeader("Idempotence-Key", equalTo("idem-key-create-0001"))
                 .withRequestBody(containing("\"capture\":true"))
-                .withRequestBody(containing("\"save_payment_method\":true"))
+                .withRequestBody(notContaining("save_payment_method"))
                 .withRequestBody(containing("\"return_url\""))
                 .withRequestBody(containing("\"receipt\""))
                 .withRequestBody(containing("owner@example.com"))
                 .withRequestBody(containing("workspace_id")));
+    }
+
+    @Test
+    void createPaymentIncludesSavePaymentMethodWhenEnabled() {
+        YooKassaProperties properties = new YooKassaProperties();
+        properties.setShopId(SHOP_ID);
+        properties.setSecretKey(SECRET_KEY);
+        properties.setBaseUrl(wireMock.baseUrl());
+        properties.setReturnUrl("http://localhost:3000/billing/return");
+        properties.setSavePaymentMethod(true);
+        YooKassaClient savingClient = new YooKassaClient(properties, new ObjectMapper());
+
+        wireMock.stubFor(
+                com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/payments"))
+                        .willReturn(
+                                aResponse()
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                """
+                                {
+                                  "id": "test-payment-id-save",
+                                  "status": "pending",
+                                  "paid": false,
+                                  "amount": {"value": "390.00", "currency": "RUB"},
+                                  "confirmation": {
+                                    "type": "redirect",
+                                    "confirmation_url": "https://yookassa.test/confirm/save"
+                                  }
+                                }
+                                """)));
+
+        Amount amount = new Amount("390.00", "RUB");
+        CreatePaymentRequest request = new CreatePaymentRequest(amount, "Старт / месяц", null, null);
+        PaymentResponse response = savingClient.createPayment(request, "idem-key-save-0001");
+
+        assertThat(response.id()).isEqualTo("test-payment-id-save");
+        wireMock.verify(postRequestedFor(urlPathEqualTo("/payments"))
+                .withHeader("Idempotence-Key", equalTo("idem-key-save-0001"))
+                .withRequestBody(containing("\"save_payment_method\":true")));
+    }
+
+    @Test
+    void createPaymentMaps4xxToReadableMessage() {
+        wireMock.stubFor(
+                com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/payments"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(403)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                """
+                                {
+                                  "type": "error",
+                                  "code": "forbidden",
+                                  "description": "This store can't make recurring payments",
+                                  "parameter": "save_payment_method"
+                                }
+                                """)));
+
+        Amount amount = new Amount("390.00", "RUB");
+        CreatePaymentRequest request = new CreatePaymentRequest(amount, "Пополнение", null, null);
+
+        assertThatThrownBy(() -> client.createPayment(request, "idem-key-403"))
+                .isInstanceOf(YooKassaException.class)
+                .satisfies(ex -> {
+                    YooKassaException yoo = (YooKassaException) ex;
+                    assertThat(yoo.httpStatus()).isEqualTo(403);
+                    assertThat(yoo.getMessage())
+                            .isEqualTo("YooKassa HTTP 403: This store can't make recurring payments");
+                    assertThat(yoo.getMessage()).doesNotContain("parameter");
+                    assertThat(yoo.getMessage()).doesNotContain("\tat ");
+                });
     }
 
     @Test

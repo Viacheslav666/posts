@@ -34,6 +34,7 @@ posts:
     yookassa:
       shop-id: test-shop-id-00000000
       secret-key: test-secret-key-not-a-real-credential
+      save-payment-method: false
       # base-url overridden in WireMock ITs; dead default is fine for RBAC matrix (≠401/403)
       webhook-ip-cidrs:
         - 127.0.0.1/32
