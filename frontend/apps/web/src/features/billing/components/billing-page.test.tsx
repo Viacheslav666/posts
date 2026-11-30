@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { patchWallet } from '@/mocks/billing-store';
+import { patchWallet, resetBillingStore } from '@/mocks/billing-store';
 import { PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
 import { setAccessToken } from '@/shared/api-client';
 import type { PermissionAction } from '@/shared/lib/permissions';
@@ -66,6 +66,37 @@ describe('BillingPage (FE-10b)', () => {
 
     expect(await screen.findByTestId('billing-frozen-alert', {}, { timeout: 10_000 })).toBeInTheDocument();
     expect(screen.queryByTestId('billing-low-balance-alert')).not.toBeInTheDocument();
+  });
+
+  it('does not claim autopay or a saved card when none is stored', async () => {
+    canMap['billing.view'] = true;
+    canMap['billing.manage'] = true;
+    resetBillingStore();
+    patchWallet(PERSONAL_WORKSPACE_ID, { paymentMethod: null });
+
+    renderWithProviders(<BillingPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+
+    expect(await screen.findByTestId('billing-balance', {}, { timeout: 10_000 })).toBeInTheDocument();
+    expect(await screen.findByTestId('billing-autopay-status')).toHaveTextContent(
+      'Сохранённой карты нет, автоплатёж недоступен.',
+    );
+    expect(screen.queryByTestId('billing-autopay-card')).not.toBeInTheDocument();
+    expect(screen.queryByText('Автоплатёж включён')).not.toBeInTheDocument();
+    expect(screen.getByTestId('billing-autopay-switch')).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('shows a saved card without claiming autopay is on', async () => {
+    canMap['billing.view'] = true;
+    canMap['billing.manage'] = true;
+    resetBillingStore();
+
+    renderWithProviders(<BillingPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+
+    expect(await screen.findByTestId('billing-balance', {}, { timeout: 10_000 })).toBeInTheDocument();
+    expect(await screen.findByTestId('billing-autopay-card')).toHaveTextContent('**** 4242');
+    expect(screen.getByTestId('billing-autopay-status')).toHaveTextContent('Автоплатёж выключен');
+    expect(screen.queryByText('Автоплатёж включён')).not.toBeInTheDocument();
+    expect(screen.getByTestId('billing-autopay-switch')).toHaveAttribute('aria-checked', 'false');
   });
 
   it('creates YooKassa checkout and navigates to return URL', async () => {

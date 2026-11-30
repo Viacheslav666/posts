@@ -1,5 +1,6 @@
 package ru.posts.yookassa;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.Map;
@@ -55,7 +56,9 @@ public class YooKassaClient {
         if (request.description() != null && !request.description().isBlank()) {
             body.put("description", request.description());
         }
-        body.put("save_payment_method", true);
+        if (properties.savePaymentMethod()) {
+            body.put("save_payment_method", true);
+        }
         Map<String, String> metadata = request.metadata();
         if (metadata != null && !metadata.isEmpty()) {
             body.set("metadata", objectMapper.valueToTree(metadata));
@@ -145,9 +148,36 @@ public class YooKassaClient {
         }
     }
 
-    private static YooKassaException mapHttpError(RestClientResponseException ex) {
+    private YooKassaException mapHttpError(RestClientResponseException ex) {
         int status = ex.getStatusCode().value();
-        return new YooKassaException("YooKassa HTTP " + status + ": " + ex.getResponseBodyAsString(), status, ex);
+        String description = readErrorDescription(ex.getResponseBodyAsString());
+        String message = description == null || description.isBlank()
+                ? "YooKassa HTTP " + status
+                : "YooKassa HTTP " + status + ": " + description;
+        return new YooKassaException(message, status, ex);
+    }
+
+    /** YooKassa error {@code description}, or a short plain body. Never a stack trace. */
+    private String readErrorDescription(String body) {
+        if (body == null || body.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode node = objectMapper.readTree(body);
+            JsonNode description = node.get("description");
+            if (description != null
+                    && description.isTextual()
+                    && !description.asText().isBlank()) {
+                return description.asText().trim();
+            }
+        } catch (Exception ignored) {
+            // Non-JSON body: keep a shortened plain text below.
+        }
+        String compact = body.replaceAll("\\s+", " ").trim();
+        if (compact.isEmpty()) {
+            return null;
+        }
+        return compact.length() > 240 ? compact.substring(0, 240).trim() : compact;
     }
 
     private static String trimTrailingSlash(String url, String fallback) {

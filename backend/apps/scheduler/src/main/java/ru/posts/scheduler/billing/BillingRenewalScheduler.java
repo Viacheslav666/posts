@@ -74,7 +74,7 @@ public class BillingRenewalScheduler {
                         JOIN users u ON u.id = w.owner_user_id
                         WHERE s.status = 'active'
                           AND s.cancel_at_period_end = FALSE
-                          AND s.provider_payment_method_id IS NOT NULL
+                          AND NULLIF(btrim(s.provider_payment_method_id), '') IS NOT NULL
                           AND s.period_end >= :fromTs
                           AND s.period_end < :toTs
                         """)
@@ -101,6 +101,9 @@ public class BillingRenewalScheduler {
             if (row.periodEnd().isAfter(now.plus(1, ChronoUnit.DAYS).plus(12, ChronoUnit.HOURS))) {
                 continue;
             }
+            if (!SavedPaymentMethods.present(row.providerPaymentMethodId())) {
+                continue;
+            }
             attempted++;
             if (!chargeRenewal(row, now)) {
                 failed++;
@@ -111,6 +114,9 @@ public class BillingRenewalScheduler {
     }
 
     private boolean chargeRenewal(SubscriptionRow row, Instant now) {
+        if (!SavedPaymentMethods.present(row.providerPaymentMethodId())) {
+            return true;
+        }
         String period = row.billingPeriod() == null ? "month" : row.billingPeriod();
         BigDecimal amount = "year".equals(period) ? row.priceYear() : row.priceMonth();
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {

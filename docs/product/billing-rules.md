@@ -59,8 +59,8 @@
 ## 4. Пополнение и ЮKassa
 
 - Провайдер: **ЮKassa** (карта, СБП и др.); чеки **54-ФЗ**.
-- Checkout создаёт платёж `purpose=topup` с `save_payment_method`.
-- Вебхук `payment.succeeded` → credit ledger (`kind=payment`) + разморозка при необходимости.
+- Checkout создаёт платёж `purpose=topup`. Поле `save_payment_method` уходит в ЮKassa только при `posts.billing.yookassa.save-payment-method=true` (env `POSTS_BILLING_YOOKASSA_SAVE_PAYMENT_METHOD`, по умолчанию false). Магазин без автоплатежей отклоняет это поле с HTTP 403.
+- Вебхук `payment.succeeded` → credit ledger (`kind=payment`) + разморозка при необходимости, даже если `payment_method.saved` равен false или отсутствует. Способ оплаты сохраняется только при `saved=true`. Автоплатёж и автопродление не создают списание, если сохранённого метода нет.
 - Идемпотентность: `Idempotence-Key` + unique `provider_payment_id`.
 
 ---

@@ -63,7 +63,7 @@ public class BillingAutopayScheduler {
                         JOIN workspaces ws ON ws.id = a.workspace_id AND ws.deleted_at IS NULL
                         JOIN users u ON u.id = ws.owner_user_id
                         WHERE a.enabled = TRUE
-                          AND a.provider_payment_method_id IS NOT NULL
+                          AND NULLIF(btrim(a.provider_payment_method_id), '') IS NOT NULL
                           AND w.balance_kopecks < a.threshold_kopecks
                           AND (a.last_triggered_at IS NULL
                                OR a.last_triggered_at < :dayStart)
@@ -84,6 +84,9 @@ public class BillingAutopayScheduler {
         int ok = 0;
         int fail = 0;
         for (AutopayRow row : due) {
+            if (!SavedPaymentMethods.present(row.providerPaymentMethodId())) {
+                continue;
+            }
             if (charge(row, today)) {
                 ok++;
             } else {
@@ -94,6 +97,9 @@ public class BillingAutopayScheduler {
     }
 
     private boolean charge(AutopayRow row, LocalDate today) {
+        if (!SavedPaymentMethods.present(row.providerPaymentMethodId())) {
+            return true;
+        }
         String idempotenceKey = "autopay:" + row.workspaceId() + ":" + today;
         // Skip if payment with this idempotence already exists
         Integer exists = jdbc.sql("SELECT 1 FROM payments WHERE idempotence_key = :k LIMIT 1")

@@ -172,6 +172,8 @@ posts:
       secret-key: ${POSTS_YOOKASSA_SECRET_KEY:test-secret-key-not-a-real-credential}
       base-url: ${POSTS_YOOKASSA_BASE_URL:https://api.yookassa.ru/v3}
       return-url: ${POSTS_YOOKASSA_RETURN_URL:http://localhost:3000/billing/return}
+      # false omits save_payment_method. Shops without recurring payments reject that field with HTTP 403.
+      save-payment-method: ${POSTS_BILLING_YOOKASSA_SAVE_PAYMENT_METHOD:${POSTS_BILLING_YOOKASSA_SAVEPAYMENTMETHOD:false}}
 
 logging:
   level:
