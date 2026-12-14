@@ -23,9 +23,9 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.core.task.support.TaskExecutorAdapter;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import ru.posts.publisher.vk.VkApiCallThrottle;
 import ru.posts.ratelimit.SocialRateLimiter;
 import ru.posts.social.api.ApiCallThrottle;
+import ru.posts.social.vk.VkApiCallThrottle;
 
 @Configuration
 @EnableConfigurationProperties(PublisherProperties.class)

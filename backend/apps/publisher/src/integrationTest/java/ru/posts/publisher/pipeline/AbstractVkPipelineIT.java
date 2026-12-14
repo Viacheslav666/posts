@@ -60,6 +60,11 @@ abstract class AbstractVkPipelineIT {
         registry.add("posts.social.vk.token-url", () -> emulator().baseUrl() + "/oauth2/auth");
         registry.add("posts.social.vk.read-timeout", () -> "5s");
         registry.add("posts.ratelimit.enabled", () -> "true");
+        // Production VK token budget is 3/s. A story is two method calls, and these tests redeliver
+        // in the same second, so the suite uses the same headroom as the Telegram IT limits.
+        registry.add("posts.ratelimit.networks.vk.global-per-second", () -> "500");
+        registry.add("posts.ratelimit.networks.vk.token-per-second", () -> "500");
+        registry.add("posts.ratelimit.networks.vk.chat-per-minute", () -> "10000");
         registry.add("posts.publisher.prefetch", () -> "50");
         registry.add("posts.publisher.publish-timeout", () -> "30s");
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "20");

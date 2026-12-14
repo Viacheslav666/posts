@@ -6,13 +6,19 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
+import ru.posts.api.error.ApiException;
+import ru.posts.social.api.ApiCallThrottle;
+import ru.posts.social.api.ErrorClass;
+import ru.posts.social.api.SocialApiException;
 
 class SocialConnectClientTest {
 
@@ -158,7 +164,7 @@ class SocialConnectClientTest {
                 .expect(requestTo(VK_API + "/method/users.get"))
                 .andRespond(withSuccess("{\"response\":[{\"id\":9}]}", MediaType.APPLICATION_JSON));
 
-        List<SocialConnectClient.RemoteChannel> targets = client.listVkAdminTargets("user-token");
+        List<SocialConnectClient.RemoteChannel> targets = client.listVkAdminTargets("user-token", "vk-user:9");
         assertThat(targets).hasSize(2);
         assertThat(targets.get(0).groupToken()).isNull();
         assertThat(targets.get(0).title()).isEqualTo("G");
@@ -191,9 +197,80 @@ class SocialConnectClientTest {
         emulatorServer.verify();
     }
 
+    @Test
+    void vkMethodCallsUseTheAccountKeyAndTokenRefreshDoesNot() {
+        List<String> seen = new ArrayList<>();
+        ApiCallThrottle throttle = (ctx, method) -> {
+            String key = ctx.socialAccountId() != null ? ctx.socialAccountId().toString() : ctx.externalId();
+            seen.add(method + ":" + key);
+        };
+        RestClient.Builder socialBuilder = RestClient.builder().baseUrl("http://emulator:8090");
+        MockRestServiceServer social =
+                MockRestServiceServer.bindTo(socialBuilder).build();
+        RestClient.Builder vkBuilder = RestClient.builder().baseUrl(VK_API);
+        MockRestServiceServer vk = MockRestServiceServer.bindTo(vkBuilder).build();
+        SocialConnectClient throttled =
+                new SocialConnectClientForTest(properties, socialBuilder.build(), vkBuilder.build(), throttle);
+
+        social.expect(requestTo(VK_ID_TOKEN))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess(
+                        """
+                        {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"user_id":"42","state":"state-32-chars-aaaaaaaaaaaa"}
+                        """,
+                        MediaType.APPLICATION_JSON));
+        throttled.refreshVk("old-rt", "device-1", "state-32-chars-aaaaaaaaaaaa");
+        assertThat(seen).isEmpty();
+
+        vk.expect(requestTo(VK_API + "/method/groups.get"))
+                .andRespond(withSuccess("{\"response\":{\"count\":0,\"items\":[]}}", MediaType.APPLICATION_JSON));
+        vk.expect(requestTo(VK_API + "/method/users.get"))
+                .andRespond(
+                        withSuccess("{\"error\":{\"error_code\":5,\"error_msg\":\"no\"}}", MediaType.APPLICATION_JSON));
+        throttled.listVkAdminTargets("user-token", "vk-user:42");
+        assertThat(seen).containsExactly("groups.get:vk-user:42", "users.get:vk-user:42");
+
+        vk.reset();
+        seen.clear();
+        UUID accountId = UUID.fromString("019a0000-0000-7000-8000-0000000000aa");
+        vk.expect(requestTo(VK_API + "/method/groups.getById"))
+                .andRespond(withSuccess("{\"response\":[{\"id\":1}]}", MediaType.APPLICATION_JSON));
+        assertThat(throttled
+                        .callVk(
+                                "groups.getById",
+                                java.util.Map.of("access_token", "t", "group_id", "1"),
+                                accountId.toString())
+                        .ok())
+                .isTrue();
+        assertThat(seen).containsExactly("groups.getById:" + accountId);
+
+        ApiCallThrottle deny = (ctx, method) -> {
+            throw new SocialApiException(
+                    ErrorClass.RATE_LIMITED,
+                    "VK rate limit",
+                    429,
+                    java.time.Duration.ofSeconds(1),
+                    null,
+                    "6",
+                    method,
+                    null,
+                    "rate_limited");
+        };
+        SocialConnectClient denied =
+                new SocialConnectClientForTest(properties, socialBuilder.build(), vkBuilder.build(), deny);
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> denied.callVk("users.get", java.util.Map.of("access_token", "t"), "vk-user:42"))
+                .isInstanceOf(ApiException.class);
+    }
+
     static final class SocialConnectClientForTest extends SocialConnectClient {
         SocialConnectClientForTest(ChannelProperties properties, RestClient social, RestClient vkApi) {
-            super(properties);
+            this(properties, social, vkApi, ApiCallThrottle.NONE);
+        }
+
+        SocialConnectClientForTest(
+                ChannelProperties properties, RestClient social, RestClient vkApi, ApiCallThrottle throttle) {
+            super(properties, throttle);
             inject(social, vkApi);
         }
 

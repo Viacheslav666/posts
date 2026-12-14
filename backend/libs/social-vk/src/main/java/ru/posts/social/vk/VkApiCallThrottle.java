@@ -1,4 +1,4 @@
-package ru.posts.publisher.vk;
+package ru.posts.social.vk;
 
 import java.time.Duration;
 import ru.posts.ratelimit.RateLimitDecision;
@@ -32,12 +32,19 @@ public final class VkApiCallThrottle implements ApiCallThrottle {
                 ErrorClass.RATE_LIMITED, "VK rate limit", 429, wait, null, "6", method, null, "rate_limited");
     }
 
+    /**
+     * Account id, else channel id, else an explicit external key (connect, before the account row
+     * exists). Never the network name, so two tokens do not share one bucket.
+     */
     static String key(ChannelContext ctx) {
         if (ctx != null && ctx.socialAccountId() != null) {
             return ctx.socialAccountId().toString();
         }
         if (ctx != null && ctx.channelId() != null) {
             return ctx.channelId().toString();
+        }
+        if (ctx != null && ctx.externalId() != null && !ctx.externalId().isBlank()) {
+            return ctx.externalId();
         }
         return "vk-unscoped";
     }

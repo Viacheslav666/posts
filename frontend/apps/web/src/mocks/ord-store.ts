@@ -17,6 +17,7 @@ import type {
 
 import { buildOrdReportsCsv } from '@/features/ord/model/report-export';
 import {
+  defaultOrdReportFilters,
   filterOrdReportRows,
   type OrdReportApiQuery,
 } from '@/features/ord/model/report-filters';
@@ -74,7 +75,18 @@ function nextId(prefix: string): string {
   return `019a0000-${prefix}-7000-8000-${String(state.seq).padStart(12, '0')}`;
 }
 
+/** Demo rows sit in the month the reports panel opens on, plus the previous month. */
+function demoReportPeriod(): { year: number; month: number; previousYear: number; previousMonth: number } {
+  const current = defaultOrdReportFilters();
+  const year = current.year ?? 2026;
+  const month = current.month ?? 1;
+  const previousMonth = month === 1 ? 12 : month - 1;
+  const previousYear = month === 1 ? year - 1 : year;
+  return { year, month, previousYear, previousMonth };
+}
+
 function createInitialState(): OrdStoreState {
+  const period = demoReportPeriod();
   const now = nowIso();
   return {
     seq: 10,
@@ -161,8 +173,8 @@ function createInitialState(): OrdStoreState {
         statisticsId: '019a0000-ords-7000-8000-000000000201',
         creativeId: '019a0000-ordr-7000-8000-000000000101',
         invoiceId: '019a0000-ordi-7000-8000-000000000301',
-        periodYear: 2026,
-        periodMonth: 11,
+        periodYear: period.year,
+        periodMonth: period.month,
         erid: 'EridDemoVk01',
         creativeExternalId: 'creative:demo-report:1',
         platformName: 'VK',
@@ -178,8 +190,8 @@ function createInitialState(): OrdStoreState {
         statisticsId: '019a0000-ords-7000-8000-000000000202',
         creativeId: '019a0000-ordr-7000-8000-000000000102',
         invoiceId: '019a0000-ordi-7000-8000-000000000302',
-        periodYear: 2026,
-        periodMonth: 11,
+        periodYear: period.year,
+        periodMonth: period.month,
         erid: 'EridDemoYa01',
         creativeExternalId: 'creative:demo-yandex:1',
         platformName: 'Yandex',
@@ -196,8 +208,8 @@ function createInitialState(): OrdStoreState {
         statisticsId: '019a0000-ords-7000-8000-000000000203',
         creativeId: '019a0000-ordr-7000-8000-000000000101',
         invoiceId: '019a0000-ordi-7000-8000-000000000303',
-        periodYear: 2026,
-        periodMonth: 10,
+        periodYear: period.previousYear,
+        periodMonth: period.previousMonth,
         erid: 'EridDemoVk01',
         creativeExternalId: 'creative:demo-report:1',
         platformName: 'VK',

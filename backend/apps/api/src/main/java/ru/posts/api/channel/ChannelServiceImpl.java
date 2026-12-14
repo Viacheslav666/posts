@@ -391,7 +391,10 @@ public class ChannelServiceImpl implements ChannelService {
             } else {
                 params.put("group_id", channel.getExternalId().replace("-", ""));
             }
-            SocialConnectClient.VkCallResult identity = connectClient.callVk(method, params);
+            String rateKey = channel.getSocialAccountId() != null
+                    ? channel.getSocialAccountId().toString()
+                    : channel.getId().toString();
+            SocialConnectClient.VkCallResult identity = connectClient.callVk(method, params, rateKey);
             identityOk = identity.ok();
             identityCode = identity.errorCode();
             authFailure = identityCode != null && identityCode == 5;
@@ -401,7 +404,7 @@ public class ChannelServiceImpl implements ChannelService {
                 photoParams.put("v", properties.vkApiVersion());
                 photoParams.put("group_id", channel.getExternalId().replace("-", ""));
                 SocialConnectClient.VkCallResult photo =
-                        connectClient.callVk("photos.getWallUploadServer", photoParams);
+                        connectClient.callVk("photos.getWallUploadServer", photoParams, rateKey);
                 photoProbeOk = photo.ok();
                 photoDetail = photo.ok() ? "ответ принят" : "код " + photo.errorCode();
             }
@@ -564,7 +567,7 @@ public class ChannelServiceImpl implements ChannelService {
         connectStateRepository.delete(state);
 
         List<SocialConnectClient.RemoteChannel> remotes = network.equals("vk")
-                ? connectClient.listVkAdminTargets(token.accessToken())
+                ? connectClient.listVkAdminTargets(token.accessToken(), vkConnectRateKey(workspaceId, token))
                 : connectClient.listOkAdminGroups(token.accessToken());
 
         List<SocialConnectClient.RemoteChannel> adminRemotes = remotes.stream()
@@ -729,6 +732,26 @@ public class ChannelServiceImpl implements ChannelService {
                         channel.getThreadId() == null ? "" : channel.getThreadId()),
                 ctx.ip());
         return new CursorPage.ChannelPage(List.of(toDto(channel)), null, false, workspaceId);
+    }
+
+    /**
+     * Existing social account id when this VK user is already connected, otherwise a per-user key
+     * that does not share a bucket with other accounts.
+     */
+    private String vkConnectRateKey(UUID workspaceId, SocialConnectClient.OAuthToken token) {
+        String externalUserId = token == null ? null : token.externalUserId();
+        if (externalUserId != null && !externalUserId.isBlank()) {
+            String existing = socialAccountRepository.findByWorkspaceId(workspaceId).stream()
+                    .filter(account ->
+                            "vk".equals(account.getNetwork()) && externalUserId.equals(account.getExternalUserId()))
+                    .map(account -> account.getId().toString())
+                    .findFirst()
+                    .orElse(null);
+            if (existing != null) {
+                return existing;
+            }
+        }
+        return SocialConnectClient.vkUserKey(externalUserId);
     }
 
     private SocialAccountEntity upsertSocialAccount(

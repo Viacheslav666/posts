@@ -30,4 +30,22 @@ class Bucket4jSocialRateLimiterAimdTest {
         assertThat(decision.allowed()).isFalse();
         assertThat(decision.waitTime()).isGreaterThan(Duration.ofSeconds(1));
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void redisFallbackLimitsEachAccountSeparately() {
+        ProxyManager<byte[]> proxyManager = Mockito.mock(ProxyManager.class);
+        Mockito.when(proxyManager.builder()).thenThrow(new IllegalStateException("redis down"));
+        Bucket4jSocialRateLimiter limiter = new Bucket4jSocialRateLimiter(
+                proxyManager,
+                Map.of(
+                        "vk",
+                        new NetworkLimitConfig(
+                                LimitSpec.perSecond(100), LimitSpec.perSecond(1), LimitSpec.perMinute(60))),
+                new SimpleMeterRegistry());
+
+        assertThat(limiter.tryAcquire("vk", "acct-a", null).allowed()).isTrue();
+        assertThat(limiter.tryAcquire("vk", "acct-a", null).allowed()).isFalse();
+        assertThat(limiter.tryAcquire("vk", "acct-b", null).allowed()).isTrue();
+    }
 }
