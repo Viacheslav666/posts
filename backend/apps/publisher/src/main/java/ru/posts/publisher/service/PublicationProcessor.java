@@ -10,8 +10,10 @@ import io.github.resilience4j.timelimiter.TimeLimiter;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -170,25 +172,27 @@ public class PublicationProcessor {
                 }
             }
 
-            RateLimitDecision decision =
-                    rateLimiter.tryAcquire(claim.network(), claim.channelId().toString(), claim.externalChannelId());
-            if (!decision.allowed()) {
-                Instant next = Instant.now().plus(decision.waitTime());
-                transactionTemplate.executeWithoutResult(status -> {
-                    lifecycleJdbc.markFailedRetryable(
-                            claim.id(), claim.runAt(), next, "rate_limited", "waiting for rate limiter");
-                    lifecycleJdbc.recordAttempt(
-                            claim.id(),
-                            claim.runAt(),
-                            claim.attempts(),
-                            startedAt,
-                            Instant.now(),
-                            429,
-                            "rate_limited",
-                            "{\"waitMs\":" + decision.waitTime().toMillis() + "}");
-                });
-                metrics.recordFailure(claim.network(), "rate_limited");
-                return true;
+            if (!"vk".equals(claim.network())) {
+                RateLimitDecision decision = rateLimiter.tryAcquire(
+                        claim.network(), claim.channelId().toString(), claim.externalChannelId());
+                if (!decision.allowed()) {
+                    Instant next = Instant.now().plus(decision.waitTime());
+                    transactionTemplate.executeWithoutResult(status -> {
+                        lifecycleJdbc.markFailedRetryable(
+                                claim.id(), claim.runAt(), next, "rate_limited", "waiting for rate limiter");
+                        lifecycleJdbc.recordAttempt(
+                                claim.id(),
+                                claim.runAt(),
+                                claim.attempts(),
+                                startedAt,
+                                Instant.now(),
+                                429,
+                                "rate_limited",
+                                "{\"waitMs\":" + decision.waitTime().toMillis() + "}");
+                    });
+                    metrics.recordFailure(claim.network(), "rate_limited");
+                    return true;
+                }
             }
 
             // BE-23/BE-28: options + mediaIds → meta; upload or inline-media enrich before publish.
@@ -249,11 +253,16 @@ public class PublicationProcessor {
         ErrorClass errorClass = classify(root);
         Integer httpStatus =
                 root instanceof SocialApiException social ? social.httpStatus().orElse(null) : null;
-        String errorCode = errorClass.name().toLowerCase(Locale.ROOT);
+        SocialApiException social = root instanceof SocialApiException s ? s : null;
+        String reasonCode = social == null ? null : social.reasonCode().orElse(null);
+        String errorCode = reasonCode != null && !reasonCode.isBlank()
+                ? reasonCode
+                : errorClass.name().toLowerCase(Locale.ROOT);
         String rawMessage = root.getMessage() == null ? root.toString() : root.getMessage();
-        String providerCode = root instanceof SocialApiException social
-                ? social.providerCode().orElse(null)
-                : null;
+        String providerCode = social == null ? null : social.providerCode().orElse(null);
+        String providerMethod = social == null ? null : social.method().orElse(null);
+        String providerSubcode =
+                social == null ? null : social.providerSubcode().orElse(null);
         boolean vkNoPermissions = VkWallPostGate.PROFILE_TYPE_ERROR.equals(providerCode)
                 || (rawMessage != null && rawMessage.contains("VK не разрешает публикацию"));
         if (vkNoPermissions) {
@@ -261,23 +270,29 @@ public class PublicationProcessor {
         }
         final String message = vkNoPermissions ? VkWallPostGate.BLOCK_MESSAGE : rawMessage;
         String human = PublicationFailedEvent.russianMessage(claim.network(), errorCode, message);
+        String failureMeta = failureMetaJson(providerMethod, providerCode, providerSubcode, message, errorCode);
+        String attemptExcerpt = failureMeta != null ? failureMeta : excerpt(message);
         if ("vk".equals(claim.network())) {
-            String method = "story".equals(claim.contentKind()) ? "stories.save" : "wall.post";
-            VkFailureLog.warn(log, method, vkNoPermissions ? VkWallPostGate.PROFILE_TYPE_ERROR : errorCode, message);
+            VkFailureLog.warn(
+                    log,
+                    providerMethod,
+                    vkNoPermissions ? VkWallPostGate.PROFILE_TYPE_ERROR : providerCode,
+                    providerSubcode,
+                    message,
+                    null);
         }
 
         if (errorClass == ErrorClass.RATE_LIMITED) {
-            Duration retryAfter = root instanceof SocialApiException social
-                    ? social.retryAfter().orElse(Duration.ofSeconds(5))
-                    : Duration.ofSeconds(5);
+            Duration retryAfter =
+                    social != null ? social.retryAfter().orElse(Duration.ofSeconds(5)) : Duration.ofSeconds(5);
+            String limitKey = rateLimitKey(claim);
+            String chatKey = "vk".equals(claim.network()) ? null : claim.externalChannelId();
             // Short 429: wait via next_attempt_at only. Long flood / VK error 9 → AIMD key block
             // (02-backend.md §5.4: flood control → block key up to 1 h).
             if ("vk".equals(claim.network()) && retryAfter.compareTo(Duration.ofMinutes(5)) >= 0) {
-                rateLimiter.penalize(
-                        claim.network(), claim.channelId().toString(), claim.externalChannelId(), Duration.ofHours(1));
+                rateLimiter.penalize(claim.network(), limitKey, chatKey, Duration.ofHours(1));
             } else if (retryAfter.compareTo(Duration.ofSeconds(30)) >= 0) {
-                rateLimiter.penalize(
-                        claim.network(), claim.channelId().toString(), claim.externalChannelId(), retryAfter);
+                rateLimiter.penalize(claim.network(), limitKey, chatKey, retryAfter);
             }
         }
 
@@ -313,7 +328,7 @@ public class PublicationProcessor {
                     lifecycleJdbc.markWaitingForChannel(claim.id(), claim.runAt(), finalCode, message);
                     lifecycleJdbc.markStoryConnectionRevoked(claim.channelId());
                 } else {
-                    lifecycleJdbc.markFailedPermanent(claim.id(), claim.runAt(), finalCode, human);
+                    lifecycleJdbc.markFailedPermanent(claim.id(), claim.runAt(), finalCode, human, failureMeta);
                 }
                 lifecycleJdbc.recordAttempt(
                         claim.id(),
@@ -323,7 +338,7 @@ public class PublicationProcessor {
                         Instant.now(),
                         httpStatus,
                         finalCode,
-                        excerpt(message));
+                        attemptExcerpt);
                 if (vkNoPermissions) {
                     lifecycleJdbc.markChannelNoPermissions(claim.channelId(), VkWallPostGate.BLOCK_MESSAGE);
                     outboxJdbc.append(
@@ -367,14 +382,14 @@ public class PublicationProcessor {
         }
 
         Instant now = Instant.now();
-        Duration retryAfter =
-                root instanceof SocialApiException social ? social.retryAfter().orElse(null) : null;
+        Duration retryAfter = social == null ? null : social.retryAfter().orElse(null);
         if (PublicationBackoff.exhausted(
                 claim.attempts(), claim.runAt(), now, properties.maxAttempts(), properties.maxAgeAfterRunAt())) {
             transactionTemplate.executeWithoutResult(status -> {
                 String exhaustedHuman =
                         PublicationFailedEvent.russianMessage(claim.network(), "attempts_exhausted", message);
-                lifecycleJdbc.markFailedPermanent(claim.id(), claim.runAt(), "attempts_exhausted", exhaustedHuman);
+                lifecycleJdbc.markFailedPermanent(
+                        claim.id(), claim.runAt(), "attempts_exhausted", exhaustedHuman, failureMeta);
                 lifecycleJdbc.recordAttempt(
                         claim.id(),
                         claim.runAt(),
@@ -383,7 +398,7 @@ public class PublicationProcessor {
                         Instant.now(),
                         httpStatus,
                         "attempts_exhausted",
-                        excerpt(message));
+                        attemptExcerpt);
                 outboxJdbc.append(
                         "publication",
                         claim.id(),
@@ -405,7 +420,7 @@ public class PublicationProcessor {
         Instant nextAttempt = PublicationBackoff.nextAttemptAt(claim.attempts(), now, retryAfter);
         String finalCode = errorCode;
         transactionTemplate.executeWithoutResult(status -> {
-            lifecycleJdbc.markFailedRetryable(claim.id(), claim.runAt(), nextAttempt, finalCode, message);
+            lifecycleJdbc.markFailedRetryable(claim.id(), claim.runAt(), nextAttempt, finalCode, human, failureMeta);
             lifecycleJdbc.recordAttempt(
                     claim.id(),
                     claim.runAt(),
@@ -414,7 +429,7 @@ public class PublicationProcessor {
                     Instant.now(),
                     httpStatus,
                     finalCode,
-                    excerpt(message));
+                    attemptExcerpt);
         });
         metrics.recordFailure(claim.network(), "retryable");
         log.info(
@@ -611,6 +626,45 @@ public class PublicationProcessor {
                 claim.channelId(),
                 claim.id(),
                 VkWallPostGate.BLOCK_MESSAGE);
+    }
+
+    private String rateLimitKey(PublicationClaim claim) {
+        if ("vk".equals(claim.network())) {
+            return channelAccessResolver.rateLimitKey(claim.channelId());
+        }
+        return claim.channelId() == null ? "unscoped" : claim.channelId().toString();
+    }
+
+    private String failureMetaJson(
+            String method, String providerCode, String subcode, String message, String reasonCode) {
+        Map<String, String> meta = new LinkedHashMap<>();
+        if (method != null && !method.isBlank()) {
+            meta.put("vk_method", method);
+        }
+        if (providerCode != null && !providerCode.isBlank()) {
+            meta.put("vk_error_code", providerCode);
+        }
+        if (message != null && !message.isBlank()) {
+            meta.put("vk_error_msg", VkFailureLog.redact(message));
+        }
+        if (subcode != null && !subcode.isBlank()) {
+            meta.put("vk_error_subcode", subcode);
+        }
+        if (reasonCode != null && !reasonCode.isBlank()) {
+            meta.put("reason_code", reasonCode);
+        }
+        String recommendation = PublicationFailedEvent.recommendation(reasonCode);
+        if (recommendation != null) {
+            meta.put("recommendation", recommendation);
+        }
+        if (meta.isEmpty()) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(meta);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            return null;
+        }
     }
 
     private static String excerpt(String message) {

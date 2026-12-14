@@ -4,6 +4,7 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,7 +31,7 @@ public class PublicationDispatcherJdbc {
                 locked_until = :lockedUntil
             FROM due
             WHERE p.id = due.id AND p.run_at = due.run_at
-            RETURNING p.id, p.run_at, p.network, p.workspace_id
+            RETURNING p.id, p.run_at, p.network, p.workspace_id, p.post_id
             """;
 
     private final JdbcClient jdbcClient;
@@ -43,7 +44,7 @@ public class PublicationDispatcherJdbc {
     public List<PublicationDispatchRow> claimDue(int batchSize, Duration lockTtl, Duration lookAhead) {
         Instant horizon = Instant.now().plus(lookAhead);
         Instant lockedUntil = Instant.now().plus(lockTtl);
-        return jdbcClient
+        List<PublicationDispatchRow> rows = jdbcClient
                 .sql(CLAIM_DUE)
                 .param("horizon", Timestamp.from(horizon))
                 .param("batchSize", batchSize)
@@ -52,7 +53,14 @@ public class PublicationDispatcherJdbc {
                         rs.getObject("id", UUID.class),
                         rs.getTimestamp("run_at").toInstant(),
                         rs.getString("network"),
-                        rs.getObject("workspace_id", UUID.class)))
+                        rs.getObject("workspace_id", UUID.class),
+                        rs.getObject("post_id", UUID.class)))
                 .list();
+        rows.stream()
+                .map(PublicationDispatchRow::postId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .forEach(postId -> PostStatusRefresher.refresh(jdbcClient, postId));
+        return rows;
     }
 }

@@ -92,6 +92,12 @@ public class OpenApiChannelStubConfig {
             }
 
             @Override
+            public ChannelDtos.ChannelDiagnostics diagnostics(UUID userId, UUID channelId) {
+                return new ChannelDtos.ChannelDiagnostics(
+                        "active", java.util.List.of(), "не подтверждено", null, null, "openapi", false, false);
+            }
+
+            @Override
             public ChannelDtos.StoryConnection getStoryConnection(UUID userId, UUID channelId) {
                 return new ChannelDtos.StoryConnection(
                         channelId, ApiEnums.Network.vk, ApiEnums.StoryConnectionStatus.missing, null, null, null);

@@ -123,19 +123,44 @@ public class SocialConnectClient {
     }
 
     public List<RemoteChannel> listVkAdminTargets(String accessToken) {
-        JsonNode body = properties.vkIdMode()
-                ? vkApiForm("/method/groups.get", vkGroupsParams(accessToken))
-                : socialClient
-                        .get()
-                        .uri(uriBuilder -> uriBuilder
-                                .path("/method/groups.get")
-                                .queryParam("access_token", accessToken)
-                                .queryParam("extended", "1")
-                                .queryParam("filter", "admin")
-                                .build())
-                        .retrieve()
-                        .body(JsonNode.class);
-        List<RemoteChannel> channels = parseVkGroups(body);
+        List<RemoteChannel> channels = new ArrayList<>();
+        int offset = 0;
+        int reportedTotal = Integer.MAX_VALUE;
+        while (channels.size() < ChannelTechnicalLimit.MAX && offset < reportedTotal) {
+            final int pageOffset = offset;
+            JsonNode body = properties.vkIdMode()
+                    ? vkApiForm("/method/groups.get", vkGroupsPageParams(accessToken, pageOffset))
+                    : socialClient
+                            .get()
+                            .uri(uriBuilder -> uriBuilder
+                                    .path("/method/groups.get")
+                                    .queryParam("access_token", accessToken)
+                                    .queryParam("extended", "1")
+                                    .queryParam("filter", "admin")
+                                    .queryParam("count", "1000")
+                                    .queryParam("offset", Integer.toString(pageOffset))
+                                    .build())
+                            .retrieve()
+                            .body(JsonNode.class);
+            int count = body == null ? 0 : body.path("response").path("count").asInt(0);
+            if (count > 0) {
+                reportedTotal = count;
+            }
+            List<RemoteChannel> page = parseVkGroups(body);
+            if (page.isEmpty()) {
+                break;
+            }
+            for (RemoteChannel channel : page) {
+                if (channels.size() >= ChannelTechnicalLimit.MAX) {
+                    break;
+                }
+                channels.add(channel);
+            }
+            offset += page.size();
+            if (page.size() < 1000) {
+                break;
+            }
+        }
         if (properties.vkIdMode() && channels.stream().noneMatch(c -> "profile".equals(c.type()))) {
             String profileName = fetchVkUserDisplayName(accessToken);
             if (profileName != null) {
@@ -268,6 +293,41 @@ public class SocialConnectClient {
         }
     }
 
+    public record VkCallResult(boolean ok, Integer errorCode, String errorMsg) {}
+
+    public VkCallResult callVk(String method, Map<String, String> params) {
+        try {
+            JsonNode body = properties.vkIdMode()
+                    ? vkApiForm("/method/" + method, params)
+                    : socialClient
+                            .get()
+                            .uri(uriBuilder -> {
+                                var builder = uriBuilder.path("/method/" + method);
+                                params.forEach(builder::queryParam);
+                                return builder.build();
+                            })
+                            .retrieve()
+                            .body(JsonNode.class);
+            if (body == null) {
+                return new VkCallResult(false, null, "пустой ответ");
+            }
+            if (body.has("error")) {
+                JsonNode error = body.get("error");
+                int code = error.path("error_code").asInt(0);
+                return new VkCallResult(
+                        false, code == 0 ? null : code, error.path("error_msg").asText(""));
+            }
+            return new VkCallResult(true, null, null);
+        } catch (RestClientResponseException ex) {
+            return new VkCallResult(
+                    false,
+                    ex.getStatusCode().value() == 401 ? 5 : null,
+                    "http " + ex.getStatusCode().value());
+        } catch (RuntimeException ex) {
+            return new VkCallResult(false, null, "сеть");
+        }
+    }
+
     public boolean probeToken(String network, String accessToken, String externalId) {
         try {
             return switch (network) {
@@ -362,16 +422,15 @@ public class SocialConnectClient {
                 + enc("VALUABLE_ACCESS;LONG_ACCESS_TOKEN;GROUP_CONTENT");
     }
 
-    private Map<String, String> vkGroupsParams(String accessToken) {
-        return Map.of(
-                "access_token",
-                accessToken,
-                "v",
-                properties.vkApiVersion(),
-                "extended",
-                "1",
-                "filter",
-                properties.vkIdMode() ? "admin,editor" : "admin");
+    private Map<String, String> vkGroupsPageParams(String accessToken, int offset) {
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("access_token", accessToken);
+        params.put("v", properties.vkApiVersion());
+        params.put("extended", "1");
+        params.put("filter", properties.vkIdMode() ? "admin,editor" : "admin");
+        params.put("count", "1000");
+        params.put("offset", Integer.toString(offset));
+        return params;
     }
 
     private JsonNode vkApiForm(String path, Map<String, String> fields) {

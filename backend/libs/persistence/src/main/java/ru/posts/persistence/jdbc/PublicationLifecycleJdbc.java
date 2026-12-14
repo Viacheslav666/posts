@@ -124,6 +124,7 @@ public class PublicationLifecycleJdbc {
             return Optional.empty();
         }
         PublicationClaim base = rows.getFirst();
+        PostStatusRefresher.refreshByPublication(jdbcClient, publicationId, base.runAt());
         return Optional.of(enrich(base));
     }
 
@@ -206,11 +207,18 @@ public class PublicationLifecycleJdbc {
                 .param("publishedAt", Timestamp.from(Instant.now()))
                 .param("metaJson", metaJson)
                 .update();
+        PostStatusRefresher.refreshByPublication(jdbcClient, id, runAt);
     }
 
     @Transactional
     public void markFailedRetryable(
             UUID id, Instant runAt, Instant nextAttemptAt, String errorCode, String errorMessage) {
+        markFailedRetryable(id, runAt, nextAttemptAt, errorCode, errorMessage, null);
+    }
+
+    @Transactional
+    public void markFailedRetryable(
+            UUID id, Instant runAt, Instant nextAttemptAt, String errorCode, String errorMessage, String metaJson) {
         jdbcClient
                 .sql(
                         """
@@ -220,7 +228,12 @@ public class PublicationLifecycleJdbc {
                             error_code = :errorCode,
                             error_message = :errorMessage,
                             locked_by = NULL,
-                            locked_until = NULL
+                            locked_until = NULL,
+                            meta = CASE
+                              WHEN CAST(:metaJson AS text) IS NULL OR CAST(:metaJson AS text) = ''
+                                THEN coalesce(meta, '{}'::jsonb)
+                              ELSE coalesce(meta, '{}'::jsonb) || CAST(:metaJson AS jsonb)
+                            END
                         WHERE id = :id AND run_at = :runAt
                         """)
                 .param("id", id)
@@ -228,11 +241,18 @@ public class PublicationLifecycleJdbc {
                 .param("nextAttemptAt", Timestamp.from(nextAttemptAt))
                 .param("errorCode", errorCode)
                 .param("errorMessage", truncate(errorMessage, 1000))
+                .param("metaJson", metaJson)
                 .update();
+        PostStatusRefresher.refreshByPublication(jdbcClient, id, runAt);
     }
 
     @Transactional
     public void markFailedPermanent(UUID id, Instant runAt, String errorCode, String errorMessage) {
+        markFailedPermanent(id, runAt, errorCode, errorMessage, null);
+    }
+
+    @Transactional
+    public void markFailedPermanent(UUID id, Instant runAt, String errorCode, String errorMessage, String metaJson) {
         jdbcClient
                 .sql(
                         """
@@ -242,60 +262,27 @@ public class PublicationLifecycleJdbc {
                             error_message = :errorMessage,
                             locked_by = NULL,
                             locked_until = NULL,
-                            next_attempt_at = NULL
+                            next_attempt_at = NULL,
+                            meta = CASE
+                              WHEN CAST(:metaJson AS text) IS NULL OR CAST(:metaJson AS text) = ''
+                                THEN coalesce(meta, '{}'::jsonb)
+                              ELSE coalesce(meta, '{}'::jsonb) || CAST(:metaJson AS jsonb)
+                            END
                         WHERE id = :id AND run_at = :runAt
                         """)
                 .param("id", id)
                 .param("runAt", Timestamp.from(runAt))
                 .param("errorCode", errorCode)
                 .param("errorMessage", truncate(errorMessage, 1000))
+                .param("metaJson", metaJson)
                 .update();
         markPostFailedIfAllPublicationsPermanent(id, runAt);
     }
 
-    /**
-     * When every publication of the post is {@code failed_permanent}, set {@code posts.status} to
-     * {@code failed}. The status enum already allows {@code failed} (V2/V9), so no migration.
-     */
+    /** Rolls the parent post status up from its publication states. */
     @Transactional
     public void markPostFailedIfAllPublicationsPermanent(UUID publicationId, Instant runAt) {
-        UUID postId = jdbcClient
-                .sql("SELECT post_id FROM publications WHERE id = :id AND run_at = :runAt")
-                .param("id", publicationId)
-                .param("runAt", Timestamp.from(runAt))
-                .query(UUID.class)
-                .optional()
-                .orElse(null);
-        if (postId == null) {
-            return;
-        }
-        List<UUID> locked = jdbcClient
-                .sql("SELECT id FROM posts WHERE id = :postId FOR UPDATE")
-                .param("postId", postId)
-                .query(UUID.class)
-                .list();
-        if (locked.isEmpty()) {
-            return;
-        }
-        List<String> states = jdbcClient
-                .sql("SELECT state FROM publications WHERE post_id = :postId")
-                .param("postId", postId)
-                .query(String.class)
-                .list();
-        if (!PostPublicationRollup.allFailedPermanent(states)) {
-            return;
-        }
-        jdbcClient
-                .sql(
-                        """
-                        UPDATE posts
-                        SET status = 'failed', updated_at = now()
-                        WHERE id = :postId
-                          AND deleted_at IS NULL
-                          AND status IN ('scheduled', 'publishing')
-                        """)
-                .param("postId", postId)
-                .update();
+        PostStatusRefresher.refreshByPublication(jdbcClient, publicationId, runAt);
     }
 
     /** VK 1051 / profile token that cannot wall.post. */

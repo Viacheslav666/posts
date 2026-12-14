@@ -379,7 +379,48 @@ public final class PostDtos {
             String errorCode,
             String errorMessage,
             Instant publishedAt,
-            Instant createdAt) {}
+            Instant createdAt,
+            @Schema(nullable = true) String recommendation,
+            @Schema(nullable = true, description = "VK method that failed, when known") String providerMethod) {
+
+        public Publication(
+                UUID id,
+                UUID workspaceId,
+                UUID postId,
+                UUID variantId,
+                UUID channelId,
+                ApiEnums.Network network,
+                Instant runAt,
+                ApiEnums.PublicationState state,
+                int attempts,
+                Instant nextAttemptAt,
+                String remotePostId,
+                String remoteUrl,
+                String errorCode,
+                String errorMessage,
+                Instant publishedAt,
+                Instant createdAt) {
+            this(
+                    id,
+                    workspaceId,
+                    postId,
+                    variantId,
+                    channelId,
+                    network,
+                    runAt,
+                    state,
+                    attempts,
+                    nextAttemptAt,
+                    remotePostId,
+                    remoteUrl,
+                    errorCode,
+                    errorMessage,
+                    publishedAt,
+                    createdAt,
+                    null,
+                    null);
+        }
+    }
 
     @Schema(name = "PublicationAttempt", description = "Single publish attempt timeline entry (FE-8)")
     public record PublicationAttempt(

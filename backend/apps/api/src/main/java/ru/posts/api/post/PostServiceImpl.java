@@ -1219,7 +1219,9 @@ public class PostServiceImpl implements PostService {
                 pub.getErrorCode(),
                 pub.getErrorMessage(),
                 pub.getPublishedAt(),
-                pub.getCreatedAt());
+                pub.getCreatedAt(),
+                PublicationMeta.recommendation(pub.getMeta()),
+                PublicationMeta.providerMethod(pub.getMeta()));
     }
 
     private static String publicationIdempotencyKey(UUID variantId, Instant runAt, String contentKind) {

@@ -1,6 +1,7 @@
 import type {
   Channel,
   ChannelCheckResponse,
+  ChannelDiagnostics,
   ChannelConnectCallbackRequest,
   ChannelConnectConfirmRequest,
   ChannelConnectStartResponse,
@@ -25,7 +26,7 @@ export type ListChannelsParams = {
   limit?: number;
 };
 
-export async function listChannels(params: ListChannelsParams): Promise<ChannelPage> {
+async function fetchChannelPage(params: ListChannelsParams): Promise<ChannelPage> {
   const client = getApiClient();
   return unwrapApi(
     await client.GET('/api/v1/channels', {
@@ -38,11 +39,37 @@ export async function listChannels(params: ListChannelsParams): Promise<ChannelP
           status: params.status as ListChannelsParams['status'] &
             ('active' | 'reauth_required' | 'no_permissions' | 'disabled' | undefined),
           cursor: params.cursor,
-          limit: params.limit,
+          limit: Math.min(params.limit ?? 100, 100),
         },
       },
     }),
   );
+}
+
+const CHANNEL_LIST_CAP = 3000;
+
+/** Loads every channel page (100 at a time) up to the technical cap. */
+export async function listChannels(params: ListChannelsParams): Promise<ChannelPage> {
+  if (params.cursor) {
+    return fetchChannelPage(params);
+  }
+  const items: NonNullable<ChannelPage['items']> = [];
+  let cursor: string | undefined;
+  let page: ChannelPage | undefined;
+  while (items.length < CHANNEL_LIST_CAP) {
+    page = await fetchChannelPage({ ...params, cursor, limit: Math.min(params.limit ?? 100, 100) });
+    items.push(...(page.items ?? []));
+    if (!page.hasMore || !page.nextCursor || (page.items ?? []).length === 0) {
+      break;
+    }
+    cursor = page.nextCursor;
+  }
+  return {
+    ...(page ?? { items: [] }),
+    items: items.slice(0, CHANNEL_LIST_CAP),
+    nextCursor: undefined,
+    hasMore: false,
+  };
 }
 
 export async function startChannelConnect(
@@ -117,6 +144,15 @@ export async function deleteChannel(channelId: string): Promise<void> {
   if (!result.response.ok) {
     unwrapApi(result);
   }
+}
+
+export async function getChannelDiagnostics(channelId: string): Promise<ChannelDiagnostics> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.GET('/api/v1/channels/{channelId}/diagnostics', {
+      params: { path: { channelId } },
+    }),
+  );
 }
 
 export async function checkChannel(channelId: string): Promise<ChannelCheckResponse> {

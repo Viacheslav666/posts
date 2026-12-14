@@ -37,6 +37,18 @@ public interface PublicationRepository extends JpaRepository<PublicationEntity, 
             nativeQuery = true)
     List<PublicationEntity> findLatestSucceeded(@Param("channelId") UUID channelId);
 
+    @Query(
+            value =
+                    """
+                    SELECT * FROM publications
+                    WHERE channel_id = :channelId
+                      AND state IN ('failed_permanent', 'failed_retryable', 'waiting_for_channel')
+                    ORDER BY run_at DESC
+                    LIMIT 1
+                    """,
+            nativeQuery = true)
+    List<PublicationEntity> findLatestFailed(@Param("channelId") UUID channelId);
+
     default Optional<PublicationEntity> findFirstByPublicationId(UUID id) {
         List<PublicationEntity> rows = findAllByPublicationId(id);
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());

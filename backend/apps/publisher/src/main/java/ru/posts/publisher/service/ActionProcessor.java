@@ -78,16 +78,18 @@ public class ActionProcessor {
             return true;
         }
 
-        RateLimitDecision decision = rateLimiter.tryAcquire(
-                claim.network(),
-                claim.channelId() == null ? null : claim.channelId().toString(),
-                claim.externalChannelId());
-        if (!decision.allowed()) {
-            Instant next = Instant.now().plus(decision.waitTime());
-            transactionTemplate.executeWithoutResult(status ->
-                    lifecycleJdbc.markFailedRetryable(claim.id(), claim.runAt(), next, "rate_limited", "waiting"));
-            metrics.recordAction(claim.network(), claim.kind(), "rate_limited");
-            return true;
+        if (!"vk".equals(claim.network())) {
+            RateLimitDecision decision = rateLimiter.tryAcquire(
+                    claim.network(),
+                    claim.channelId() == null ? null : claim.channelId().toString(),
+                    claim.externalChannelId());
+            if (!decision.allowed()) {
+                Instant next = Instant.now().plus(decision.waitTime());
+                transactionTemplate.executeWithoutResult(status ->
+                        lifecycleJdbc.markFailedRetryable(claim.id(), claim.runAt(), next, "rate_limited", "waiting"));
+                metrics.recordAction(claim.network(), claim.kind(), "rate_limited");
+                return true;
+            }
         }
 
         ChannelContext ctx = channelAccessResolver.context(

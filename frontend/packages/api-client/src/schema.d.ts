@@ -1217,6 +1217,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/channels/{channelId}/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Channel connection diagnostics from stored data */
+        get: operations["channelsDiagnosticsGet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channels/{channelId}/event-subscription": {
         parameters: {
             query?: never;
@@ -4012,7 +4029,7 @@ export interface components {
              * @description Aggregate post status. `deleted_from_network` = removed from social networks via auto-delete/manual delete; soft-deleted drafts use `archived`.
              * @enum {string}
              */
-            status?: "draft" | "pending_approval" | "approved" | "scheduled" | "publishing" | "published" | "partially_published" | "failed" | "paused" | "archived" | "deleted_from_network";
+            status?: "draft" | "pending_approval" | "approved" | "scheduled" | "queued" | "publishing" | "published" | "partially_published" | "failed" | "paused" | "archived" | "deleted_from_network";
             title?: string;
         };
         ChangePlanRequest: {
@@ -4073,6 +4090,7 @@ export interface components {
             channelId?: string;
             /** Format: date-time */
             checkedAt?: string;
+            diagnostics?: components["schemas"]["ChannelDiagnostics"];
             /**
              * @description Channel connection status
              * @enum {string}
@@ -4137,15 +4155,34 @@ export interface components {
             botInviteUrl?: string;
             state?: string;
         };
+        ChannelDiagnostics: {
+            connectionStatus?: string;
+            lastError?: string;
+            /** Format: date-time */
+            lastSuccessfulPublicationAt?: string;
+            permissions?: components["schemas"]["ChannelPermissionCheck"][];
+            photoProbeRan?: boolean;
+            publishingAvailability?: string;
+            reauthRecommended?: boolean;
+            verifiedSummary?: string;
+        };
         ChannelPage: {
             hasMore?: boolean;
             items?: components["schemas"]["Channel"][];
             nextCursor?: string;
+            /** @description Notice when bulk connect stopped at the tariff limit */
+            notice?: string;
             /**
              * Format: uuid
              * @description Workspace context after channel connect (static VK callback)
              */
             workspaceId?: string;
+        };
+        ChannelPermissionCheck: {
+            granted?: boolean;
+            note?: string;
+            requiredForText?: boolean;
+            scope?: string;
         };
         ChannelPreference: {
             email?: boolean;
@@ -4932,7 +4969,7 @@ export interface components {
              * @description Aggregate post status. `deleted_from_network` = removed from social networks via auto-delete/manual delete; soft-deleted drafts use `archived`.
              * @enum {string}
              */
-            status?: "draft" | "pending_approval" | "approved" | "scheduled" | "publishing" | "published" | "partially_published" | "failed" | "paused" | "archived" | "deleted_from_network";
+            status?: "draft" | "pending_approval" | "approved" | "scheduled" | "queued" | "publishing" | "published" | "partially_published" | "failed" | "paused" | "archived" | "deleted_from_network";
             title?: string;
         };
         MembershipSummary: {
@@ -5399,7 +5436,7 @@ export interface components {
              * @description Aggregate post status. `deleted_from_network` = removed from social networks via auto-delete/manual delete; soft-deleted drafts use `archived`.
              * @enum {string}
              */
-            status?: "draft" | "pending_approval" | "approved" | "scheduled" | "publishing" | "published" | "partially_published" | "failed" | "paused" | "archived" | "deleted_from_network";
+            status?: "draft" | "pending_approval" | "approved" | "scheduled" | "queued" | "publishing" | "published" | "partially_published" | "failed" | "paused" | "archived" | "deleted_from_network";
             /** Format: date-time */
             stopAt?: string;
             /** @description Present when contentKind=story */
@@ -5656,8 +5693,11 @@ export interface components {
             nextAttemptAt?: string;
             /** Format: uuid */
             postId?: string;
+            /** @description VK method that failed, when known */
+            providerMethod?: string;
             /** Format: date-time */
             publishedAt?: string;
+            recommendation?: string;
             remotePostId?: string;
             remoteUrl?: string;
             /** Format: date-time */
@@ -12257,7 +12297,7 @@ export interface operations {
                 channelId?: string;
                 authorId?: string;
                 network?: "vk" | "tg" | "ok" | "max" | "rutube";
-                status?: "draft" | "pending_approval" | "approved" | "scheduled" | "publishing" | "published" | "partially_published" | "failed" | "paused" | "archived" | "deleted_from_network";
+                status?: "draft" | "pending_approval" | "approved" | "scheduled" | "queued" | "publishing" | "published" | "partially_published" | "failed" | "paused" | "archived" | "deleted_from_network";
                 contentKind?: "post" | "story";
                 /** @example Europe/Moscow */
                 timezone?: string;
@@ -13519,6 +13559,82 @@ export interface operations {
                     "application/json": components["schemas"]["ChannelCheckResponse"];
                 };
             };
+            /** @description Validation failed (`validation_failed`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unauthorized (`unauthorized`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not found or IDOR (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`, `idempotency_conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Stub — not implemented yet (BE-3) */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    channelsDiagnosticsGet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
             /** @description Validation failed (`validation_failed`) */
             400: {
                 headers: {
@@ -19232,7 +19348,7 @@ export interface operations {
                 workspaceId: string;
                 from?: string;
                 to?: string;
-                status?: "draft" | "pending_approval" | "approved" | "scheduled" | "publishing" | "published" | "partially_published" | "failed" | "paused" | "archived" | "deleted_from_network";
+                status?: "draft" | "pending_approval" | "approved" | "scheduled" | "queued" | "publishing" | "published" | "partially_published" | "failed" | "paused" | "archived" | "deleted_from_network";
                 channelId?: string;
                 projectId?: string;
                 network?: "vk" | "tg" | "ok" | "max" | "rutube";

@@ -18,6 +18,7 @@ import ru.posts.api.web.dto.auth.AuthDtos;
 import ru.posts.api.web.dto.channel.ChannelDtos;
 import ru.posts.api.web.dto.common.ApiEnums;
 import ru.posts.api.web.dto.common.CursorPage;
+import ru.posts.api.web.support.CursorPages;
 import ru.posts.api.workspace.AuditRecorder;
 import ru.posts.api.workspace.WorkspaceAccessService;
 import ru.posts.api.workspace.WorkspaceMembership;
@@ -25,13 +26,16 @@ import ru.posts.common.uuid.UuidV7;
 import ru.posts.persistence.entity.ChannelConnectStateEntity;
 import ru.posts.persistence.entity.ChannelEntity;
 import ru.posts.persistence.entity.OutboxEntity;
+import ru.posts.persistence.entity.PublicationEntity;
 import ru.posts.persistence.entity.SocialAccountEntity;
 import ru.posts.persistence.entity.TelegramBotEntity;
 import ru.posts.persistence.repository.ChannelConnectStateRepository;
 import ru.posts.persistence.repository.ChannelRepository;
 import ru.posts.persistence.repository.OutboxRepository;
+import ru.posts.persistence.repository.PublicationRepository;
 import ru.posts.persistence.repository.SocialAccountRepository;
 import ru.posts.persistence.repository.TelegramBotRepository;
+import ru.posts.social.vk.VkErrorPolicy;
 import ru.posts.social.vk.VkWallPostGate;
 
 @Service
@@ -50,6 +54,7 @@ public class ChannelServiceImpl implements ChannelService {
     private final VkSocialAccountTokenRefreshService vkTokenRefresh;
     private final AuditRecorder auditRecorder;
     private final OutboxRepository outboxRepository;
+    private final PublicationRepository publicationRepository;
 
     public ChannelServiceImpl(
             WorkspaceAccessService access,
@@ -63,7 +68,8 @@ public class ChannelServiceImpl implements ChannelService {
             ChannelProperties properties,
             VkSocialAccountTokenRefreshService vkTokenRefresh,
             AuditRecorder auditRecorder,
-            OutboxRepository outboxRepository) {
+            OutboxRepository outboxRepository,
+            PublicationRepository publicationRepository) {
         this.access = access;
         this.channelRepository = channelRepository;
         this.socialAccountRepository = socialAccountRepository;
@@ -76,6 +82,7 @@ public class ChannelServiceImpl implements ChannelService {
         this.vkTokenRefresh = vkTokenRefresh;
         this.auditRecorder = auditRecorder;
         this.outboxRepository = outboxRepository;
+        this.publicationRepository = publicationRepository;
     }
 
     @Override
@@ -94,11 +101,14 @@ public class ChannelServiceImpl implements ChannelService {
                 .filter(c -> status == null || status.name().equals(c.getStatus()))
                 .filter(c -> visible(membership, c))
                 .sorted(Comparator.comparing(ChannelEntity::getCreatedAt).reversed())
+                .limit(ChannelTechnicalLimit.MAX)
                 .toList();
         int limit = page.limitOrDefault();
+        CursorPages.Slice<ChannelEntity> slice =
+                CursorPages.slice(channels, page.cursor(), limit, ChannelEntity::getId);
         List<ChannelDtos.Channel> items =
-                channels.stream().limit(limit).map(this::toDto).toList();
-        return new CursorPage.ChannelPage(items, null, channels.size() > limit, null);
+                slice.items().stream().map(this::toDto).toList();
+        return new CursorPage.ChannelPage(items, slice.nextCursor(), slice.hasMore(), null);
     }
 
     @Override
@@ -182,7 +192,9 @@ public class ChannelServiceImpl implements ChannelService {
         if (projectId != null) {
             access.requireVisibleProject(membership, projectId);
         }
-        planLimitService.ensureCanAddChannels(workspaceId, 1);
+        if (network != ApiEnums.Network.vk && network != ApiEnums.Network.ok) {
+            planLimitService.ensureCanAddChannels(workspaceId, 1);
+        }
 
         return switch (network) {
             case vk -> startOAuth(userId, workspaceId, projectId, "vk", true);
@@ -361,13 +373,48 @@ public class ChannelServiceImpl implements ChannelService {
         access.requirePermission(channel.getWorkspaceId(), userId, "channels.manage");
         String token = resolveAccessToken(channel, true);
         Instant checkedAt = Instant.now();
-        boolean ok = token != null && connectClient.probeToken(channel.getNetwork(), token, channel.getExternalId());
-        if (ok) {
+        java.util.Set<String> scopes = grantedScopes(channel);
+        boolean identityOk = false;
+        Integer identityCode = null;
+        Boolean photoProbeOk = null;
+        String photoDetail = null;
+        boolean authFailure = token == null || token.isBlank();
+        if (!authFailure && "vk".equals(channel.getNetwork())) {
+            boolean profile =
+                    channel.getExternalId() != null && !channel.getExternalId().startsWith("-");
+            String method = profile ? "users.get" : "groups.getById";
+            java.util.Map<String, String> params = new java.util.LinkedHashMap<>();
+            params.put("access_token", token);
+            params.put("v", properties.vkApiVersion());
+            if (profile) {
+                params.put("user_ids", channel.getExternalId());
+            } else {
+                params.put("group_id", channel.getExternalId().replace("-", ""));
+            }
+            SocialConnectClient.VkCallResult identity = connectClient.callVk(method, params);
+            identityOk = identity.ok();
+            identityCode = identity.errorCode();
+            authFailure = identityCode != null && identityCode == 5;
+            if (VkErrorPolicy.hasScope(scopes, "photos") && !profile) {
+                java.util.Map<String, String> photoParams = new java.util.LinkedHashMap<>();
+                photoParams.put("access_token", token);
+                photoParams.put("v", properties.vkApiVersion());
+                photoParams.put("group_id", channel.getExternalId().replace("-", ""));
+                SocialConnectClient.VkCallResult photo =
+                        connectClient.callVk("photos.getWallUploadServer", photoParams);
+                photoProbeOk = photo.ok();
+                photoDetail = photo.ok() ? "ответ принят" : "код " + photo.errorCode();
+            }
+        } else if (!authFailure) {
+            identityOk = connectClient.probeToken(channel.getNetwork(), token, channel.getExternalId());
+            authFailure = !identityOk;
+        }
+        if (identityOk) {
             channel.setStatus("active");
             channel.setStatusReason(null);
-        } else {
+        } else if (authFailure) {
             channel.setStatus("reauth_required");
-            channel.setStatusReason("token_check_failed");
+            channel.setStatusReason(token == null ? "missing_token" : "token_check_failed");
             if (channel.getSocialAccountId() != null) {
                 socialAccountRepository.findById(channel.getSocialAccountId()).ifPresent(account -> {
                     account.setStatus("reauth_required");
@@ -379,7 +426,7 @@ public class ChannelServiceImpl implements ChannelService {
         }
         channel.setUpdatedAt(checkedAt);
         channelRepository.save(channel);
-        if (!ok) {
+        if (authFailure) {
             OutboxEntity event = new OutboxEntity();
             event.setAggregate("channel");
             event.setAggregateId(channel.getId());
@@ -392,11 +439,45 @@ public class ChannelServiceImpl implements ChannelService {
             event.setCreatedAt(checkedAt);
             outboxRepository.save(event);
         }
+        ChannelDtos.ChannelDiagnostics diagnostics = ChannelDiagnosticsBuilder.build(
+                channel.getStatus(),
+                scopes,
+                lastSuccess(channel.getId()),
+                lastError(channel.getId()),
+                true,
+                identityOk,
+                identityCode,
+                VkErrorPolicy.hasScope(scopes, "photos"),
+                photoProbeOk,
+                photoDetail);
         return new ChannelDtos.ChannelCheckResponse(
                 channel.getId(),
                 ApiEnums.ChannelStatus.valueOf(channel.getStatus()),
                 channel.getStatusReason(),
-                checkedAt);
+                checkedAt,
+                diagnostics);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ChannelDtos.ChannelDiagnostics diagnostics(UUID userId, UUID channelId) {
+        ChannelEntity channel = requireChannel(channelId);
+        WorkspaceMembership membership = access.requirePermission(channel.getWorkspaceId(), userId, "channels.view");
+        if (!visible(membership, channel)) {
+            throw WorkspaceAccessService.notFound();
+        }
+        java.util.Set<String> scopes = grantedScopes(channel);
+        return ChannelDiagnosticsBuilder.build(
+                channel.getStatus(),
+                scopes,
+                lastSuccess(channel.getId()),
+                lastError(channel.getId()),
+                false,
+                false,
+                null,
+                VkErrorPolicy.hasScope(scopes, "photos"),
+                null,
+                null);
     }
 
     private ChannelDtos.ChannelConnectStartResponse startOAuth(
@@ -498,13 +579,24 @@ public class ChannelServiceImpl implements ChannelService {
         }
 
         UUID projectId = request.projectId() != null ? request.projectId() : state.getProjectId();
-        planLimitService.ensureCanAddChannels(workspaceId, adminRemotes.size());
+        java.util.Set<String> alreadyConnected =
+                channelRepository.findByWorkspaceIdAndDeletedAtIsNull(workspaceId).stream()
+                        .filter(channel -> network.equals(channel.getNetwork()))
+                        .map(ChannelEntity::getExternalId)
+                        .collect(java.util.stream.Collectors.toSet());
+        int planLimit = planLimitService.effectiveChannelLimit(workspaceId);
+        int remaining = planLimitService.remainingChannelSlots(workspaceId);
+        ChannelConnectSelection.Outcome<SocialConnectClient.RemoteChannel> selection = ChannelConnectSelection.select(
+                adminRemotes, SocialConnectClient.RemoteChannel::externalId, alreadyConnected, remaining, planLimit);
+        if (selection.accepted().isEmpty()) {
+            planLimitService.ensureCanAddChannels(workspaceId, adminRemotes.size());
+        }
 
         SocialAccountEntity account = upsertSocialAccount(
                 workspaceId, network, token.externalUserId(), token.displayName(), token, request.deviceId());
 
         List<ChannelDtos.Channel> created = new ArrayList<>();
-        for (SocialConnectClient.RemoteChannel remote : adminRemotes) {
+        for (SocialConnectClient.RemoteChannel remote : selection.accepted()) {
             ChannelEntity channel = upsertChannel(
                     workspaceId,
                     projectId,
@@ -529,7 +621,7 @@ public class ChannelServiceImpl implements ChannelService {
                     Map.of("network", network, "externalId", remote.externalId()),
                     ctx.ip());
         }
-        return new CursorPage.ChannelPage(created, null, false, workspaceId);
+        return new CursorPage.ChannelPage(created, null, false, workspaceId, selection.notice());
     }
 
     private CursorPage.ChannelPage finishBot(
@@ -550,8 +642,6 @@ public class ChannelServiceImpl implements ChannelService {
                     ProblemCodes.VALIDATION_FAILED,
                     "Provide username, chatId, or forwardedMessage.chatId");
         }
-
-        planLimitService.ensureCanAddChannels(workspaceId, 1);
 
         boolean customBot = customBotToken != null && !customBotToken.isBlank();
         String botToken;
@@ -591,6 +681,13 @@ public class ChannelServiceImpl implements ChannelService {
         }
 
         String externalId = firstNonBlank(chatId, forwarded == null ? null : forwarded.chatId(), ref);
+        boolean reconnect = channelRepository
+                .findByWorkspaceIdAndNetworkAndExternalId(workspaceId, network, externalId)
+                .filter(existing -> existing.getDeletedAt() == null)
+                .isPresent();
+        if (!reconnect) {
+            planLimitService.ensureCanAddChannels(workspaceId, 1);
+        }
         SocialAccountEntity account = upsertSocialAccount(
                 workspaceId,
                 network,
@@ -857,6 +954,32 @@ public class ChannelServiceImpl implements ChannelService {
                 channel.getStoryConnectionError(),
                 channel.getThreadId(),
                 channel.getBotTokenEnc() != null && channel.getBotTokenEnc().length > 1);
+    }
+
+    private java.util.Set<String> grantedScopes(ChannelEntity channel) {
+        if (channel.getSocialAccountId() == null) {
+            return java.util.Set.of();
+        }
+        return socialAccountRepository
+                .findById(channel.getSocialAccountId())
+                .map(account -> account.getScopes() == null
+                        ? java.util.Set.<String>of()
+                        : java.util.Set.of(account.getScopes()))
+                .orElse(java.util.Set.of());
+    }
+
+    private Instant lastSuccess(UUID channelId) {
+        return publicationRepository.findLatestSucceeded(channelId).stream()
+                .map(pub -> pub.getPublishedAt() != null ? pub.getPublishedAt() : pub.getRunAt())
+                .findFirst()
+                .orElse(null);
+    }
+
+    private String lastError(UUID channelId) {
+        return publicationRepository.findLatestFailed(channelId).stream()
+                .map(PublicationEntity::getErrorMessage)
+                .findFirst()
+                .orElse(null);
     }
 
     private static String firstNonBlank(String... values) {

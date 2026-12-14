@@ -24,4 +24,19 @@ class PostPublicationRollupTest {
         assertThat(PostPublicationRollup.allFailedPermanent(List.of("failed_retryable")))
                 .isFalse();
     }
+
+    @Test
+    void aggregateCoversQueuePublishingPartialAndPublished() {
+        assertThat(PostPublicationRollup.aggregate(List.of("pending"), true)).isEqualTo("scheduled");
+        assertThat(PostPublicationRollup.aggregate(List.of("queued"), false)).isEqualTo("queued");
+        assertThat(PostPublicationRollup.aggregate(List.of("in_progress"), false))
+                .isEqualTo("publishing");
+        assertThat(PostPublicationRollup.aggregate(List.of("succeeded", "failed_permanent"), false))
+                .isEqualTo("partially_published");
+        assertThat(PostPublicationRollup.aggregate(List.of("succeeded"), false)).isEqualTo("published");
+        assertThat(PostPublicationRollup.aggregate(List.of("failed_permanent"), false))
+                .isEqualTo("failed");
+        assertThat(PostPublicationRollup.aggregate(List.of("succeeded", "pending"), false))
+                .isEqualTo("publishing");
+    }
 }

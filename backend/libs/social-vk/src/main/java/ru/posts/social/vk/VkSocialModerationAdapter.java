@@ -10,6 +10,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.util.LinkedMultiValueMap;
@@ -18,6 +20,7 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import ru.posts.social.api.ApiCallThrottle;
 import ru.posts.social.api.ChannelContext;
 import ru.posts.social.api.ErrorClass;
 import ru.posts.social.api.ModerationBatchItem;
@@ -38,19 +41,27 @@ import ru.posts.social.api.SocialModerationPort;
  */
 public class VkSocialModerationAdapter implements SocialModerationPort {
 
+    private static final Logger log = LoggerFactory.getLogger(VkSocialModerationAdapter.class);
     private static final int EXECUTE_MAX = 25;
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
     private final String apiVersion;
+    private final ApiCallThrottle throttle;
 
     public VkSocialModerationAdapter(VkAdapterProperties properties, ObjectMapper objectMapper) {
+        this(properties, objectMapper, ApiCallThrottle.NONE);
+    }
+
+    public VkSocialModerationAdapter(
+            VkAdapterProperties properties, ObjectMapper objectMapper, ApiCallThrottle throttle) {
         String baseUrl = trimTrailingSlash(properties.baseUrl(), "https://api.vk.com");
         this.apiVersion =
                 properties.apiVersion() == null || properties.apiVersion().isBlank()
                         ? "5.199"
                         : properties.apiVersion();
         this.objectMapper = objectMapper;
+        this.throttle = throttle == null ? ApiCallThrottle.NONE : throttle;
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(3));
         requestFactory.setReadTimeout(properties.readTimeout());
@@ -111,7 +122,7 @@ public class VkSocialModerationAdapter implements SocialModerationPort {
         if (guid != null) {
             form.add("guid", guid);
         }
-        JsonNode body = call("wall.post", form);
+        JsonNode body = call(ctx, "wall.post", form);
         JsonNode response = body.path("response");
         String postId = response.path("post_id").asText(null);
         if (postId == null) {
@@ -128,7 +139,7 @@ public class VkSocialModerationAdapter implements SocialModerationPort {
         MultiValueMap<String, String> form = baseForm(ctx);
         form.add("owner_id", ownerId(ctx, target));
         form.add("post_id", require(target == null ? null : target.remotePostId(), "remotePostId"));
-        JsonNode body = callAllowingAlreadyGone("wall.delete", form);
+        JsonNode body = callAllowingAlreadyGone(ctx, "wall.delete", form);
         if (body == null) {
             return ModerationResult.alreadyGone(target.remotePostId());
         }
@@ -166,10 +177,10 @@ public class VkSocialModerationAdapter implements SocialModerationPort {
             form.add("comment_id", commentId);
         }
         if (restore) {
-            JsonNode body = call(method, form);
+            JsonNode body = call(ctx, method, form);
             return new ModerationResult(commentId, Map.of("response", toRaw(body.path("response"))));
         }
-        JsonNode body = callAllowingAlreadyGone(method, form);
+        JsonNode body = callAllowingAlreadyGone(ctx, method, form);
         if (body == null) {
             return ModerationResult.alreadyGone(commentId);
         }
@@ -194,7 +205,7 @@ public class VkSocialModerationAdapter implements SocialModerationPort {
         if (p.banCommentVisible() != null) {
             form.add("comment_visible", Boolean.TRUE.equals(p.banCommentVisible()) ? "1" : "0");
         }
-        JsonNode body = call("groups.ban", form);
+        JsonNode body = call(ctx, "groups.ban", form);
         return new ModerationResult(target.remoteUserId(), Map.of("response", toRaw(body.path("response"))));
     }
 
@@ -203,7 +214,7 @@ public class VkSocialModerationAdapter implements SocialModerationPort {
         MultiValueMap<String, String> form = baseForm(ctx);
         form.add("group_id", groupId(ctx, target));
         form.add("owner_id", require(target == null ? null : target.remoteUserId(), "remoteUserId"));
-        JsonNode body = call("groups.unban", form);
+        JsonNode body = call(ctx, "groups.unban", form);
         return new ModerationResult(target.remoteUserId(), Map.of("response", toRaw(body.path("response"))));
     }
 
@@ -220,7 +231,7 @@ public class VkSocialModerationAdapter implements SocialModerationPort {
         if (replyTo != null) {
             form.add("reply_to_comment", replyTo);
         }
-        JsonNode body = call("wall.createComment", form);
+        JsonNode body = call(ctx, "wall.createComment", form);
         String commentId = body.path("response").path("comment_id").asText(null);
         if (commentId == null) {
             commentId = body.path("response").asText(null);
@@ -236,7 +247,7 @@ public class VkSocialModerationAdapter implements SocialModerationPort {
         MultiValueMap<String, String> allowedForm = baseForm(ctx);
         allowedForm.add("group_id", groupId);
         allowedForm.add("user_id", userId);
-        JsonNode allowedBody = call("messages.isMessagesFromGroupAllowed", allowedForm);
+        JsonNode allowedBody = call(ctx, "messages.isMessagesFromGroupAllowed", allowedForm);
         boolean allowed = allowedBody.path("response").path("is_allowed").asInt(0) == 1
                 || allowedBody.path("response").asBoolean(false)
                 || allowedBody.path("response").asInt(0) == 1;
@@ -250,7 +261,7 @@ public class VkSocialModerationAdapter implements SocialModerationPort {
         sendForm.add("message", message == null ? "" : message);
         sendForm.add("peer_id", userId);
         sendForm.add("user_id", userId);
-        JsonNode body = call("messages.send", sendForm);
+        JsonNode body = call(ctx, "messages.send", sendForm);
         String messageId = body.path("response").asText(null);
         return new ModerationResult(messageId, Map.of("response", toRaw(body.path("response"))));
     }
@@ -268,7 +279,7 @@ public class VkSocialModerationAdapter implements SocialModerationPort {
             suggestsForm.add("owner_id", owner);
             suggestsForm.add("filter", "suggests");
             suggestsForm.add("count", "100");
-            JsonNode suggests = call("wall.get", suggestsForm);
+            JsonNode suggests = call(ctx, "wall.get", suggestsForm);
             JsonNode items = suggests.path("response").path("items");
             boolean stillSuggested = false;
             if (items.isArray()) {
@@ -281,7 +292,7 @@ public class VkSocialModerationAdapter implements SocialModerationPort {
             }
             MultiValueMap<String, String> byIdForm = baseForm(ctx);
             byIdForm.add("posts", owner + "_" + postId);
-            JsonNode byId = call("wall.getById", byIdForm);
+            JsonNode byId = call(ctx, "wall.getById", byIdForm);
             JsonNode byIdItems = byId.path("response");
             if (byIdItems.isObject()) {
                 byIdItems = byIdItems.path("items");
@@ -333,7 +344,7 @@ public class VkSocialModerationAdapter implements SocialModerationPort {
         String code = buildExecuteCode(ctx, chunk);
         MultiValueMap<String, String> form = baseForm(ctx);
         form.add("code", code);
-        JsonNode body = call("execute", form);
+        JsonNode body = call(ctx, "execute", form);
         JsonNode response = body.path("response");
         if (!response.isArray()) {
             throw new SocialApiException(ErrorClass.RETRYABLE, "VK execute missing response array");
@@ -572,17 +583,19 @@ public class VkSocialModerationAdapter implements SocialModerationPort {
         return ErrorClass.RETRYABLE;
     }
 
-    private JsonNode call(String method, MultiValueMap<String, String> form) {
-        return callInternal(method, form, false);
+    private JsonNode call(ChannelContext ctx, String method, MultiValueMap<String, String> form) {
+        return callInternal(ctx, method, form, false);
     }
 
     /** @return null when the remote object is already gone (idempotent delete success) */
-    private JsonNode callAllowingAlreadyGone(String method, MultiValueMap<String, String> form) {
-        return callInternal(method, form, true);
+    private JsonNode callAllowingAlreadyGone(ChannelContext ctx, String method, MultiValueMap<String, String> form) {
+        return callInternal(ctx, method, form, true);
     }
 
-    private JsonNode callInternal(String method, MultiValueMap<String, String> form, boolean allowAlreadyGone) {
+    private JsonNode callInternal(
+            ChannelContext ctx, String method, MultiValueMap<String, String> form, boolean allowAlreadyGone) {
         try {
+            throttle.beforeMethod(ctx, method);
             JsonNode body = restClient
                     .post()
                     .uri("/method/" + method)
@@ -593,7 +606,7 @@ public class VkSocialModerationAdapter implements SocialModerationPort {
             if (allowAlreadyGone && isAlreadyGoneBody(body)) {
                 return null;
             }
-            assertNoVkError(body);
+            assertNoVkError(body, method, ctx);
             return body;
         } catch (SocialApiException ex) {
             throw ex;
@@ -628,9 +641,10 @@ public class VkSocialModerationAdapter implements SocialModerationPort {
         return form;
     }
 
-    private void assertNoVkError(JsonNode body) {
+    private void assertNoVkError(JsonNode body, String method, ChannelContext ctx) {
         if (body == null) {
-            throw new SocialApiException(ErrorClass.RETRYABLE, "VK empty response");
+            throw new SocialApiException(
+                    ErrorClass.RETRYABLE, "VK empty response", null, null, null, null, method, null, "retryable");
         }
         JsonNode error = body.get("error");
         if (error == null || error.isNull()) {
@@ -638,9 +652,24 @@ public class VkSocialModerationAdapter implements SocialModerationPort {
         }
         int code = error.path("error_code").asInt(0);
         String msg = error.path("error_msg").asText("VK error " + code);
+        String subcode =
+                error.hasNonNull("error_subcode") ? error.get("error_subcode").asText() : null;
         ErrorClass clazz = classifyModerationVkErrorCode(code);
-        Duration retryAfter = clazz == ErrorClass.RATE_LIMITED ? Duration.ofHours(1) : null;
-        throw new SocialApiException(clazz, msg, null, retryAfter, null);
+        String reason = clazz == ErrorClass.AUTH
+                ? "auth"
+                : VkErrorPolicy.decide(method, code, msg, ctx == null ? java.util.Set.of() : ctx.grantedScopes())
+                        .reasonCode();
+        if (clazz == ErrorClass.PERMISSION) {
+            reason = code == 15
+                    ? VkErrorPolicy.decide(method, code, msg, ctx == null ? java.util.Set.of() : ctx.grantedScopes())
+                            .reasonCode()
+                    : "channel_access";
+        }
+        Duration retryAfter =
+                clazz == ErrorClass.RATE_LIMITED ? (code == 6 ? Duration.ofSeconds(5) : Duration.ofHours(1)) : null;
+        VkFailureLog.warn(log, method, code, subcode, msg, VkSocialAdapter.requestParamKeys(error));
+        throw new SocialApiException(
+                clazz, msg, null, retryAfter, null, Integer.toString(code), method, subcode, reason);
     }
 
     private ErrorClass classifyVkErrorBody(String raw) {

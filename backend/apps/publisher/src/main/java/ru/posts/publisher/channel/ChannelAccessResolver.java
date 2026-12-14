@@ -1,7 +1,11 @@
 package ru.posts.publisher.channel;
 
+import java.sql.Array;
+import java.sql.SQLException;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -82,7 +86,21 @@ public class ChannelAccessResolver {
                 network,
                 threadId,
                 row == null ? null : row.channelType(),
-                row == null ? null : row.channelStatus());
+                row == null ? null : row.channelStatus(),
+                row == null ? null : row.socialAccountId(),
+                row == null ? Set.of() : row.grantedScopes());
+    }
+
+    /**
+     * Social-account id used as the VK rate-limit key. Does not unseal or refresh the token.
+     * Falls back to the channel id when the channel has no user account.
+     */
+    public String rateLimitKey(UUID channelId) {
+        AccessRow row = channelId == null ? null : load(channelId);
+        if (row != null && row.socialAccountId() != null) {
+            return row.socialAccountId().toString();
+        }
+        return channelId == null ? "vk-unscoped" : channelId.toString();
     }
 
     /**
@@ -121,6 +139,7 @@ public class ChannelAccessResolver {
                                c.status,
                                c.bot_token_enc,
                                sa.id AS social_account_id,
+                               sa.scopes AS granted_scopes,
                                sa.access_token_enc,
                                wdk.dek_enc
                         FROM channels c
@@ -137,7 +156,8 @@ public class ChannelAccessResolver {
                         rs.getBytes("access_token_enc"),
                         rs.getBytes("dek_enc"),
                         rs.getString("type"),
-                        rs.getString("status")))
+                        rs.getString("status"),
+                        readScopes(rs.getArray("granted_scopes"))))
                 .optional()
                 .orElse(null);
     }
@@ -197,6 +217,27 @@ public class ChannelAccessResolver {
         }
     }
 
+    private static Set<String> readScopes(Array sqlArray) {
+        if (sqlArray == null) {
+            return Set.of();
+        }
+        try {
+            Object raw = sqlArray.getArray();
+            if (!(raw instanceof Object[] values)) {
+                return Set.of();
+            }
+            Set<String> scopes = new LinkedHashSet<>();
+            for (Object value : values) {
+                if (value != null && !value.toString().isBlank()) {
+                    scopes.add(value.toString());
+                }
+            }
+            return Set.copyOf(scopes);
+        } catch (SQLException ex) {
+            return Set.of();
+        }
+    }
+
     @SuppressWarnings("ArrayRecordComponent")
     record AccessRow(
             String threadId,
@@ -206,7 +247,12 @@ public class ChannelAccessResolver {
             byte[] accessTokenEnc,
             byte[] dekEnc,
             String channelType,
-            String channelStatus) {
+            String channelStatus,
+            Set<String> grantedScopes) {
+
+        AccessRow {
+            grantedScopes = grantedScopes == null ? Set.of() : Set.copyOf(grantedScopes);
+        }
 
         AccessRow(
                 String threadId,
@@ -215,7 +261,28 @@ public class ChannelAccessResolver {
                 UUID socialAccountId,
                 byte[] accessTokenEnc,
                 byte[] dekEnc) {
-            this(threadId, externalId, botTokenEnc, socialAccountId, accessTokenEnc, dekEnc, null, null);
+            this(threadId, externalId, botTokenEnc, socialAccountId, accessTokenEnc, dekEnc, null, null, Set.of());
+        }
+
+        AccessRow(
+                String threadId,
+                String externalId,
+                byte[] botTokenEnc,
+                UUID socialAccountId,
+                byte[] accessTokenEnc,
+                byte[] dekEnc,
+                String channelType,
+                String channelStatus) {
+            this(
+                    threadId,
+                    externalId,
+                    botTokenEnc,
+                    socialAccountId,
+                    accessTokenEnc,
+                    dekEnc,
+                    channelType,
+                    channelStatus,
+                    Set.of());
         }
     }
 }

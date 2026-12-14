@@ -59,6 +59,8 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
   const canManageSets = useCan('channel_sets.manage', workspaceId);
   const [wizardNetwork, setWizardNetwork] = useState<ConnectableNetwork | null>(null);
   const [showPlanLimit, setShowPlanLimit] = useState(false);
+  const [search, setSearch] = useState('');
+  const [shown, setShown] = useState(40);
 
   const channelsQuery = useQuery({
     queryKey: queryKeys.channels.list(workspaceId),
@@ -78,7 +80,16 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
     enabled: canView,
   });
 
-  const channels = useMemo(() => channelsQuery.data?.items ?? [], [channelsQuery.data?.items]);
+  const channels = useMemo(() => {
+    const all = channelsQuery.data?.items ?? [];
+    const q = search.trim().toLowerCase();
+    if (!q) return all;
+    return all.filter((channel) => {
+      const title = (channel.title ?? '').toLowerCase();
+      const username = (channel.username ?? '').toLowerCase();
+      return title.includes(q) || username.includes(q);
+    });
+  }, [channelsQuery.data?.items, search]);
   const projects = projectsQuery.data?.items ?? [];
   const grouped = useMemo(() => groupByNetwork(channels), [channels]);
   const used = channels.filter((channel) => channel.status !== 'disabled').length;
@@ -117,6 +128,18 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
           </Button>
         ) : null}
       </header>
+
+      <input
+        type="search"
+        value={search}
+        onChange={(event) => {
+          setSearch(event.target.value);
+          setShown(40);
+        }}
+        placeholder={t('searchPlaceholder')}
+        className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm"
+        data-testid="channels-search"
+      />
 
       <PlanLimitBanner
         used={used}
@@ -179,18 +202,25 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
                   {items.length === 0 ? (
                     <p className="text-sm text-muted-foreground">{t('grid.emptyNetwork')}</p>
                   ) : (
-                    <ul className="grid gap-3 sm:grid-cols-2">
-                      {items.map((channel) => (
-                        <ChannelCard
-                          key={channel.id}
-                          channel={channel}
-                          workspaceId={workspaceId}
-                          projects={projects}
-                          canManage={canManage}
-                          onReconnect={(net) => setWizardNetwork(net)}
-                        />
-                      ))}
-                    </ul>
+                    <>
+                      <ul className="grid gap-3 sm:grid-cols-2">
+                        {items.slice(0, shown).map((channel) => (
+                          <ChannelCard
+                            key={channel.id}
+                            channel={channel}
+                            workspaceId={workspaceId}
+                            projects={projects}
+                            canManage={canManage}
+                            onReconnect={(net) => setWizardNetwork(net)}
+                          />
+                        ))}
+                      </ul>
+                      {items.length > shown ? (
+                        <Button type="button" variant="outline" onClick={() => setShown((value) => value + 40)}>
+                          {t('showMore')}
+                        </Button>
+                      ) : null}
+                    </>
                   )}
                 </section>
               );

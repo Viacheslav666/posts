@@ -31,6 +31,7 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import ru.posts.social.api.ApiCallThrottle;
 import ru.posts.social.api.ChannelContext;
 import ru.posts.social.api.ErrorClass;
 import ru.posts.social.api.MediaAssetRef;
@@ -68,8 +69,13 @@ public class VkSocialAdapter implements SocialAdapter {
     private final ReconciliationMode reconciliationMode;
     private final int findExistingScanLimit;
     private final long findExistingTimeWindowSeconds;
+    private final ApiCallThrottle throttle;
 
     public VkSocialAdapter(VkAdapterProperties properties, ObjectMapper objectMapper) {
+        this(properties, objectMapper, ApiCallThrottle.NONE);
+    }
+
+    public VkSocialAdapter(VkAdapterProperties properties, ObjectMapper objectMapper, ApiCallThrottle throttle) {
         this.baseUrl = trimTrailingSlash(properties.baseUrl(), "https://api.vk.com");
         this.tokenUrl = trimTrailingSlash(properties.tokenUrl(), "https://id.vk.ru/oauth2/auth");
         this.clientId = properties.clientId() == null ? "" : properties.clientId();
@@ -81,6 +87,7 @@ public class VkSocialAdapter implements SocialAdapter {
         this.reconciliationMode = properties.reconciliation();
         this.findExistingScanLimit = Math.max(1, properties.findExistingScanLimit());
         this.findExistingTimeWindowSeconds = Math.max(1, properties.findExistingTimeWindowSeconds());
+        this.throttle = throttle == null ? ApiCallThrottle.NONE : throttle;
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(3));
         requestFactory.setReadTimeout(properties.readTimeout());
@@ -163,6 +170,7 @@ public class VkSocialAdapter implements SocialAdapter {
         form.add("access_token", token(ctx));
         form.add("v", apiVersion);
         try {
+            acquire(ctx, "wall.post");
             JsonNode body = restClient
                     .post()
                     .uri("/method/wall.post")
@@ -170,7 +178,7 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(form)
                     .retrieve()
                     .body(JsonNode.class);
-            PublishResult result = parseWallPost(body, ctx.externalId());
+            PublishResult result = parseWallPost(body, ctx.externalId(), "wall.post", ctx);
             if (truthy(options.get("closeComments"))) {
                 try {
                     closeComments(ctx, result.remotePostId());
@@ -213,6 +221,7 @@ public class VkSocialAdapter implements SocialAdapter {
             }
             serverForm.add("access_token", token(ctx));
             serverForm.add("v", apiVersion);
+            acquire(ctx, uploadMethod);
             JsonNode serverBody = restClient
                     .post()
                     .uri("/method/" + uploadMethod)
@@ -220,7 +229,7 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(serverForm)
                     .retrieve()
                     .body(JsonNode.class);
-            assertNoVkError(serverBody);
+            assertNoVkError(serverBody, uploadMethod, ctx);
             String uploadUrl = serverBody.path("response").path("upload_url").asText(null);
             if (uploadUrl == null || uploadUrl.isBlank()) {
                 throw new SocialApiException(ErrorClass.RETRYABLE, "VK stories missing upload_url");
@@ -247,9 +256,7 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(multipart.build())
                     .retrieve()
                     .body(JsonNode.class);
-            if (uploadBody == null) {
-                throw new SocialApiException(ErrorClass.RETRYABLE, "VK story upload empty response");
-            }
+            VkUploadResponses.requireStoryUpload(uploadBody);
 
             MultiValueMap<String, String> saveForm = new LinkedMultiValueMap<>();
             saveForm.add("upload_results", uploadBody.toString());
@@ -258,6 +265,7 @@ public class VkSocialAdapter implements SocialAdapter {
             }
             saveForm.add("access_token", token(ctx));
             saveForm.add("v", apiVersion);
+            acquire(ctx, saveMethod);
             JsonNode saveBody = restClient
                     .post()
                     .uri("/method/" + saveMethod)
@@ -265,7 +273,7 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(saveForm)
                     .retrieve()
                     .body(JsonNode.class);
-            return parseStorySave(saveBody, ctx.externalId());
+            return parseStorySave(saveBody, ctx.externalId(), ctx);
         } catch (SocialApiException ex) {
             throw ex;
         } catch (RestClientResponseException ex) {
@@ -306,6 +314,7 @@ public class VkSocialAdapter implements SocialAdapter {
         form.add("access_token", token(ctx));
         form.add("v", apiVersion);
         try {
+            acquire(ctx, "stories.delete");
             JsonNode body = restClient
                     .post()
                     .uri("/method/stories.delete")
@@ -313,7 +322,7 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(form)
                     .retrieve()
                     .body(JsonNode.class);
-            assertNoVkError(body);
+            assertNoVkError(body, "stories.delete", ctx);
         } catch (RestClientResponseException ex) {
             int status = ex.getStatusCode().value();
             if (status == 404) {
@@ -363,6 +372,7 @@ public class VkSocialAdapter implements SocialAdapter {
             form.add("access_token", token(ctx));
             form.add("v", apiVersion);
             try {
+                acquire(ctx, "groups.getMembers");
                 JsonNode body = restClient
                         .post()
                         .uri("/method/groups.getMembers")
@@ -447,6 +457,7 @@ public class VkSocialAdapter implements SocialAdapter {
         form.add("access_token", token(ctx));
         form.add("v", apiVersion);
         try {
+            acquire(ctx, "wall.delete");
             JsonNode body = restClient
                     .post()
                     .uri("/method/wall.delete")
@@ -454,7 +465,7 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(form)
                     .retrieve()
                     .body(JsonNode.class);
-            assertNoVkError(body);
+            assertNoVkError(body, "wall.delete", ctx);
         } catch (RestClientResponseException ex) {
             throw mapHttpError(ex);
         } catch (RestClientException ex) {
@@ -474,6 +485,7 @@ public class VkSocialAdapter implements SocialAdapter {
         form.add("access_token", token(ctx));
         form.add("v", apiVersion);
         try {
+            acquire(ctx, "wall.getById");
             JsonNode body = restClient
                     .post()
                     .uri("/method/wall.getById")
@@ -481,7 +493,7 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(form)
                     .retrieve()
                     .body(JsonNode.class);
-            assertNoVkError(body);
+            assertNoVkError(body, "wall.getById", ctx);
             JsonNode items = body.path("response");
             if (items.isObject()) {
                 items = items.path("items");
@@ -508,6 +520,7 @@ public class VkSocialAdapter implements SocialAdapter {
         form.add("access_token", token(ctx));
         form.add("v", apiVersion);
         try {
+            acquire(ctx, "stories.getById");
             JsonNode body = restClient
                     .post()
                     .uri("/method/stories.getById")
@@ -515,7 +528,7 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(form)
                     .retrieve()
                     .body(JsonNode.class);
-            assertNoVkError(body);
+            assertNoVkError(body, "stories.getById", ctx);
             JsonNode items = body.path("response").path("items");
             if (!items.isArray() || items.isEmpty()) {
                 return Optional.empty();
@@ -540,6 +553,7 @@ public class VkSocialAdapter implements SocialAdapter {
         form.add("v", apiVersion);
         String method = pinned ? "wall.pin" : "wall.unpin";
         try {
+            acquire(ctx, method);
             JsonNode body = restClient
                     .post()
                     .uri("/method/" + method)
@@ -547,7 +561,7 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(form)
                     .retrieve()
                     .body(JsonNode.class);
-            assertNoVkError(body);
+            assertNoVkError(body, method, ctx);
         } catch (RestClientResponseException ex) {
             throw mapHttpError(ex);
         } catch (RestClientException ex) {
@@ -584,6 +598,7 @@ public class VkSocialAdapter implements SocialAdapter {
         form.add("access_token", token(ctx));
         form.add("v", apiVersion);
         try {
+            acquire(ctx, "wall.createComment");
             JsonNode body = restClient
                     .post()
                     .uri("/method/wall.createComment")
@@ -591,7 +606,7 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(form)
                     .retrieve()
                     .body(JsonNode.class);
-            assertNoVkError(body);
+            assertNoVkError(body, "wall.createComment", ctx);
         } catch (RestClientResponseException ex) {
             throw mapHttpError(ex);
         } catch (RestClientException ex) {
@@ -698,6 +713,7 @@ public class VkSocialAdapter implements SocialAdapter {
             serverForm.add("group_id", stripMinus(ctx.externalId()));
             serverForm.add("access_token", token(ctx));
             serverForm.add("v", apiVersion);
+            acquire(ctx, "photos.getWallUploadServer");
             JsonNode serverBody = restClient
                     .post()
                     .uri("/method/photos.getWallUploadServer")
@@ -705,7 +721,7 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(serverForm)
                     .retrieve()
                     .body(JsonNode.class);
-            assertNoVkError(serverBody);
+            assertNoVkError(serverBody, "photos.getWallUploadServer", ctx);
             String uploadUrl = serverBody.path("response").path("upload_url").asText(null);
             if (uploadUrl == null || uploadUrl.isBlank()) {
                 throw new SocialApiException(ErrorClass.RETRYABLE, "VK missing upload_url");
@@ -730,17 +746,16 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(multipart.build())
                     .retrieve()
                     .body(JsonNode.class);
-            if (uploadBody == null) {
-                throw new SocialApiException(ErrorClass.RETRYABLE, "VK upload empty response");
-            }
+            VkUploadResponses.requirePhotoUpload(uploadBody);
 
             MultiValueMap<String, String> saveForm = new LinkedMultiValueMap<>();
             saveForm.add("group_id", stripMinus(ctx.externalId()));
-            saveForm.add("photo", uploadBody.path("photo").asText(""));
-            saveForm.add("server", uploadBody.path("server").asText("1"));
-            saveForm.add("hash", uploadBody.path("hash").asText(""));
+            saveForm.add("photo", VkUploadResponses.photoField(uploadBody));
+            saveForm.add("server", VkUploadResponses.serverField(uploadBody));
+            saveForm.add("hash", VkUploadResponses.hashField(uploadBody));
             saveForm.add("access_token", token(ctx));
             saveForm.add("v", apiVersion);
+            acquire(ctx, "photos.saveWallPhoto");
             JsonNode saveBody = restClient
                     .post()
                     .uri("/method/photos.saveWallPhoto")
@@ -748,11 +763,8 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(saveForm)
                     .retrieve()
                     .body(JsonNode.class);
-            assertNoVkError(saveBody);
-            JsonNode photo = saveBody.path("response").isArray()
-                            && saveBody.path("response").size() > 0
-                    ? saveBody.path("response").get(0)
-                    : saveBody.path("response");
+            assertNoVkError(saveBody, "photos.saveWallPhoto", ctx);
+            JsonNode photo = VkUploadResponses.requireSavedPhoto(saveBody);
             long ownerId = photo.path("owner_id").asLong(0);
             long photoId = photo.path("id").asLong(0);
             return new RemoteMediaRef("photo" + ownerId + "_" + photoId, "photo");
@@ -778,6 +790,7 @@ public class VkSocialAdapter implements SocialAdapter {
             createForm.add("wallpost", "0");
             createForm.add("access_token", token(ctx));
             createForm.add("v", apiVersion);
+            acquire(ctx, "shortVideo.create");
             JsonNode createBody = restClient
                     .post()
                     .uri("/method/shortVideo.create")
@@ -809,16 +822,9 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(multipart.build())
                     .retrieve()
                     .body(JsonNode.class);
-            long ownerId = uploadBody == null
-                    ? Long.parseLong("-" + stripMinus(ctx.externalId()))
-                    : uploadBody.path("owner_id").asLong(Long.parseLong("-" + stripMinus(ctx.externalId())));
-            long videoId = uploadBody == null ? 0 : uploadBody.path("video_id").asLong(0);
-            if (videoId == 0) {
-                videoId = response.path("video_id").asLong(0);
-            }
-            if (videoId == 0) {
-                throw new SocialApiException(ErrorClass.RETRYABLE, "VK shortVideo missing video_id after upload");
-            }
+            long[] clipIds = VkUploadResponses.requireClipUpload(uploadBody, response);
+            long ownerId = clipIds[0];
+            long videoId = clipIds[1];
             MultiValueMap<String, String> publishForm = new LinkedMultiValueMap<>();
             publishForm.add("owner_id", String.valueOf(ownerId));
             publishForm.add("video_id", String.valueOf(videoId));
@@ -826,6 +832,7 @@ public class VkSocialAdapter implements SocialAdapter {
             publishForm.add("wallpost", "0");
             publishForm.add("access_token", token(ctx));
             publishForm.add("v", apiVersion);
+            acquire(ctx, "shortVideo.publish");
             JsonNode publishBody = restClient
                     .post()
                     .uri("/method/shortVideo.publish")
@@ -854,6 +861,7 @@ public class VkSocialAdapter implements SocialAdapter {
             saveForm.add("wallpost", "0");
             saveForm.add("access_token", token(ctx));
             saveForm.add("v", apiVersion);
+            acquire(ctx, "video.save");
             JsonNode saveBody = restClient
                     .post()
                     .uri("/method/video.save")
@@ -861,7 +869,7 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(saveForm)
                     .retrieve()
                     .body(JsonNode.class);
-            assertNoVkError(saveBody);
+            assertNoVkError(saveBody, "video.save", ctx);
             JsonNode response = saveBody.path("response");
             String uploadUrl = response.path("upload_url").asText(null);
             if (uploadUrl == null || uploadUrl.isBlank()) {
@@ -878,15 +886,17 @@ public class VkSocialAdapter implements SocialAdapter {
                         }
                     })
                     .contentType(MediaType.parseMediaType(mime));
-            absoluteClient
+            JsonNode uploadBody = absoluteClient
                     .post()
                     .uri(URI.create(uploadUrl))
                     .contentType(MediaType.MULTIPART_FORM_DATA)
                     .body(multipart.build())
                     .retrieve()
-                    .toBodilessEntity();
-            long ownerId = response.path("owner_id").asLong(Long.parseLong("-" + stripMinus(ctx.externalId())));
-            long videoId = response.path("video_id").asLong(response.path("vid").asLong(0));
+                    .body(JsonNode.class);
+            VkUploadResponses.requireVideoUpload(uploadBody, response);
+            long ownerId = uploadBody.path("owner_id").asLong(0);
+            long videoId =
+                    uploadBody.path("video_id").asLong(uploadBody.path("vid").asLong(0));
             return new RemoteMediaRef("video" + ownerId + "_" + videoId, kind);
         } catch (SocialApiException ex) {
             throw ex;
@@ -905,6 +915,7 @@ public class VkSocialAdapter implements SocialAdapter {
             serverForm.add("group_id", stripMinus(ctx.externalId()));
             serverForm.add("access_token", token(ctx));
             serverForm.add("v", apiVersion);
+            acquire(ctx, "docs.getWallUploadServer");
             JsonNode serverBody = restClient
                     .post()
                     .uri("/method/docs.getWallUploadServer")
@@ -912,7 +923,7 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(serverForm)
                     .retrieve()
                     .body(JsonNode.class);
-            assertNoVkError(serverBody);
+            assertNoVkError(serverBody, "docs.getWallUploadServer", ctx);
             String uploadUrl = serverBody.path("response").path("upload_url").asText(null);
             if (uploadUrl == null || uploadUrl.isBlank()) {
                 throw new SocialApiException(ErrorClass.RETRYABLE, "VK docs missing upload_url");
@@ -935,12 +946,13 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(multipart.build())
                     .retrieve()
                     .body(JsonNode.class);
+            String uploadedFile = VkUploadResponses.requireDocFile(uploadBody);
             MultiValueMap<String, String> saveForm = new LinkedMultiValueMap<>();
-            saveForm.add(
-                    "file", uploadBody == null ? "" : uploadBody.path("file").asText(""));
+            saveForm.add("file", uploadedFile);
             saveForm.add("title", filename);
             saveForm.add("access_token", token(ctx));
             saveForm.add("v", apiVersion);
+            acquire(ctx, "docs.save");
             JsonNode saveBody = restClient
                     .post()
                     .uri("/method/docs.save")
@@ -948,13 +960,25 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(saveForm)
                     .retrieve()
                     .body(JsonNode.class);
-            assertNoVkError(saveBody);
+            assertNoVkError(saveBody, "docs.save", ctx);
             JsonNode doc = saveBody.path("response").path("doc");
             if (doc.isMissingNode() || doc.isNull()) {
                 doc = saveBody.path("response");
             }
             long ownerId = doc.path("owner_id").asLong(0);
             long docId = doc.path("id").asLong(0);
+            if (ownerId == 0 || docId == 0) {
+                throw new SocialApiException(
+                        ErrorClass.PERMANENT,
+                        "VK docs.save: нет id или owner_id",
+                        null,
+                        null,
+                        null,
+                        null,
+                        "docs.save",
+                        null,
+                        "vk_denied:docs.save");
+            }
             return new RemoteMediaRef("doc" + ownerId + "_" + docId, "doc");
         } catch (SocialApiException ex) {
             throw ex;
@@ -993,6 +1017,7 @@ public class VkSocialAdapter implements SocialAdapter {
             }
             form.add("access_token", token(ctx));
             form.add("v", apiVersion);
+            acquire(ctx, "polls.create");
             JsonNode body = restClient
                     .post()
                     .uri("/method/polls.create")
@@ -1000,7 +1025,7 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(form)
                     .retrieve()
                     .body(JsonNode.class);
-            assertNoVkError(body);
+            assertNoVkError(body, "polls.create", ctx);
             JsonNode response = body.path("response");
             long ownerId = response.path("owner_id").asLong(Long.parseLong(ctx.externalId()));
             long pollId = response.path("id").asLong(0);
@@ -1038,6 +1063,7 @@ public class VkSocialAdapter implements SocialAdapter {
                 form.add("extended", "0");
                 form.add("access_token", token(ctx));
                 form.add("v", apiVersion);
+                acquire(ctx, "wall.get");
                 JsonNode body = restClient
                         .post()
                         .uri("/method/wall.get")
@@ -1045,7 +1071,7 @@ public class VkSocialAdapter implements SocialAdapter {
                         .body(form)
                         .retrieve()
                         .body(JsonNode.class);
-                assertNoVkError(body);
+                assertNoVkError(body, "wall.get", ctx);
                 JsonNode items = body.path("response").path("items");
                 if (!items.isArray()) {
                     continue;
@@ -1191,6 +1217,7 @@ public class VkSocialAdapter implements SocialAdapter {
         form.add("access_token", token(ctx));
         form.add("v", apiVersion);
         try {
+            acquire(ctx, "wall.repost");
             JsonNode body = restClient
                     .post()
                     .uri("/method/wall.repost")
@@ -1198,7 +1225,7 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(form)
                     .retrieve()
                     .body(JsonNode.class);
-            return parseWallPost(body, "-" + stripMinus(ctx.externalId()));
+            return parseWallPost(body, "-" + stripMinus(ctx.externalId()), "wall.repost", ctx);
         } catch (RestClientResponseException ex) {
             throw mapHttpError(ex);
         } catch (ResourceAccessException ex) {
@@ -1295,6 +1322,7 @@ public class VkSocialAdapter implements SocialAdapter {
         form.add("access_token", token(ctx));
         form.add("v", apiVersion);
         try {
+            acquire(ctx, "wall.closeComments");
             JsonNode body = restClient
                     .post()
                     .uri("/method/wall.closeComments")
@@ -1302,7 +1330,7 @@ public class VkSocialAdapter implements SocialAdapter {
                     .body(form)
                     .retrieve()
                     .body(JsonNode.class);
-            assertNoVkError(body);
+            assertNoVkError(body, "wall.closeComments", ctx);
         } catch (RestClientResponseException ex) {
             throw mapHttpError(ex);
         } catch (RestClientException ex) {
@@ -1311,8 +1339,8 @@ public class VkSocialAdapter implements SocialAdapter {
         }
     }
 
-    private PublishResult parseWallPost(JsonNode body, String ownerId) {
-        assertNoVkError(body, "wall.post");
+    private PublishResult parseWallPost(JsonNode body, String ownerId, String method, ChannelContext ctx) {
+        assertNoVkError(body, method, ctx);
         JsonNode response = body.path("response");
         String postId = response.path("post_id").asText(null);
         if (postId == null) {
@@ -1321,8 +1349,8 @@ public class VkSocialAdapter implements SocialAdapter {
         return new PublishResult(postId, remoteUrl(ownerId, postId));
     }
 
-    private PublishResult parseStorySave(JsonNode body, String ownerId) {
-        assertNoVkError(body);
+    private PublishResult parseStorySave(JsonNode body, String ownerId, ChannelContext ctx) {
+        assertNoVkError(body, "stories.save", ctx);
         JsonNode response = body.path("response");
         JsonNode items = response.path("items");
         String storyId = null;
@@ -1344,13 +1372,18 @@ public class VkSocialAdapter implements SocialAdapter {
         return new PublishResult(storyId, storyUrl(ownerId, storyId));
     }
 
-    private void assertNoVkError(JsonNode body) {
-        assertNoVkError(body, "vk");
+    private void acquire(ChannelContext ctx, String method) {
+        throttle.beforeMethod(ctx, method);
     }
 
     private void assertNoVkError(JsonNode body, String method) {
+        assertNoVkError(body, method, null);
+    }
+
+    private void assertNoVkError(JsonNode body, String method, ChannelContext ctx) {
         if (body == null) {
-            throw new SocialApiException(ErrorClass.RETRYABLE, "VK empty response");
+            throw new SocialApiException(
+                    ErrorClass.RETRYABLE, "VK empty response", null, null, null, null, method, null, "retryable");
         }
         JsonNode error = body.get("error");
         if (error == null || error.isNull()) {
@@ -1358,9 +1391,42 @@ public class VkSocialAdapter implements SocialAdapter {
         }
         int code = error.path("error_code").asInt(0);
         String msg = error.path("error_msg").asText("VK error " + code);
-        ErrorClass clazz = classifyVkErrorCode(code);
-        VkFailureLog.warn(log, method, code, msg);
-        throw new SocialApiException(clazz, msg, null, retryAfterFor(code), null, Integer.toString(code));
+        String subcode =
+                error.hasNonNull("error_subcode") ? error.get("error_subcode").asText() : null;
+        String paramKeys = requestParamKeys(error);
+        VkErrorPolicy.Decision decision =
+                VkErrorPolicy.decide(method, code, msg, ctx == null ? java.util.Set.of() : ctx.grantedScopes());
+        VkFailureLog.warn(log, method, code, subcode, msg, paramKeys);
+        throw new SocialApiException(
+                decision.errorClass(),
+                msg,
+                null,
+                retryAfterFor(code),
+                null,
+                Integer.toString(code),
+                method,
+                subcode,
+                decision.reasonCode());
+    }
+
+    /** Names of {@code request_params} only. Values are omitted because they include the token. */
+    static String requestParamKeys(JsonNode error) {
+        JsonNode params = error == null ? null : error.get("request_params");
+        if (params == null || !params.isArray() || params.isEmpty()) {
+            return "";
+        }
+        StringBuilder keys = new StringBuilder();
+        for (JsonNode param : params) {
+            String key = param.path("key").asText("");
+            if (key.isBlank() || "access_token".equalsIgnoreCase(key)) {
+                continue;
+            }
+            if (!keys.isEmpty()) {
+                keys.append(',');
+            }
+            keys.append(key);
+        }
+        return keys.toString();
     }
 
     private void rejectUnpostable(ChannelContext ctx, String method) {
@@ -1389,15 +1455,32 @@ public class VkSocialAdapter implements SocialAdapter {
                 || code == 15
                 || code == 203
                 || msg.toLowerCase(Locale.ROOT).contains("unknown method")) {
+            VkFailureLog.warn(log, "shortVideo", code, msg);
             throw new SocialApiException(
                     ErrorClass.PERMANENT,
                     "vk_clips_unavailable: VK shortVideo/clips API is not available for this token or app ("
                             + msg
                             + ")",
-                    422);
+                    422,
+                    null,
+                    null,
+                    Integer.toString(code),
+                    "shortVideo",
+                    null,
+                    "vk_clips_unavailable");
         }
-        ErrorClass clazz = classifyVkErrorCode(code);
-        throw new SocialApiException(clazz, msg, null, retryAfterFor(code), null);
+        VkErrorPolicy.Decision decision = VkErrorPolicy.decide(null, code, msg, java.util.Set.of());
+        VkFailureLog.warn(log, "shortVideo", code, msg);
+        throw new SocialApiException(
+                decision.errorClass(),
+                msg,
+                null,
+                retryAfterFor(code),
+                null,
+                Integer.toString(code),
+                "shortVideo",
+                null,
+                decision.reasonCode());
     }
 
     private void assertNoVkErrorForBirthdays(JsonNode body) {
@@ -1411,6 +1494,7 @@ public class VkSocialAdapter implements SocialAdapter {
         int code = error.path("error_code").asInt(0);
         String msg = error.path("error_msg").asText("VK error " + code);
         if (code == 15 || code == 203 || code == 212 || code == 260 || code == 7) {
+            VkFailureLog.warn(log, "groups.getMembers", code, msg);
             throw new SocialApiException(
                     ErrorClass.PERMANENT,
                     "vk_birthdays_forbidden: community token lacks rights to read members' birthdays via "
@@ -1418,10 +1502,26 @@ public class VkSocialAdapter implements SocialAdapter {
                             + "("
                             + msg
                             + ")",
-                    403);
+                    403,
+                    null,
+                    null,
+                    Integer.toString(code),
+                    "groups.getMembers",
+                    null,
+                    "vk_denied:groups.getMembers:" + code);
         }
-        ErrorClass clazz = classifyVkErrorCode(code);
-        throw new SocialApiException(clazz, msg, null, retryAfterFor(code), null);
+        VkErrorPolicy.Decision decision = VkErrorPolicy.decide("groups.getMembers", code, msg, java.util.Set.of());
+        VkFailureLog.warn(log, "groups.getMembers", code, msg);
+        throw new SocialApiException(
+                decision.errorClass(),
+                msg,
+                null,
+                retryAfterFor(code),
+                null,
+                Integer.toString(code),
+                "groups.getMembers",
+                null,
+                decision.reasonCode());
     }
 
     /** Error 6 is per-second throttling (seconds). Error 9 is flood control (hours). */
@@ -1466,15 +1566,7 @@ public class VkSocialAdapter implements SocialAdapter {
     }
 
     private static ErrorClass classifyVkErrorCode(int code) {
-        return switch (code) {
-            case 6, 9 -> ErrorClass.RATE_LIMITED;
-            case 10, 1 -> ErrorClass.RETRYABLE;
-            case 5, 15, 203, 212 -> ErrorClass.AUTH;
-                // 1051: method is not available for this profile type (VK ID token on a profile).
-            case 1051 -> ErrorClass.AUTH;
-            case 14 -> ErrorClass.PERMANENT; // captcha
-            default -> ErrorClass.PERMANENT;
-        };
+        return VkErrorPolicy.decide("vk", code, "", java.util.Set.of()).errorClass();
     }
 
     private SocialApiException mapHttpError(RestClientResponseException ex) {
@@ -1494,14 +1586,18 @@ public class VkSocialAdapter implements SocialAdapter {
         }
         Integer bodyCode = vkErrorCode(ex.getResponseBodyAsString());
         if (bodyCode != null) {
+            VkErrorPolicy.Decision decision = VkErrorPolicy.decide("vk", bodyCode, "VK error", java.util.Set.of());
             VkFailureLog.warn(log, "vk", bodyCode, "VK error");
             return new SocialApiException(
-                    classifyVkErrorCode(bodyCode),
+                    decision.errorClass(),
                     "VK error",
                     status,
                     retryAfterFor(bodyCode),
                     ex,
-                    Integer.toString(bodyCode));
+                    Integer.toString(bodyCode),
+                    "vk",
+                    null,
+                    decision.reasonCode());
         }
         return new SocialApiException(ErrorClass.PERMANENT, "VK error: " + status, status, null, ex);
     }

@@ -27,6 +27,7 @@ import {
   retryPublication,
 } from '../api/posts-api';
 import { isRetryablePublication } from '../model/status';
+import { useWorkspaceChannels } from '@/features/channels/hooks/use-workspace-channels';
 
 type PostDetailPanelProps = {
   workspaceId: string;
@@ -43,6 +44,9 @@ export function PostDetailPanel({ workspaceId, postId }: PostDetailPanelProps) {
   const t = useTranslations('posts');
   const queryClient = useQueryClient();
   const canRetry = useCan('posts.retry_publish', workspaceId);
+  const { channels } = useWorkspaceChannels(workspaceId);
+  const channelName = (channelId?: string) =>
+    channels.find((channel) => channel.id === channelId)?.name ?? channelId ?? '';
 
   usePublicationUpdates({ workspaceId, postId, enabled: true });
 
@@ -147,6 +151,9 @@ export function PostDetailPanel({ workspaceId, postId }: PostDetailPanelProps) {
                   retry: t('detail.retry'),
                   openRemote: t('detail.openRemote'),
                   error: pub.errorMessage,
+                  channel: channelName(pub.channelId),
+                  recommendation: pub.recommendation,
+                  providerMethod: pub.providerMethod,
                 }}
                 stateLabel={t(`publicationState.${pub.state ?? 'pending'}`)}
               />
@@ -169,6 +176,9 @@ type PublicationRowProps = {
     retry: string;
     openRemote: string;
     error?: string;
+    channel?: string;
+    recommendation?: string;
+    providerMethod?: string;
   };
 };
 
@@ -192,11 +202,18 @@ function PublicationRow({
           <PostStatusBadge status={publication.state ?? 'pending'} label={stateLabel} />
           <span className="text-xs text-muted-foreground">{labels.attempts}</span>
         </div>
+        {labels.channel ? (
+          <p className="text-sm">{labels.channel}</p>
+        ) : null}
         {labels.error ? (
           <p className="text-sm text-destructive" role="alert">
             {labels.error}
             {publication.errorCode ? ` (${publication.errorCode})` : ''}
+            {labels.providerMethod ? `, ${labels.providerMethod}` : ''}
           </p>
+        ) : null}
+        {labels.recommendation ? (
+          <p className="text-sm text-muted-foreground">{labels.recommendation}</p>
         ) : null}
         {publication.remoteUrl ? (
           <a

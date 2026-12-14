@@ -45,5 +45,11 @@ class PublicationFailedEventTest {
                 .isEqualTo("Канал нужно переподключить: доступ отклонён.");
         assertThat(PublicationFailedEvent.russianMessage("tg", "attempts_exhausted", "timeout"))
                 .isEqualTo("Не удалось опубликовать после нескольких попыток.");
+        String photos = PublicationFailedEvent.russianMessage("vk", "missing_scope:photos", "current scopes");
+        assertThat(photos).contains("photos").doesNotContain("—");
+        assertThat(PublicationFailedEvent.recommendation("missing_scope:photos"))
+                .isNotBlank();
+        assertThat(PublicationFailedEvent.russianMessage("vk", "vk_denied:wall.post:15", "Access denied"))
+                .doesNotContain("—");
     }
 }

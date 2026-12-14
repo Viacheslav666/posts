@@ -5,6 +5,7 @@ export type PostStatus =
   | 'pending_approval'
   | 'approved'
   | 'scheduled'
+  | 'queued'
   | 'publishing'
   | 'published'
   | 'partially_published'
@@ -28,6 +29,7 @@ const POST_STATUS_VARIANT: Record<PostStatus, NonNullable<BadgeProps['variant']>
   pending_approval: 'review',
   approved: 'review',
   scheduled: 'scheduled',
+  queued: 'scheduled',
   publishing: 'publishing',
   published: 'published',
   partially_published: 'publishing',

@@ -23,6 +23,9 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.core.task.support.TaskExecutorAdapter;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import ru.posts.publisher.vk.VkApiCallThrottle;
+import ru.posts.ratelimit.SocialRateLimiter;
+import ru.posts.social.api.ApiCallThrottle;
 
 @Configuration
 @EnableConfigurationProperties(PublisherProperties.class)
@@ -98,5 +101,10 @@ public class PublisherConfiguration {
     @Bean
     Bulkhead socialBulkhead(BulkheadRegistry registry, PublisherProperties properties) {
         return registry.bulkhead("social-" + properties.network());
+    }
+
+    @Bean
+    ApiCallThrottle vkApiCallThrottle(SocialRateLimiter rateLimiter) {
+        return new VkApiCallThrottle(rateLimiter);
     }
 }

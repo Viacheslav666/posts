@@ -57,7 +57,14 @@ public final class CursorPage {
             String nextCursor,
             boolean hasMore,
             @Schema(nullable = true, description = "Workspace context after channel connect (static VK callback)")
-                    UUID workspaceId) {}
+                    UUID workspaceId,
+            @Schema(nullable = true, description = "Notice when bulk connect stopped at the tariff limit")
+                    String notice) {
+
+        public ChannelPage(List<ChannelDtos.Channel> items, String nextCursor, boolean hasMore, UUID workspaceId) {
+            this(items, nextCursor, hasMore, workspaceId, null);
+        }
+    }
 
     @Schema(name = "ChannelSetPage")
     public record ChannelSetPage(List<ChannelDtos.ChannelSet> items, String nextCursor, boolean hasMore) {}

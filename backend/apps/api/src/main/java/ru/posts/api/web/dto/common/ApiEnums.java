@@ -67,6 +67,7 @@ public final class ApiEnums {
         pending_approval,
         approved,
         scheduled,
+        queued,
         publishing,
         published,
         partially_published,

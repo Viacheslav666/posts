@@ -14,6 +14,7 @@ import {
 } from '@posts/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Inbox } from 'lucide-react';
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
@@ -21,15 +22,103 @@ import { queryKeys } from '@/shared/api-client';
 import { getErrorMessage } from '@/shared/lib/errors';
 
 import {
+  activateIngestRule,
   approveIngestItem,
   bulkModerateIngestItems,
   editAndApproveIngestItem,
   listIngestItems,
+  listIngestRuns,
   rejectIngestItem,
+  resumeIngestRule,
 } from '../api/grabber-api';
 import type { ItemStatus } from '../model/types';
 import { EditApproveDialog } from './edit-approve-dialog';
 import { ItemCard } from './item-card';
+
+function hasSources(rule?: GrabberRule) {
+  const config = rule?.config;
+  if (!config) return false;
+  return Boolean(
+    (config.sourceIds && config.sourceIds.length > 0) ||
+      config.rssUrl ||
+      (config.websiteUrls && config.websiteUrls.length > 0),
+  );
+}
+
+function QueueEmptyState({ workspaceId, rule }: { workspaceId: string; rule?: GrabberRule }) {
+  const t = useTranslations('grabber.queue');
+  const queryClient = useQueryClient();
+  const runsQuery = useQuery({
+    queryKey: ['ingest-runs', rule?.id, 'empty'],
+    queryFn: () => listIngestRuns(rule!.id!, undefined, 5),
+    enabled: Boolean(rule?.id) && hasSources(rule),
+  });
+  const enable = useMutation({
+    mutationFn: async () => {
+      if (!rule?.id) return;
+      if (rule.status === 'paused' || rule.status === 'auto_paused') {
+        await resumeIngestRule(rule.id);
+      } else {
+        await activateIngestRule(rule.id);
+      }
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.ingest.all(workspaceId) });
+    },
+  });
+  const failedRun = (runsQuery.data?.items ?? []).find(
+    (run) => run.status === 'failed' || run.status === 'error',
+  );
+  if (!hasSources(rule)) {
+    return (
+      <EmptyState
+        icon={<Inbox className="h-6 w-6" aria-hidden />}
+        title={t('noSourcesTitle')}
+        description={t('noSourcesBody')}
+        action={
+          rule?.id ? (
+            <Button asChild>
+              <Link href={`/app/${workspaceId}/automations/grabber/${rule.id}`}>{t('addSource')}</Link>
+            </Button>
+          ) : null
+        }
+      />
+    );
+  }
+  if (rule?.status === 'paused' || rule?.status === 'auto_paused' || rule?.status === 'draft') {
+    return (
+      <EmptyState
+        icon={<Inbox className="h-6 w-6" aria-hidden />}
+        title={t('pausedTitle')}
+        description={t('pausedBody')}
+        action={
+          <Button type="button" disabled={enable.isPending} onClick={() => enable.mutate()}>
+            {t('enableScanning')}
+          </Button>
+        }
+      />
+    );
+  }
+  if (failedRun) {
+    return (
+      <EmptyState
+        icon={<Inbox className="h-6 w-6" aria-hidden />}
+        title={t('scanErrorTitle')}
+        description={`${t('scanErrorBody', { reason: failedRun.errorMessage || failedRun.errorCode || 'unknown' })} ${t('scanErrorFix')}`}
+      />
+    );
+  }
+  const when = rule?.lastRunAt
+    ? new Date(rule.lastRunAt).toLocaleString('ru-RU')
+    : null;
+  return (
+    <EmptyState
+      icon={<Inbox className="h-6 w-6" aria-hidden />}
+      title={t('nothingNewTitle')}
+      description={when ? t('nothingNewBody', { when }) : t('nothingNewNever')}
+    />
+  );
+}
 
 type ModerationQueueProps = {
   workspaceId: string;
@@ -208,11 +297,18 @@ export function ModerationQueue({ workspaceId, rules, canModerate }: ModerationQ
           <Skeleton className="h-24 w-full" />
         </div>
       ) : items.length === 0 ? (
-        <EmptyState
-          icon={<Inbox className="h-6 w-6" aria-hidden />}
-          title={t('emptyTitle')}
-          description={t('emptyBody')}
-        />
+        statusFilter === 'pending_moderation' ? (
+          <QueueEmptyState
+            workspaceId={workspaceId}
+            rule={rules.find((rule) => rule.id === activeRuleId)}
+          />
+        ) : (
+          <EmptyState
+            icon={<Inbox className="h-6 w-6" aria-hidden />}
+            title={t('emptyTitle')}
+            description={t('emptyBody')}
+          />
+        )
       ) : (
         <div>
           {items.map((item) => (

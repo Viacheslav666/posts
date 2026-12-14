@@ -562,6 +562,14 @@ endpoints:
   action: channels.manage
   pathParams:
     channelId: '{channelId}'
+- operationId: channelsDiagnosticsGet
+  method: GET
+  path: /api/v1/channels/{channelId}/diagnostics
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    channelId: '{channelId}'
 - operationId: channelsEventSubscriptionGet
   method: GET
   path: /api/v1/channels/{channelId}/event-subscription

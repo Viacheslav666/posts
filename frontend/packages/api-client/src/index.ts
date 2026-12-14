@@ -43,6 +43,7 @@ export type ChannelPage = components['schemas']['ChannelPage'];
 export type ChannelSet = components['schemas']['ChannelSet'];
 export type ChannelSetPage = components['schemas']['ChannelSetPage'];
 export type ChannelCheckResponse = components['schemas']['ChannelCheckResponse'];
+export type ChannelDiagnostics = components['schemas']['ChannelDiagnostics'];
 export type ChannelConnectStartResponse = components['schemas']['ChannelConnectStartResponse'];
 export type ChannelConnectCallbackRequest = components['schemas']['ChannelConnectCallbackRequest'];
 export type ChannelConnectConfirmRequest = components['schemas']['ChannelConnectConfirmRequest'];

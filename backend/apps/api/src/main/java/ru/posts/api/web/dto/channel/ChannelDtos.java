@@ -61,7 +61,31 @@ public final class ChannelDtos {
 
     @Schema(name = "ChannelCheckResponse")
     public record ChannelCheckResponse(
-            UUID channelId, ApiEnums.ChannelStatus status, String statusReason, Instant checkedAt) {}
+            UUID channelId,
+            ApiEnums.ChannelStatus status,
+            String statusReason,
+            Instant checkedAt,
+            @Schema(nullable = true) ChannelDiagnostics diagnostics) {
+
+        public ChannelCheckResponse(
+                UUID channelId, ApiEnums.ChannelStatus status, String statusReason, Instant checkedAt) {
+            this(channelId, status, statusReason, checkedAt, null);
+        }
+    }
+
+    @Schema(name = "ChannelPermissionCheck")
+    public record ChannelPermissionCheck(String scope, boolean requiredForText, boolean granted, String note) {}
+
+    @Schema(name = "ChannelDiagnostics")
+    public record ChannelDiagnostics(
+            String connectionStatus,
+            List<ChannelPermissionCheck> permissions,
+            String publishingAvailability,
+            @Schema(nullable = true) Instant lastSuccessfulPublicationAt,
+            @Schema(nullable = true) String lastError,
+            String verifiedSummary,
+            boolean reauthRecommended,
+            boolean photoProbeRan) {}
 
     @Schema(name = "ChannelSet")
     public record ChannelSet(
