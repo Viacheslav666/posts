@@ -962,9 +962,19 @@ public class ChannelServiceImpl implements ChannelService {
         }
         return socialAccountRepository
                 .findById(channel.getSocialAccountId())
-                .map(account -> account.getScopes() == null
-                        ? java.util.Set.<String>of()
-                        : java.util.Set.of(account.getScopes()))
+                .map(account -> {
+                    String[] raw = account.getScopes();
+                    if (raw == null || raw.length == 0) {
+                        return java.util.Set.<String>of();
+                    }
+                    java.util.Set<String> granted = new java.util.LinkedHashSet<>();
+                    for (String scope : raw) {
+                        if (scope != null && !scope.isBlank()) {
+                            granted.add(scope);
+                        }
+                    }
+                    return java.util.Set.copyOf(granted);
+                })
                 .orElse(java.util.Set.of());
     }
 
