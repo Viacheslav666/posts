@@ -42,6 +42,7 @@ import ru.posts.social.api.ChannelContext;
 import ru.posts.social.api.ErrorClass;
 import ru.posts.social.api.Network;
 import ru.posts.social.api.PostVariantContent;
+import ru.posts.social.api.PublishReconciliation;
 import ru.posts.social.api.PublishResult;
 import ru.posts.social.api.SocialAdapter;
 import ru.posts.social.api.SocialApiException;
@@ -163,11 +164,19 @@ public class PublicationProcessor {
             content = mediaPublishSupport.withOptionsMeta(claim, content);
             contentFingerprint = contentFingerprint(claim, content);
 
-            // findExisting only on retries / unknown prior outcome — first attempt goes straight to publish.
+            // Retries reconcile first. A confirmed post is not sent again. An inconclusive read
+            // without a confirmed idempotency key is not sent again either, unless the user asked.
             if (claim.attempts() > 1) {
-                Optional<PublishResult> existing = findExisting(ctx, claim, content);
-                if (existing.isPresent()) {
-                    finishSuccess(claim, existing.get(), startedAt, "find_existing", contentFingerprint);
+                boolean manualRetry = takeManualRetry(claim);
+                PublishReconciliation reconciliation = reconcile(ctx, claim, content);
+                PublicationOutcomePolicy.Next next = PublicationOutcomePolicy.afterReconcile(
+                        reconciliation, confirmedIdempotency(claim), manualRetry);
+                if (next == PublicationOutcomePolicy.Next.SUCCESS) {
+                    finishSuccess(claim, reconciliation.result(), startedAt, "find_existing", contentFingerprint);
+                    return true;
+                }
+                if (next == PublicationOutcomePolicy.Next.HOLD) {
+                    holdInconclusive(claim, startedAt, "reconcile_inconclusive");
                     return true;
                 }
             }
@@ -214,12 +223,61 @@ public class PublicationProcessor {
         }
     }
 
-    private Optional<PublishResult> findExisting(
-            ChannelContext ctx, PublicationClaim claim, PostVariantContent content) {
-        if ("story".equals(claim.contentKind())) {
-            return socialAdapter.findExistingStory(ctx, claim.idempotencyKey(), content);
+    private PublishReconciliation reconcile(ChannelContext ctx, PublicationClaim claim, PostVariantContent content) {
+        try {
+            if ("story".equals(claim.contentKind())) {
+                return socialAdapter
+                        .findExistingStory(ctx, claim.idempotencyKey(), content)
+                        .map(PublishReconciliation::confirmed)
+                        .orElseGet(PublishReconciliation::inconclusive);
+            }
+            return socialAdapter.reconcile(ctx, claim.idempotencyKey(), content);
+        } catch (RuntimeException ex) {
+            return PublishReconciliation.inconclusive();
         }
-        return socialAdapter.findExisting(ctx, claim.idempotencyKey(), content);
+    }
+
+    /** VK wall.post and stories.send guid when the publication has an idempotency key. */
+    private static boolean confirmedIdempotency(PublicationClaim claim) {
+        return "vk".equals(claim.network())
+                && claim.idempotencyKey() != null
+                && !claim.idempotencyKey().isBlank();
+    }
+
+    private boolean takeManualRetry(PublicationClaim claim) {
+        Boolean taken = transactionTemplate.execute(status -> lifecycleJdbc.takeManualRetry(claim.id(), claim.runAt()));
+        return Boolean.TRUE.equals(taken);
+    }
+
+    private void holdInconclusive(PublicationClaim claim, Instant startedAt, String errorCode) {
+        String human = PublicationFailedEvent.russianMessage(claim.network(), errorCode, null);
+        String failureMeta = failureMetaJson(null, null, null, human, errorCode, null);
+        transactionTemplate.executeWithoutResult(status -> {
+            lifecycleJdbc.markFailedPermanent(claim.id(), claim.runAt(), errorCode, human, failureMeta);
+            lifecycleJdbc.recordAttempt(
+                    claim.id(),
+                    claim.runAt(),
+                    claim.attempts(),
+                    startedAt,
+                    Instant.now(),
+                    null,
+                    errorCode,
+                    failureMeta == null ? excerpt(human) : failureMeta);
+            outboxJdbc.append(
+                    "publication",
+                    claim.id(),
+                    "publication.failed",
+                    PublicationFailedEvent.payload(
+                            objectMapper,
+                            claim.network(),
+                            errorCode,
+                            claim.workspaceId(),
+                            claim.postId(),
+                            claim.channelId(),
+                            claim.id(),
+                            human));
+        });
+        metrics.recordFailure(claim.network(), "reconcile_inconclusive");
     }
 
     private PublishResult invokeSocial(ChannelContext ctx, PostVariantContent content, PublicationClaim claim)
@@ -268,10 +326,7 @@ public class PublicationProcessor {
         if (vkNoPermissions) {
             errorCode = "no_permissions";
         }
-        final String message = vkNoPermissions ? VkWallPostGate.BLOCK_MESSAGE : rawMessage;
-        String human = PublicationFailedEvent.russianMessage(claim.network(), errorCode, message);
-        String failureMeta = failureMetaJson(providerMethod, providerCode, providerSubcode, message, errorCode);
-        String attemptExcerpt = failureMeta != null ? failureMeta : excerpt(message);
+        final String message = VkFailureLog.redact(vkNoPermissions ? VkWallPostGate.BLOCK_MESSAGE : rawMessage);
         if ("vk".equals(claim.network())) {
             VkFailureLog.warn(
                     log,
@@ -296,28 +351,50 @@ public class PublicationProcessor {
             }
         }
 
+        if ("15".equals(providerCode) && errorClass == ErrorClass.AUTH) {
+            errorClass = ErrorClass.PERMISSION;
+            if (reasonCode == null || reasonCode.isBlank()) {
+                errorCode = "vk_unknown:" + (providerMethod == null ? "vk" : providerMethod) + ":15";
+            }
+        }
+
         if (errorClass == ErrorClass.UNKNOWN_OUTCOME) {
             ChannelContext ctx = channelAccessResolver.context(
                     claim.workspaceId(),
                     claim.channelId(),
                     claim.externalChannelId(),
                     Network.fromCode(claim.network()));
-            Optional<PublishResult> recovered =
-                    findExisting(ctx, claim, mediaPublishSupport.withOptionsMeta(claim, toContent(claim)));
-            if (recovered.isPresent()) {
+            boolean manualRetry = takeManualRetry(claim);
+            PublishReconciliation reconciliation =
+                    reconcile(ctx, claim, mediaPublishSupport.withOptionsMeta(claim, toContent(claim)));
+            PublicationOutcomePolicy.Next next =
+                    PublicationOutcomePolicy.afterReconcile(reconciliation, confirmedIdempotency(claim), manualRetry);
+            if (next == PublicationOutcomePolicy.Next.SUCCESS) {
                 finishSuccess(
                         claim,
-                        recovered.get(),
+                        reconciliation.result(),
                         startedAt,
                         "recovered_unknown_outcome",
                         contentFingerprint(claim, toContent(claim)));
+                return true;
+            }
+            if (next == PublicationOutcomePolicy.Next.HOLD) {
+                holdInconclusive(claim, startedAt, "reconcile_inconclusive");
                 return true;
             }
             errorClass = ErrorClass.RETRYABLE;
             errorCode = "unknown_outcome";
         }
 
-        if (errorClass == ErrorClass.AUTH || errorClass == ErrorClass.PERMANENT) {
+        String human = PublicationFailedEvent.russianMessage(claim.network(), errorCode, message);
+        Integer tokenVersion = social == null ? null : social.tokenVersion().orElse(null);
+        String failureMeta =
+                failureMetaJson(providerMethod, providerCode, providerSubcode, message, errorCode, tokenVersion);
+        String attemptExcerpt = failureMeta != null ? failureMeta : excerpt(message);
+
+        if (errorClass == ErrorClass.AUTH
+                || errorClass == ErrorClass.PERMANENT
+                || errorClass == ErrorClass.PERMISSION) {
             ErrorClass finalClass = errorClass;
             String finalCode = errorCode;
             boolean storyWaiting =
@@ -343,7 +420,7 @@ public class PublicationProcessor {
                     lifecycleJdbc.markChannelNoPermissions(claim.channelId(), VkWallPostGate.BLOCK_MESSAGE);
                     outboxJdbc.append(
                             "channel", claim.channelId(), "channel.no_permissions", channelNoPermissionsPayload(claim));
-                } else if (finalClass == ErrorClass.AUTH) {
+                } else if (finalClass == ErrorClass.AUTH && !"15".equals(providerCode)) {
                     lifecycleJdbc.markChannelReauthRequired(claim.channelId());
                     outboxJdbc.append(
                             "channel",
@@ -636,7 +713,12 @@ public class PublicationProcessor {
     }
 
     private String failureMetaJson(
-            String method, String providerCode, String subcode, String message, String reasonCode) {
+            String method,
+            String providerCode,
+            String subcode,
+            String message,
+            String reasonCode,
+            Integer tokenVersion) {
         Map<String, String> meta = new LinkedHashMap<>();
         if (method != null && !method.isBlank()) {
             meta.put("vk_method", method);
@@ -653,6 +735,12 @@ public class PublicationProcessor {
         if (reasonCode != null && !reasonCode.isBlank()) {
             meta.put("reason_code", reasonCode);
         }
+        if (tokenVersion != null) {
+            meta.put("token_version", tokenVersion.toString());
+        }
+        if (PublicationFailedEvent.retainsDraft(reasonCode)) {
+            meta.put("draft_retained", "true");
+        }
         String recommendation = PublicationFailedEvent.recommendation(reasonCode);
         if (recommendation != null) {
             meta.put("recommendation", recommendation);
@@ -668,7 +756,7 @@ public class PublicationProcessor {
     }
 
     private static String excerpt(String message) {
-        String safe = message == null ? "" : message.replace("\"", "'");
+        String safe = VkFailureLog.redact(message).replace("\"", "'");
         if (safe.length() > 400) {
             safe = safe.substring(0, 400);
         }

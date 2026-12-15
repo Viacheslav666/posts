@@ -14,7 +14,6 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,6 +24,7 @@ import ru.posts.social.api.MediaAssetRef;
 import ru.posts.social.api.Network;
 import ru.posts.social.api.PostVariantContent;
 import ru.posts.social.api.PostVariantMeta;
+import ru.posts.social.api.PublishReconciliation;
 import ru.posts.social.api.PublishResult;
 import ru.posts.social.api.RemoteMediaRef;
 import ru.posts.social.api.SocialApiException;
@@ -214,27 +214,67 @@ class VkSocialAdapterBe23WireMockTest {
     }
 
     @Test
-    void findExistingViaWallGetPreventsDuplicate() {
+    void textAndTimeMatchIsInconclusiveAndDoesNotClaimSuccess() {
         long now = System.currentTimeMillis() / 1000L;
+        stubWallFilters(now, "hello from posts");
+
+        PublishReconciliation reconciliation =
+                adapter.reconcile(ctx, "idem-1", new PostVariantContent("hello from posts"));
+
+        assertThat(reconciliation.status()).isEqualTo(PublishReconciliation.Status.INCONCLUSIVE);
+        assertThat(adapter.findExisting(ctx, "idem-1", new PostVariantContent("hello from posts")))
+                .isEmpty();
+        wireMock.verify(0, postRequestedFor(urlPathEqualTo("/method/wall.post")));
+    }
+
+    @Test
+    void fingerprintMarkerConfirmsThePost() {
+        long now = System.currentTimeMillis() / 1000L;
+        String marker = VkSocialAdapter.fingerprintMarker("abc123");
+        stubWallFilters(now, "hello " + marker);
+
+        PostVariantContent content =
+                new PostVariantContent("hello").withMeta(Map.of(PostVariantMeta.IDEMPOTENCY_FINGERPRINT, "abc123"));
+        PublishReconciliation reconciliation = adapter.reconcile(ctx, "idem-1", content);
+
+        assertThat(reconciliation.status()).isEqualTo(PublishReconciliation.Status.CONFIRMED);
+        assertThat(reconciliation.result().remotePostId()).isEqualTo("42");
+    }
+
+    @Test
+    void emptyWallIsNotFoundAndReadErrorIsInconclusive() {
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/method/wall.get"))
+                .willReturn(aResponse()
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"response\":{\"count\":0,\"items\":[]}}")));
+
+        assertThat(adapter.reconcile(ctx, "idem", new PostVariantContent("nope"))
+                        .status())
+                .isEqualTo(PublishReconciliation.Status.NOT_FOUND);
+
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/method/wall.get"))
+                .willReturn(aResponse().withStatus(500)));
+
+        assertThat(adapter.reconcile(ctx, "idem", new PostVariantContent("nope"))
+                        .status())
+                .isEqualTo(PublishReconciliation.Status.INCONCLUSIVE);
+    }
+
+    private void stubWallFilters(long now, String text) {
         wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/method/wall.get"))
                 .withRequestBody(containing("filter=all"))
                 .willReturn(aResponse()
                         .withHeader("Content-Type", "application/json")
                         .withBody("{\"response\":{\"count\":1,\"items\":[{\"id\":42,\"owner_id\":-100,\"date\":"
                                 + now
-                                + ",\"text\":\"hello from posts\"}]}}")));
+                                + ",\"text\":\""
+                                + text
+                                + "\"}]}}")));
         wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/method/wall.get"))
                 .withRequestBody(containing("filter=postponed"))
                 .willReturn(aResponse()
                         .withHeader("Content-Type", "application/json")
                         .withBody("{\"response\":{\"count\":0,\"items\":[]}}")));
-
-        Optional<PublishResult> found = adapter.findExisting(ctx, "idem-1", new PostVariantContent("hello from posts"));
-
-        assertThat(found).isPresent();
-        assertThat(found.get().remotePostId()).isEqualTo("42");
-        // Must never hit wall.post when reconciling.
-        wireMock.verify(0, postRequestedFor(urlPathEqualTo("/method/wall.post")));
     }
 
     @Test

@@ -176,6 +176,10 @@ class VkSocialAdapterWireMockTest {
 
     @Test
     void wallRepostUsesObjectAndGroup() {
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/method/wall.get"))
+                .willReturn(aResponse()
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"response\":{\"count\":0,\"items\":[]}}")));
         wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/method/wall.repost"))
                 .willReturn(aResponse()
                         .withHeader("Content-Type", "application/json")
@@ -306,14 +310,80 @@ class VkSocialAdapterWireMockTest {
     }
 
     @Test
-    void http403IsAuth() {
+    void http403WithoutBodyIsAuthNotAScopeDenial() {
         wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/method/wall.post"))
                 .willReturn(aResponse().withStatus(403)));
 
         assertThatThrownBy(() -> adapter.publish(ctx, new PostVariantContent("x"), "g"))
                 .isInstanceOf(SocialApiException.class)
-                .satisfies(
-                        ex -> assertThat(((SocialApiException) ex).errorClass()).isEqualTo(ErrorClass.AUTH));
+                .satisfies(ex -> {
+                    SocialApiException social = (SocialApiException) ex;
+                    assertThat(social.errorClass()).isEqualTo(ErrorClass.AUTH);
+                    assertThat(social.reasonCode()).isEmpty();
+                    assertThat(social.providerSubcode()).isEmpty();
+                });
+    }
+
+    @Test
+    void http200WithVkBody15Subcode1133ReachesClassifier() {
+        wireMock.stubFor(
+                com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/method/wall.post"))
+                        .willReturn(
+                                aResponse()
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                "{\"error\":{\"error_code\":15,\"error_subcode\":1133,"
+                                                        + "\"error_msg\":\"no access to call this method. It cannot be called with current scopes\"}}")));
+
+        ChannelContext scoped = new ChannelContext(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "-100",
+                "vk2.a.FIXTURE",
+                Network.VK,
+                null,
+                "group",
+                "active",
+                UUID.randomUUID(),
+                java.util.Set.of("wall", "groups"),
+                7);
+
+        assertThatThrownBy(() -> adapter.publish(scoped, new PostVariantContent("text only"), "guid-1"))
+                .isInstanceOf(SocialApiException.class)
+                .satisfies(ex -> {
+                    SocialApiException social = (SocialApiException) ex;
+                    assertThat(social.errorClass()).isEqualTo(ErrorClass.PERMISSION);
+                    assertThat(social.method()).contains("wall.post");
+                    assertThat(social.providerCode()).contains("15");
+                    assertThat(social.providerSubcode()).contains("1133");
+                    assertThat(social.reasonCode()).contains("token_scope_denied:wall");
+                    assertThat(social.tokenVersion()).contains(7);
+                    assertThat(social.getMessage()).doesNotContain("FIXTURE");
+                });
+    }
+
+    @Test
+    void http403WithVkBodyIsClassifiedAndDoesNotBecomeReauth() {
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/method/wall.post"))
+                .willReturn(aResponse()
+                        .withStatus(403)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"error\":{\"error_code\":15,\"error_subcode\":1133,"
+                                + "\"error_msg\":\"no access\",\"request_params\":["
+                                + "{\"key\":\"method\",\"value\":\"wall.post\"},"
+                                + "{\"key\":\"access_token\",\"value\":\"vk2.a.LEAKED\"}]}}")));
+
+        assertThatThrownBy(() -> adapter.publish(ctx, new PostVariantContent("x"), "g"))
+                .isInstanceOf(SocialApiException.class)
+                .satisfies(ex -> {
+                    SocialApiException social = (SocialApiException) ex;
+                    assertThat(social.errorClass()).isEqualTo(ErrorClass.PERMISSION);
+                    assertThat(social.reasonCode()).contains("token_scope_denied:wall");
+                    assertThat(social.providerSubcode()).contains("1133");
+                    assertThat(social.method()).contains("wall.post");
+                    assertThat(social.getMessage()).doesNotContain("LEAKED");
+                    assertThat(social.getCause()).isNull();
+                });
     }
 
     @Test

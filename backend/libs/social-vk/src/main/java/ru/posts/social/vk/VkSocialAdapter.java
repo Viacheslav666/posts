@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ByteArrayResource;
@@ -39,6 +38,7 @@ import ru.posts.social.api.Network;
 import ru.posts.social.api.NetworkCapabilities;
 import ru.posts.social.api.PostVariantContent;
 import ru.posts.social.api.PostVariantMeta;
+import ru.posts.social.api.PublishReconciliation;
 import ru.posts.social.api.PublishResult;
 import ru.posts.social.api.ReconciliationMode;
 import ru.posts.social.api.RemoteMediaRef;
@@ -183,12 +183,15 @@ public class VkSocialAdapter implements SocialAdapter {
                 try {
                     closeComments(ctx, result.remotePostId());
                 } catch (RuntimeException ex) {
-                    log.warn("VK wall.closeComments failed for {}: {}", result.remotePostId(), ex.toString());
+                    log.warn(
+                            "VK wall.closeComments failed for {}: {}",
+                            result.remotePostId(),
+                            VkFailureLog.redact(ex.toString()));
                 }
             }
             return result;
         } catch (RestClientResponseException ex) {
-            throw mapHttpError(ex);
+            throw mapHttpError(ex, "wall.post", ctx);
         } catch (ResourceAccessException ex) {
             throw new SocialApiException(
                     ErrorClass.UNKNOWN_OUTCOME, "VK call interrupted: " + ex.getMessage(), null, null, ex);
@@ -289,10 +292,19 @@ public class VkSocialAdapter implements SocialAdapter {
 
     @Override
     public Optional<PublishResult> findExisting(ChannelContext ctx, String idempotencyKey, PostVariantContent content) {
-        if (reconciliationMode == ReconciliationMode.EMULATOR) {
-            return VkEmulatorReconciliation.find(restClient, ctx, idempotencyKey, false);
+        PublishReconciliation reconciliation = reconcile(ctx, idempotencyKey, content);
+        if (reconciliation.status() == PublishReconciliation.Status.CONFIRMED && reconciliation.result() != null) {
+            return Optional.of(reconciliation.result());
         }
-        return findOnWall(ctx, idempotencyKey, content);
+        return Optional.empty();
+    }
+
+    @Override
+    public PublishReconciliation reconcile(ChannelContext ctx, String idempotencyKey, PostVariantContent content) {
+        if (reconciliationMode == ReconciliationMode.EMULATOR) {
+            return VkEmulatorReconciliation.reconcile(restClient, ctx, idempotencyKey, false);
+        }
+        return reconcileOnWall(ctx, idempotencyKey, content);
     }
 
     @Override
@@ -666,6 +678,10 @@ public class VkSocialAdapter implements SocialAdapter {
             return social.errorClass();
         }
         if (error instanceof RestClientResponseException http) {
+            ErrorClass fromBody = classifyVkErrorBody(responseBody(http));
+            if (fromBody != null) {
+                return fromBody;
+            }
             int status = http.getStatusCode().value();
             if (status == 429) {
                 return ErrorClass.RATE_LIMITED;
@@ -679,8 +695,7 @@ public class VkSocialAdapter implements SocialAdapter {
             if (status == 499) {
                 return ErrorClass.UNKNOWN_OUTCOME;
             }
-            ErrorClass fromBody = classifyVkErrorBody(http.getResponseBodyAsString());
-            return fromBody != null ? fromBody : ErrorClass.PERMANENT;
+            return ErrorClass.PERMANENT;
         }
         if (error instanceof ResourceAccessException) {
             return ErrorClass.UNKNOWN_OUTCOME;
@@ -1040,73 +1055,118 @@ public class VkSocialAdapter implements SocialAdapter {
         }
     }
 
-    private Optional<PublishResult> findOnWall(ChannelContext ctx, String idempotencyKey, PostVariantContent content) {
+    /**
+     * Confirmed only by a fingerprint marker or a repost object id. Equal text inside the time window
+     * is inconclusive: it does not prove this publish succeeded, and it does not prove the post is absent.
+     * A failed {@code wall.get} is inconclusive as well.
+     */
+    private PublishReconciliation reconcileOnWall(
+            ChannelContext ctx, String idempotencyKey, PostVariantContent content) {
         String fingerprint = fingerprintOf(idempotencyKey, content);
         String repostObject = repostObjectOf(content);
         Instant now = Instant.now();
-        return scanWall(
-                ctx, item -> matchesRepost(item, repostObject) || matchesFingerprint(item, content, fingerprint, now));
-    }
-
-    /** wall.repost has no guid. A retry matches the already published item by copy_history. */
-    private Optional<PublishResult> findExistingRepost(ChannelContext ctx, String object) {
-        return scanWall(ctx, item -> matchesRepost(item, object));
-    }
-
-    private Optional<PublishResult> scanWall(ChannelContext ctx, Predicate<JsonNode> match) {
+        boolean ambiguous = false;
         try {
             for (String filter : List.of("all", "postponed")) {
-                MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
-                form.add("owner_id", ctx.externalId());
-                form.add("count", String.valueOf(findExistingScanLimit));
-                form.add("filter", filter);
-                form.add("extended", "0");
-                form.add("access_token", token(ctx));
-                form.add("v", apiVersion);
-                acquire(ctx, "wall.get");
-                JsonNode body = restClient
-                        .post()
-                        .uri("/method/wall.get")
-                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                        .body(form)
-                        .retrieve()
-                        .body(JsonNode.class);
-                assertNoVkError(body, "wall.get", ctx);
-                JsonNode items = body.path("response").path("items");
+                JsonNode items = wallItems(ctx, filter);
+                if (items == null) {
+                    return PublishReconciliation.inconclusive();
+                }
                 if (!items.isArray()) {
                     continue;
                 }
                 for (JsonNode item : items) {
-                    if (match.test(item)) {
+                    WallMatch match = matchWallItem(item, content, fingerprint, repostObject, now);
+                    if (match == WallMatch.CONFIRMED) {
                         String postId = item.path("id").asText(null);
                         if (postId != null) {
-                            return Optional.of(new PublishResult(postId, remoteUrl(ctx.externalId(), postId)));
+                            return PublishReconciliation.confirmed(
+                                    new PublishResult(postId, remoteUrl(ctx.externalId(), postId)));
                         }
+                    }
+                    if (match == WallMatch.AMBIGUOUS) {
+                        ambiguous = true;
                     }
                 }
             }
-            return Optional.empty();
         } catch (RuntimeException ex) {
-            return Optional.empty();
+            return PublishReconciliation.inconclusive();
         }
+        if (ambiguous) {
+            return PublishReconciliation.inconclusive();
+        }
+        return PublishReconciliation.notFound();
     }
 
-    private boolean matchesFingerprint(JsonNode item, PostVariantContent content, String fingerprint, Instant now) {
+    /** wall.repost has no guid. A retry matches the already published item by copy_history. */
+    private Optional<PublishResult> findExistingRepost(ChannelContext ctx, String object) {
+        PublishReconciliation reconciliation = reconcileOnWall(ctx, null, repostContent(object));
+        if (reconciliation.status() == PublishReconciliation.Status.INCONCLUSIVE) {
+            throw new SocialApiException(
+                    ErrorClass.UNKNOWN_OUTCOME, "VK wall.get could not confirm whether the repost exists");
+        }
+        if (reconciliation.status() == PublishReconciliation.Status.CONFIRMED && reconciliation.result() != null) {
+            return Optional.of(reconciliation.result());
+        }
+        return Optional.empty();
+    }
+
+    private static PostVariantContent repostContent(String object) {
+        return new PostVariantContent(
+                "",
+                null,
+                null,
+                null,
+                null,
+                Map.of(PostVariantMeta.OPTIONS, Map.of("repost", Map.of("object", object))));
+    }
+
+    private JsonNode wallItems(ChannelContext ctx, String filter) {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("owner_id", ctx.externalId());
+        form.add("count", String.valueOf(findExistingScanLimit));
+        form.add("filter", filter);
+        form.add("extended", "0");
+        form.add("access_token", token(ctx));
+        form.add("v", apiVersion);
+        acquire(ctx, "wall.get");
+        JsonNode body = restClient
+                .post()
+                .uri("/method/wall.get")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form)
+                .retrieve()
+                .body(JsonNode.class);
+        assertNoVkError(body, "wall.get", ctx);
+        return body.path("response").path("items");
+    }
+
+    private enum WallMatch {
+        CONFIRMED,
+        AMBIGUOUS,
+        NONE
+    }
+
+    private WallMatch matchWallItem(
+            JsonNode item, PostVariantContent content, String fingerprint, String repostObject, Instant now) {
+        if (matchesRepost(item, repostObject)) {
+            return WallMatch.CONFIRMED;
+        }
         String text = item.path("text").asText("");
         if (fingerprint != null && !fingerprint.isBlank() && text.contains(fingerprintMarker(fingerprint))) {
-            return true;
+            return WallMatch.CONFIRMED;
         }
         String expected = content == null || content.text() == null ? "" : content.text();
-        if (!expected.isBlank() && expected.equals(text)) {
-            long date = item.path("date").asLong(0);
-            if (date > 0) {
-                Instant published = Instant.ofEpochSecond(date);
-                long delta = Math.abs(Duration.between(published, now).toSeconds());
-                return delta <= findExistingTimeWindowSeconds;
-            }
-            return true;
+        if (expected.isBlank() || !expected.equals(text)) {
+            return WallMatch.NONE;
         }
-        return false;
+        long date = item.path("date").asLong(0);
+        if (date <= 0) {
+            return WallMatch.AMBIGUOUS;
+        }
+        Instant published = Instant.ofEpochSecond(date);
+        long delta = Math.abs(Duration.between(published, now).toSeconds());
+        return delta <= findExistingTimeWindowSeconds ? WallMatch.AMBIGUOUS : WallMatch.NONE;
     }
 
     private static String repostObjectOf(PostVariantContent content) {
@@ -1376,10 +1436,6 @@ public class VkSocialAdapter implements SocialAdapter {
         throttle.beforeMethod(ctx, method);
     }
 
-    private void assertNoVkError(JsonNode body, String method) {
-        assertNoVkError(body, method, null);
-    }
-
     private void assertNoVkError(JsonNode body, String method, ChannelContext ctx) {
         if (body == null) {
             throw new SocialApiException(
@@ -1390,12 +1446,13 @@ public class VkSocialAdapter implements SocialAdapter {
             return;
         }
         int code = error.path("error_code").asInt(0);
-        String msg = error.path("error_msg").asText("VK error " + code);
+        String msg = VkFailureLog.redact(error.path("error_msg").asText("VK error " + code));
         String subcode =
                 error.hasNonNull("error_subcode") ? error.get("error_subcode").asText() : null;
         String paramKeys = requestParamKeys(error);
-        VkErrorPolicy.Decision decision =
-                VkErrorPolicy.decide(method, code, msg, ctx == null ? java.util.Set.of() : ctx.grantedScopes());
+        Integer tokenVersion = ctx == null ? null : ctx.tokenVersion();
+        VkErrorPolicy.Decision decision = VkErrorPolicy.decide(
+                method, code, subcode, msg, ctx == null ? java.util.Set.of() : ctx.grantedScopes(), tokenVersion);
         VkFailureLog.warn(log, method, code, subcode, msg, paramKeys);
         throw new SocialApiException(
                 decision.errorClass(),
@@ -1406,7 +1463,8 @@ public class VkSocialAdapter implements SocialAdapter {
                 Integer.toString(code),
                 method,
                 subcode,
-                decision.reasonCode());
+                decision.reasonCode(),
+                tokenVersion);
     }
 
     /** Names of {@code request_params} only. Values are omitted because they include the token. */
@@ -1469,7 +1527,7 @@ public class VkSocialAdapter implements SocialAdapter {
                     null,
                     "vk_clips_unavailable");
         }
-        VkErrorPolicy.Decision decision = VkErrorPolicy.decide(null, code, msg, java.util.Set.of());
+        VkErrorPolicy.Decision decision = VkErrorPolicy.decide("shortVideo", code, null, msg, java.util.Set.of(), null);
         VkFailureLog.warn(log, "shortVideo", code, msg);
         throw new SocialApiException(
                 decision.errorClass(),
@@ -1510,7 +1568,8 @@ public class VkSocialAdapter implements SocialAdapter {
                     null,
                     "vk_denied:groups.getMembers:" + code);
         }
-        VkErrorPolicy.Decision decision = VkErrorPolicy.decide("groups.getMembers", code, msg, java.util.Set.of());
+        VkErrorPolicy.Decision decision =
+                VkErrorPolicy.decide("groups.getMembers", code, null, msg, java.util.Set.of(), null);
         VkFailureLog.warn(log, "groups.getMembers", code, msg);
         throw new SocialApiException(
                 decision.errorClass(),
@@ -1533,74 +1592,108 @@ public class VkSocialAdapter implements SocialAdapter {
         };
     }
 
-    private Integer vkErrorCode(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        try {
-            JsonNode body = objectMapper.readTree(raw);
-            JsonNode error = body.get("error");
-            if (error != null && error.has("error_code")) {
-                return error.path("error_code").asInt();
-            }
-        } catch (Exception ignored) {
-            // ignore
-        }
-        return null;
-    }
-
     private ErrorClass classifyVkErrorBody(String raw) {
-        if (raw == null || raw.isBlank()) {
+        ParsedVkError parsed = parseVkError(raw);
+        if (parsed == null) {
             return null;
         }
-        try {
-            JsonNode body = objectMapper.readTree(raw);
-            JsonNode error = body.get("error");
-            if (error != null && error.has("error_code")) {
-                return classifyVkErrorCode(error.path("error_code").asInt());
-            }
-        } catch (Exception ignored) {
-            // ignore
-        }
-        return null;
-    }
-
-    private static ErrorClass classifyVkErrorCode(int code) {
-        return VkErrorPolicy.decide("vk", code, "", java.util.Set.of()).errorClass();
+        return VkErrorPolicy.decide(
+                        parsed.method(), parsed.code(), parsed.subcode(), parsed.message(), java.util.Set.of(), null)
+                .errorClass();
     }
 
     private SocialApiException mapHttpError(RestClientResponseException ex) {
+        return mapHttpError(ex, null, null);
+    }
+
+    /**
+     * HTTP 200 is handled by {@link #assertNoVkError}. Here a VK JSON body is classified with method,
+     * code and subcode. A 401/403 without that body is an auth failure, not a scope denial. The
+     * provider exception is not attached: its message includes the raw body.
+     */
+    private SocialApiException mapHttpError(RestClientResponseException ex, String method, ChannelContext ctx) {
         int status = ex.getStatusCode().value();
-        if (status == 429) {
-            return new SocialApiException(
-                    ErrorClass.RATE_LIMITED, "VK rate limited", status, Duration.ofSeconds(5), ex);
-        }
-        if (status >= 500) {
-            return new SocialApiException(ErrorClass.RETRYABLE, "VK 5xx: " + status, status, null, ex);
-        }
-        if (status == 401 || status == 403) {
-            return new SocialApiException(ErrorClass.AUTH, "VK auth failed", status, null, ex);
-        }
-        if (status == 499) {
-            return new SocialApiException(ErrorClass.UNKNOWN_OUTCOME, "VK response lost", status, null, ex);
-        }
-        Integer bodyCode = vkErrorCode(ex.getResponseBodyAsString());
-        if (bodyCode != null) {
-            VkErrorPolicy.Decision decision = VkErrorPolicy.decide("vk", bodyCode, "VK error", java.util.Set.of());
-            VkFailureLog.warn(log, "vk", bodyCode, "VK error");
+        ParsedVkError parsed = parseVkError(responseBody(ex));
+        if (parsed != null) {
+            String resolvedMethod = parsed.method() != null ? parsed.method() : (method == null ? "vk" : method);
+            Integer tokenVersion = ctx == null ? null : ctx.tokenVersion();
+            java.util.Set<String> scopes = ctx == null ? java.util.Set.of() : ctx.grantedScopes();
+            VkErrorPolicy.Decision decision = VkErrorPolicy.decide(
+                    resolvedMethod, parsed.code(), parsed.subcode(), parsed.message(), scopes, tokenVersion);
+            VkFailureLog.warn(log, resolvedMethod, parsed.code(), parsed.subcode(), parsed.message(), null);
             return new SocialApiException(
                     decision.errorClass(),
-                    "VK error",
+                    parsed.message(),
                     status,
-                    retryAfterFor(bodyCode),
-                    ex,
-                    Integer.toString(bodyCode),
-                    "vk",
+                    retryAfterFor(parsed.code()),
                     null,
-                    decision.reasonCode());
+                    Integer.toString(parsed.code()),
+                    resolvedMethod,
+                    parsed.subcode(),
+                    decision.reasonCode(),
+                    tokenVersion);
         }
-        return new SocialApiException(ErrorClass.PERMANENT, "VK error: " + status, status, null, ex);
+        if (status == 429) {
+            return new SocialApiException(
+                    ErrorClass.RATE_LIMITED, "VK rate limited", status, Duration.ofSeconds(5), null);
+        }
+        if (status >= 500) {
+            return new SocialApiException(ErrorClass.RETRYABLE, "VK 5xx: " + status, status, null, null);
+        }
+        if (status == 401 || status == 403) {
+            return new SocialApiException(ErrorClass.AUTH, "VK auth failed", status, null, null);
+        }
+        if (status == 499) {
+            return new SocialApiException(ErrorClass.UNKNOWN_OUTCOME, "VK response lost", status, null, null);
+        }
+        return new SocialApiException(ErrorClass.PERMANENT, "VK error: " + status, status, null, null);
     }
+
+    private static String responseBody(RestClientResponseException ex) {
+        try {
+            return ex.getResponseBodyAsString();
+        } catch (RuntimeException ignored) {
+            return "";
+        }
+    }
+
+    private ParsedVkError parseVkError(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode body = objectMapper.readTree(raw);
+            JsonNode error = body.get("error");
+            if (error == null || error.isNull() || !error.has("error_code")) {
+                return null;
+            }
+            int code = error.path("error_code").asInt(0);
+            String subcode = error.hasNonNull("error_subcode")
+                    ? error.get("error_subcode").asText()
+                    : null;
+            String message = VkFailureLog.redact(error.path("error_msg").asText("VK error " + code));
+            return new ParsedVkError(code, subcode, message, methodFromRequestParams(error));
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /** Method name from {@code request_params}. Token values are ignored. */
+    private static String methodFromRequestParams(JsonNode error) {
+        JsonNode params = error == null ? null : error.get("request_params");
+        if (params == null || !params.isArray()) {
+            return null;
+        }
+        for (JsonNode param : params) {
+            if ("method".equalsIgnoreCase(param.path("key").asText(""))) {
+                String value = param.path("value").asText("");
+                return value.isBlank() ? null : value;
+            }
+        }
+        return null;
+    }
+
+    private record ParsedVkError(int code, String subcode, String message, String method) {}
 
     private static byte[] storyBytes(PostVariantContent content, boolean video) {
         List<MediaAssetRef> media = PostVariantMeta.media(content == null ? Map.of() : content.meta());

@@ -2,6 +2,7 @@ package ru.posts.api.post;
 
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -95,6 +96,12 @@ public class PublicationServiceImpl implements PublicationService {
         pub.setNextAttemptAt(Instant.now());
         pub.setErrorCode(null);
         pub.setErrorMessage(null);
+        Map<String, Object> meta = new LinkedHashMap<>();
+        if (pub.getMeta() != null) {
+            meta.putAll(pub.getMeta());
+        }
+        meta.put("manual_retry", true);
+        pub.setMeta(meta);
         publicationRepository.save(pub);
         publicationLifecycleJdbc.markPostFailedIfAllPublicationsPermanent(pub.getId(), pub.getRunAt());
         auditRecorder.record(

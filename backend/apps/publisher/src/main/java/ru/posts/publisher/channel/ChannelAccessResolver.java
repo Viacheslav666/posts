@@ -88,7 +88,8 @@ public class ChannelAccessResolver {
                 row == null ? null : row.channelType(),
                 row == null ? null : row.channelStatus(),
                 row == null ? null : row.socialAccountId(),
-                row == null ? Set.of() : row.grantedScopes());
+                row == null ? Set.of() : row.grantedScopes(),
+                row == null ? null : row.tokenVersion());
     }
 
     /**
@@ -140,6 +141,7 @@ public class ChannelAccessResolver {
                                c.bot_token_enc,
                                sa.id AS social_account_id,
                                sa.scopes AS granted_scopes,
+                               sa.token_version,
                                sa.access_token_enc,
                                wdk.dek_enc
                         FROM channels c
@@ -157,7 +159,8 @@ public class ChannelAccessResolver {
                         rs.getBytes("dek_enc"),
                         rs.getString("type"),
                         rs.getString("status"),
-                        readScopes(rs.getArray("granted_scopes"))))
+                        readScopes(rs.getArray("granted_scopes")),
+                        readTokenVersion(rs)))
                 .optional()
                 .orElse(null);
     }
@@ -217,6 +220,11 @@ public class ChannelAccessResolver {
         }
     }
 
+    private static Integer readTokenVersion(java.sql.ResultSet rs) throws SQLException {
+        int version = rs.getInt("token_version");
+        return rs.wasNull() ? null : version;
+    }
+
     private static Set<String> readScopes(Array sqlArray) {
         if (sqlArray == null) {
             return Set.of();
@@ -248,7 +256,8 @@ public class ChannelAccessResolver {
             byte[] dekEnc,
             String channelType,
             String channelStatus,
-            Set<String> grantedScopes) {
+            Set<String> grantedScopes,
+            Integer tokenVersion) {
 
         AccessRow {
             grantedScopes = grantedScopes == null ? Set.of() : Set.copyOf(grantedScopes);
@@ -261,7 +270,17 @@ public class ChannelAccessResolver {
                 UUID socialAccountId,
                 byte[] accessTokenEnc,
                 byte[] dekEnc) {
-            this(threadId, externalId, botTokenEnc, socialAccountId, accessTokenEnc, dekEnc, null, null, Set.of());
+            this(
+                    threadId,
+                    externalId,
+                    botTokenEnc,
+                    socialAccountId,
+                    accessTokenEnc,
+                    dekEnc,
+                    null,
+                    null,
+                    Set.of(),
+                    null);
         }
 
         AccessRow(
@@ -282,7 +301,8 @@ public class ChannelAccessResolver {
                     dekEnc,
                     channelType,
                     channelStatus,
-                    Set.of());
+                    Set.of(),
+                    null);
         }
     }
 }

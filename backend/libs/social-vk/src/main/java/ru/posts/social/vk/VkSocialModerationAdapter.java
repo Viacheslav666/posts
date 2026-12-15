@@ -655,15 +655,13 @@ public class VkSocialModerationAdapter implements SocialModerationPort {
         String subcode =
                 error.hasNonNull("error_subcode") ? error.get("error_subcode").asText() : null;
         ErrorClass clazz = classifyModerationVkErrorCode(code);
-        String reason = clazz == ErrorClass.AUTH
-                ? "auth"
-                : VkErrorPolicy.decide(method, code, msg, ctx == null ? java.util.Set.of() : ctx.grantedScopes())
-                        .reasonCode();
+        java.util.Set<String> scopes = ctx == null ? java.util.Set.of() : ctx.grantedScopes();
+        Integer tokenVersion = ctx == null ? null : ctx.tokenVersion();
+        String policyReason = VkErrorPolicy.decide(method, code, subcode, msg, scopes, tokenVersion)
+                .reasonCode();
+        String reason = clazz == ErrorClass.AUTH ? "auth" : policyReason;
         if (clazz == ErrorClass.PERMISSION) {
-            reason = code == 15
-                    ? VkErrorPolicy.decide(method, code, msg, ctx == null ? java.util.Set.of() : ctx.grantedScopes())
-                            .reasonCode()
-                    : "channel_access";
+            reason = code == 15 ? policyReason : "channel_access";
         }
         Duration retryAfter =
                 clazz == ErrorClass.RATE_LIMITED ? (code == 6 ? Duration.ofSeconds(5) : Duration.ofHours(1)) : null;

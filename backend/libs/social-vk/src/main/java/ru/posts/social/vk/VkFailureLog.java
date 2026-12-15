@@ -1,6 +1,7 @@
 package ru.posts.social.vk;
 
 import org.slf4j.Logger;
+import ru.posts.common.log.SecretRedactor;
 
 /** Logs VK method failures without access tokens. */
 public final class VkFailureLog {
@@ -29,12 +30,8 @@ public final class VkFailureLog {
                 paramKeys == null ? "" : paramKeys);
     }
 
-    /** Strips VK ID / classic access tokens and {@code access_token} query values. */
+    /** Strips VK ID / classic tokens, refresh tokens and key material. */
     public static String redact(String message) {
-        if (message == null || message.isBlank()) {
-            return "";
-        }
-        String redacted = message.replaceAll("vk[12]\\.[A-Za-z0-9._\\-]+", "[redacted]");
-        return redacted.replaceAll("(?i)access_token=[^&\\s\"']+", "access_token=[redacted]");
+        return SecretRedactor.redact(message);
     }
 }
