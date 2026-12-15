@@ -41,7 +41,7 @@ public class GrabberAutoConfiguration {
         WorkspaceDataKeyRepository.class
     })
     GrabberTokenProvider vaultGrabberTokenProvider(
-            @Value("${posts.grabber.vk.access-token:test-token}") String token,
+            @Value("${posts.grabber.vk.access-token:}") String token,
             ChannelRepository channels,
             SocialAccountRepository socialAccounts,
             WorkspaceDataKeyRepository keys,
@@ -53,7 +53,7 @@ public class GrabberAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(GrabberTokenProvider.class)
-    GrabberTokenProvider grabberTokenProvider(@Value("${posts.grabber.vk.access-token:test-token}") String token) {
+    GrabberTokenProvider grabberTokenProvider(@Value("${posts.grabber.vk.access-token:}") String token) {
         return new StaticGrabberTokenProvider(token);
     }
 

@@ -116,7 +116,16 @@ class GrabberMediaResolverTest {
     }
 
     @Test
+    void photosStayAsSourceReferenceByDefault() {
+        GrabberMediaResolver.Resolution r = resolver.resolve(rule(Map.of()), channel, List.of(photo(1)), "t");
+        assertThat(r.failed()).isFalse();
+        assertThat(r.attachments()).containsExactly("photo-123_1_ak");
+        vk.verify(0, postRequestedFor(urlPathEqualTo("/method/photos.saveWallPhoto")));
+    }
+
+    @Test
     void photosAreReuploadedToTargetGroup() {
+        properties.getMedia().setReuploadPhotos(true);
         GrabberMediaResolver.Resolution r = resolver.resolve(rule(Map.of()), channel, List.of(photo(1)), "t");
         assertThat(r.failed()).isFalse();
         assertThat(r.attachments()).containsExactly("photo-999_501");
@@ -127,6 +136,7 @@ class GrabberMediaResolverTest {
 
     @Test
     void photoFallsBackToSourceReferenceWhenUploadFails() {
+        properties.getMedia().setReuploadPhotos(true);
         stubJson("photos.saveWallPhoto", "{\"error\":{\"error_code\":100,\"error_msg\":\"bad\"}}");
         GrabberMediaResolver.Resolution r = resolver.resolve(rule(Map.of()), channel, List.of(photo(1)), "t");
         assertThat(r.failed()).isFalse();
@@ -284,7 +294,7 @@ class GrabberMediaResolverTest {
                 .containsExactly("photo-1_1", "video-1_2");
         assertThat(resolver.resolve(rule, channel, List.of(photo(1)), "Все смеятся")
                         .attachments())
-                .containsExactly("photo-999_501");
+                .containsExactly("photo-123_1_ak");
     }
 
     @Test

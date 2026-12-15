@@ -37,12 +37,14 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import ru.posts.api.auth.mail.LoggingAuthMailSender;
+import ru.posts.api.channel.WorkspaceTokenVault;
 import ru.posts.common.uuid.UuidV7;
 import ru.posts.persistence.entity.ChannelEntity;
 import ru.posts.persistence.entity.GrabberItemEntity;
 import ru.posts.persistence.entity.PlanEntity;
 import ru.posts.persistence.entity.PostVariantEntity;
 import ru.posts.persistence.entity.PublicationEntity;
+import ru.posts.persistence.entity.SocialAccountEntity;
 import ru.posts.persistence.entity.WorkspaceEntity;
 import ru.posts.persistence.jdbc.WalletLedgerJdbc;
 import ru.posts.persistence.repository.ChannelRepository;
@@ -52,6 +54,7 @@ import ru.posts.persistence.repository.NotificationRepository;
 import ru.posts.persistence.repository.PlanRepository;
 import ru.posts.persistence.repository.PostVariantRepository;
 import ru.posts.persistence.repository.PublicationRepository;
+import ru.posts.persistence.repository.SocialAccountRepository;
 import ru.posts.persistence.repository.WorkspaceRepository;
 
 @SpringBootTest
@@ -99,6 +102,12 @@ class GrabberIngestIntegrationTest {
     ChannelRepository channelRepository;
 
     @Autowired
+    SocialAccountRepository socialAccountRepository;
+
+    @Autowired
+    WorkspaceTokenVault tokenVault;
+
+    @Autowired
     GrabberItemRepository itemRepository;
 
     @Autowired
@@ -134,6 +143,7 @@ class GrabberIngestIntegrationTest {
                   {"id":10,"owner_id":-123,"text":"Grabbed post A","marked_as_ads":0,"attachments":[]}
                 ]}}
                 """);
+        stubResolveScreenName();
     }
 
     @Test
@@ -156,7 +166,7 @@ class GrabberIngestIntegrationTest {
         assertThat(created.get("config").get("publishMode").asText()).isEqualTo("moderate");
         assertThat(created.get("status").asText()).isEqualTo("draft");
         JsonNode ids = created.get("config").get("sourceIds");
-        assertThat(ids.toString()).contains("-123").contains("-456").contains("public");
+        assertThat(ids.toString()).contains("-123").contains("-456").contains("-9001");
 
         mockMvc.perform(get("/api/v1/workspaces/" + fx.workspaceId + "/projects/" + fx.projectId + "/ingest/rules")
                         .header("Authorization", bearer(fx.token)))
@@ -857,7 +867,7 @@ class GrabberIngestIntegrationTest {
                 .contains("-123")
                 .contains("-77")
                 .contains("-12345")
-                .contains("team");
+                .contains("-9001");
 
         JsonNode defaults = createRule(
                 fx,
@@ -996,6 +1006,33 @@ class GrabberIngestIntegrationTest {
         return count;
     }
 
+    private void stubResolveScreenName() {
+        wireMock.stubFor(
+                com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/method/utils.resolveScreenName"))
+                        .willReturn(aResponse()
+                                .withStatus(200)
+                                .withHeader("Content-Type", "application/json")
+                                .withBody("{\"response\":{\"type\":\"group\",\"object_id\":9001}}")));
+    }
+
+    private void attachUserToken(ChannelEntity channel, UUID workspaceId) {
+        SocialAccountEntity account = new SocialAccountEntity();
+        account.setId(UuidV7.generate());
+        account.setWorkspaceId(workspaceId);
+        account.setNetwork("vk");
+        account.setExternalUserId("vk-user-" + channel.getId());
+        account.setDisplayName("Grabber admin");
+        account.setAccessTokenEnc(tokenVault.seal(workspaceId, "emulator-user-token"));
+        account.setScopes(new String[] {"wall", "groups"});
+        account.setStatus("active");
+        Instant now = Instant.now();
+        account.setCreatedAt(now);
+        account.setUpdatedAt(now);
+        socialAccountRepository.save(account);
+        channel.setSocialAccountId(account.getId());
+        channelRepository.save(channel);
+    }
+
     private void stubVkWall(String body) {
         wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/method/wall.get"))
                 .willReturn(aResponse()
@@ -1040,6 +1077,7 @@ class GrabberIngestIntegrationTest {
         channel.setCreatedAt(Instant.now());
         channel.setUpdatedAt(Instant.now());
         channelRepository.save(channel);
+        attachUserToken(channel, workspaceId);
         return new Fixture(token, workspaceId, projectId, channel.getId());
     }
 

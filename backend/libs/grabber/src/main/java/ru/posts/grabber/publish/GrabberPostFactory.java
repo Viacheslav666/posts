@@ -236,6 +236,19 @@ public class GrabberPostFactory {
         if (item.getPostId() != null) {
             return alreadyPublished(item, passed);
         }
+        List<PublicationEntity> prior = publicationRepository.findGrabberItemPublications(
+                "grabber-item:" + item.getId(), "grabber:" + item.getId() + ":%");
+        if (!prior.isEmpty()) {
+            PublicationEntity existing = prior.getFirst();
+            item.setPostId(existing.getPostId());
+            item.setPublicationIds(new UUID[] {existing.getId()});
+            if (!"published".equals(item.getStatus())) {
+                item.setStatus("scheduled");
+            }
+            item.setUpdatedAt(Instant.now());
+            itemRepository.save(item);
+            return alreadyPublished(item, passed);
+        }
         if (overrideText != null) {
             item.setEditedText(overrideText);
             item.setContentText(overrideText);
@@ -331,7 +344,7 @@ public class GrabberPostFactory {
         pub.setChannelId(channel.getId());
         pub.setNetwork(channel.getNetwork());
         pub.setRunAt(scheduledAt);
-        pub.setIdempotencyKey("grabber:" + item.getId() + ":" + scheduledAt.getEpochSecond());
+        pub.setIdempotencyKey("grabber-item:" + item.getId());
         pub.setState("pending");
         pub.setCreatedAt(now);
         publicationRepository.save(pub);

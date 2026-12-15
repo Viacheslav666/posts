@@ -14,9 +14,9 @@ import ru.posts.security.crypto.TokenCryptoService;
 import ru.posts.security.oauth.VkIdUserTokenRefresher;
 
 /**
- * Source walls are read with the configured service token; media is uploaded into the target
- * community with the channel's linked admin token (unsealed from the workspace vault), falling back
- * to the service token when the channel has none.
+ * Reading ({@code wall.get}, {@code groups.getById}, {@code utils.resolveScreenName}) uses the app
+ * service key and, when that key is absent, the VK ID user token of the rule's target channel.
+ * Media upload and publishing use only that channel token.
  */
 public final class VaultGrabberTokenProvider implements GrabberTokenProvider {
 
@@ -55,12 +55,29 @@ public final class VaultGrabberTokenProvider implements GrabberTokenProvider {
 
     @Override
     public Optional<String> resolveVkToken(UUID workspaceId, UUID targetChannelId) {
-        return serviceToken.resolveVkToken(workspaceId, targetChannelId);
+        Optional<String> service = serviceToken.resolveVkToken(workspaceId, targetChannelId);
+        if (service.isPresent()) {
+            log.info("Grabber read token type=service workspaceId={} channelId={}", workspaceId, targetChannelId);
+            return service;
+        }
+        Optional<String> channel = channelToken(targetChannelId);
+        if (channel.isPresent()) {
+            log.info("Grabber read token type=channel workspaceId={} channelId={}", workspaceId, targetChannelId);
+            return channel;
+        }
+        log.info("Grabber read token type=none workspaceId={} channelId={}", workspaceId, targetChannelId);
+        return Optional.empty();
     }
 
     @Override
     public Optional<String> resolveTargetUploadToken(UUID workspaceId, UUID targetChannelId) {
-        return channelToken(targetChannelId).or(() -> resolveVkToken(workspaceId, targetChannelId));
+        Optional<String> channel = channelToken(targetChannelId);
+        if (channel.isEmpty()) {
+            log.info("Grabber upload token type=none channelId={}", targetChannelId);
+        } else {
+            log.info("Grabber upload token type=channel channelId={}", targetChannelId);
+        }
+        return channel;
     }
 
     private Optional<String> channelToken(UUID channelId) {

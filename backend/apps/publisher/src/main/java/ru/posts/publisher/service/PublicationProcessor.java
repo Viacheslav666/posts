@@ -447,6 +447,9 @@ public class PublicationProcessor {
         String fingerprint = contentFingerprint;
         transactionTemplate.executeWithoutResult(status -> {
             lifecycleJdbc.markSucceeded(claim.id(), claim.runAt(), result.remotePostId(), result.remoteUrl(), metaJson);
+            if ("grabber".equals(claim.source()) || "rss".equals(claim.source())) {
+                lifecycleJdbc.markGrabberItemVkConfirmed(claim.postId());
+            }
             lifecycleJdbc.recordAttempt(
                     claim.id(),
                     claim.runAt(),

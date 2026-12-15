@@ -36,15 +36,18 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import ru.posts.api.auth.mail.LoggingAuthMailSender;
+import ru.posts.api.channel.WorkspaceTokenVault;
 import ru.posts.common.uuid.UuidV7;
 import ru.posts.grabber.GrabberRunProcessor;
 import ru.posts.persistence.entity.ChannelEntity;
 import ru.posts.persistence.entity.GrabberItemEntity;
 import ru.posts.persistence.entity.PlanEntity;
+import ru.posts.persistence.entity.SocialAccountEntity;
 import ru.posts.persistence.entity.WorkspaceEntity;
 import ru.posts.persistence.repository.ChannelRepository;
 import ru.posts.persistence.repository.GrabberItemRepository;
 import ru.posts.persistence.repository.PlanRepository;
+import ru.posts.persistence.repository.SocialAccountRepository;
 import ru.posts.persistence.repository.WorkspaceRepository;
 
 /**
@@ -90,6 +93,12 @@ class GrabberQa13IntegrationTest {
 
     @Autowired
     ChannelRepository channelRepository;
+
+    @Autowired
+    SocialAccountRepository socialAccountRepository;
+
+    @Autowired
+    WorkspaceTokenVault tokenVault;
 
     @Autowired
     GrabberItemRepository itemRepository;
@@ -266,7 +275,26 @@ class GrabberQa13IntegrationTest {
         channel.setCreatedAt(Instant.now());
         channel.setUpdatedAt(Instant.now());
         channelRepository.save(channel);
+        attachUserToken(channel, workspaceId);
         return new Fixture(token, workspaceId, projectId, channel.getId());
+    }
+
+    private void attachUserToken(ChannelEntity channel, UUID workspaceId) {
+        SocialAccountEntity account = new SocialAccountEntity();
+        account.setId(UuidV7.generate());
+        account.setWorkspaceId(workspaceId);
+        account.setNetwork("vk");
+        account.setExternalUserId("vk-user-" + channel.getId());
+        account.setDisplayName("Grabber admin");
+        account.setAccessTokenEnc(tokenVault.seal(workspaceId, "emulator-user-token"));
+        account.setScopes(new String[] {"wall", "groups"});
+        account.setStatus("active");
+        Instant now = Instant.now();
+        account.setCreatedAt(now);
+        account.setUpdatedAt(now);
+        socialAccountRepository.save(account);
+        channel.setSocialAccountId(account.getId());
+        channelRepository.save(channel);
     }
 
     private String registerVerifyLogin(String email, String name) throws Exception {

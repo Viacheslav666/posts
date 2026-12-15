@@ -129,6 +129,8 @@ type ModerationQueueProps = {
 const FILTERS: Array<ItemStatus | 'all'> = [
   'pending_moderation',
   'publish_failed',
+  'awaiting_limit',
+  'channel_reconnect',
   'all',
   'rejected',
   'published',

@@ -12,6 +12,18 @@ import ru.posts.persistence.entity.PublicationId;
 public interface PublicationRepository extends JpaRepository<PublicationEntity, PublicationId> {
     List<PublicationEntity> findByPostId(UUID postId);
 
+    @Query(
+            value =
+                    """
+                    SELECT * FROM publications
+                    WHERE idempotency_key = :stable
+                       OR idempotency_key LIKE :legacyPrefix
+                    LIMIT 5
+                    """,
+            nativeQuery = true)
+    List<PublicationEntity> findGrabberItemPublications(
+            @Param("stable") String stable, @Param("legacyPrefix") String legacyPrefix);
+
     List<PublicationEntity> findByWorkspaceId(UUID workspaceId);
 
     @Query("select p from PublicationEntity p where p.id = :id")

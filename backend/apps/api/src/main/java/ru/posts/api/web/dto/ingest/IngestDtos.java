@@ -69,7 +69,9 @@ public final class IngestDtos {
         published,
         publish_failed,
         failed_validation,
-        failed_ingest
+        failed_ingest,
+        awaiting_limit,
+        channel_reconnect
     }
 
     @Schema(name = "GrabberConfig")
@@ -104,6 +106,11 @@ public final class IngestDtos {
             @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED) Map<String, Object> macros,
             Boolean aiRewriteEnabled,
             Integer rssMaxItemsPerRun,
+            @Schema(
+                            description = "When true, the next scan imports wall history. Absent keeps new posts only.",
+                            nullable = true,
+                            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+                    Boolean importHistory,
             @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED) Integer configVersion) {}
 
     @Schema(name = "GrabberModeMatrixResponse")
@@ -200,6 +207,14 @@ public final class IngestDtos {
             int version,
             long copiedTotal) {}
 
+    @Schema(name = "GrabberSourceResult")
+    public record GrabberSourceResult(
+            String sourceKey,
+            String ownerId,
+            String status,
+            String reason,
+            @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED) Integer vkErrorCode) {}
+
     @Schema(name = "GrabberRun")
     public record GrabberRun(
             UUID id,
@@ -216,7 +231,8 @@ public final class IngestDtos {
             int itemsPublished,
             String errorCode,
             String errorMessage,
-            String traceId) {}
+            String traceId,
+            List<GrabberSourceResult> sourceResults) {}
 
     @Schema(name = "GrabberItem")
     public record GrabberItem(

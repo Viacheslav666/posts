@@ -39,6 +39,7 @@ import ru.posts.grabber.fetch.VkWallFetcher;
 import ru.posts.grabber.fetch.WebsiteFetcher;
 import ru.posts.grabber.hash.ContentHasher;
 import ru.posts.grabber.media.UserAttachmentsSpec;
+import ru.posts.grabber.publish.GrabberChannelAccess;
 import ru.posts.grabber.publish.GrabberPostFactory;
 import ru.posts.grabber.ssrf.SsrfBlockedException;
 import ru.posts.grabber.ssrf.SsrfGuard;
@@ -53,10 +54,12 @@ import ru.posts.persistence.entity.AutomationRuleEntity;
 import ru.posts.persistence.entity.ChannelEntity;
 import ru.posts.persistence.entity.GrabberItemEntity;
 import ru.posts.persistence.entity.GrabberRunEntity;
+import ru.posts.persistence.entity.GrabberRunSourceEntity;
 import ru.posts.persistence.repository.AutomationRuleRepository;
 import ru.posts.persistence.repository.ChannelRepository;
 import ru.posts.persistence.repository.GrabberItemRepository;
 import ru.posts.persistence.repository.GrabberRunRepository;
+import ru.posts.persistence.repository.GrabberRunSourceRepository;
 
 @Service
 @Profile("!openapi")
@@ -71,6 +74,7 @@ public class IngestServiceImpl implements IngestService {
 
     private final AutomationRuleRepository ruleRepository;
     private final GrabberRunRepository runRepository;
+    private final GrabberRunSourceRepository runSourceRepository;
     private final GrabberItemRepository itemRepository;
     private final ChannelRepository channelRepository;
     private final WorkspaceAccessService access;
@@ -91,6 +95,7 @@ public class IngestServiceImpl implements IngestService {
     public IngestServiceImpl(
             AutomationRuleRepository ruleRepository,
             GrabberRunRepository runRepository,
+            GrabberRunSourceRepository runSourceRepository,
             GrabberItemRepository itemRepository,
             ChannelRepository channelRepository,
             WorkspaceAccessService access,
@@ -110,6 +115,7 @@ public class IngestServiceImpl implements IngestService {
                     boolean inlineRuns) {
         this.ruleRepository = ruleRepository;
         this.runRepository = runRepository;
+        this.runSourceRepository = runSourceRepository;
         this.itemRepository = itemRepository;
         this.channelRepository = channelRepository;
         this.access = access;
@@ -178,6 +184,9 @@ public class IngestServiceImpl implements IngestService {
         requireGrabberCommunity(request.type(), channel);
         Map<String, Object> config = buildConfigOr422(request.type(), request.config());
         validateConfig(request.type(), config);
+        if (request.type() == IngestDtos.RuleType.grabber) {
+            resolveCommunitySources(workspaceId, channel.getId(), config);
+        }
 
         Instant now = Instant.now();
         AutomationRuleEntity rule = new AutomationRuleEntity();
@@ -262,6 +271,9 @@ public class IngestServiceImpl implements IngestService {
             Map<String, Object> config =
                     buildConfigOr422(IngestDtos.RuleType.valueOf(rule.getType()), request.config());
             validateConfig(IngestDtos.RuleType.valueOf(rule.getType()), config);
+            if ("grabber".equals(rule.getType())) {
+                resolveCommunitySources(rule.getWorkspaceId(), rule.getTargetChannelId(), config);
+            }
             rule.setConfig(config);
             rule.setConfigVersion(rule.getConfigVersion() + 1);
         }
@@ -589,6 +601,16 @@ public class IngestServiceImpl implements IngestService {
         }
 
         Instant now = Instant.now();
+        ChannelEntity channel = channelRepository
+                .findByIdAndDeletedAtIsNull(rule.getTargetChannelId())
+                .orElse(null);
+        if (!GrabberChannelAccess.canPublish(tokenProvider, channel, rule.getWorkspaceId())) {
+            item.setStatus(GrabberChannelAccess.RECONNECT_STATUS);
+            item.setSkipReason(GrabberChannelAccess.RECONNECT_REASON);
+            item.setUpdatedAt(now);
+            itemRepository.save(item);
+            return toItemDto(item);
+        }
         if (overrideText != null) {
             item.setEditedText(overrideText);
             item.setContentText(overrideText);
@@ -797,6 +819,9 @@ public class IngestServiceImpl implements IngestService {
             if (dto.rssMaxItemsPerRun() != null) {
                 raw.put("rss_max_items_per_run", dto.rssMaxItemsPerRun());
             }
+            if (dto.importHistory() != null) {
+                raw.put("import_history", dto.importHistory());
+            }
         }
         Map<String, Object> config = GrabberConfigSupport.withDefaults(raw);
         if (type == IngestDtos.RuleType.grabber) {
@@ -950,6 +975,7 @@ public class IngestServiceImpl implements IngestService {
                 (Map<String, Object>) c.get("macros"),
                 Boolean.TRUE.equals(c.get("ai_rewrite_enabled")),
                 c.get("rss_max_items_per_run") instanceof Number n ? n.intValue() : 20,
+                GrabberConfigSupport.importHistoryOverride(c),
                 c.get("config_version") instanceof Number n
                         ? n.intValue()
                         : GrabberConfigSupport.CURRENT_CONFIG_VERSION);
@@ -1037,6 +1063,10 @@ public class IngestServiceImpl implements IngestService {
     }
 
     private IngestDtos.GrabberRun toRunDto(GrabberRunEntity run) {
+        List<IngestDtos.GrabberSourceResult> sources =
+                runSourceRepository.findByRunIdOrderByCreatedAtAsc(run.getId()).stream()
+                        .map(IngestServiceImpl::toSourceResult)
+                        .toList();
         return new IngestDtos.GrabberRun(
                 run.getId(),
                 run.getRuleId(),
@@ -1052,7 +1082,51 @@ public class IngestServiceImpl implements IngestService {
                 run.getItemsPublished(),
                 run.getErrorCode(),
                 run.getErrorMessage(),
-                run.getTraceId());
+                run.getTraceId(),
+                sources);
+    }
+
+    private static IngestDtos.GrabberSourceResult toSourceResult(GrabberRunSourceEntity row) {
+        return new IngestDtos.GrabberSourceResult(
+                row.getSourceKey(), row.getOwnerId(), row.getStatus(), row.getReason(), row.getVkErrorCode());
+    }
+
+    private void resolveCommunitySources(UUID workspaceId, UUID channelId, Map<String, Object> config) {
+        List<String> ids = GrabberConfigSupport.sourceIds(config);
+        boolean needsLookup = false;
+        for (String id : ids) {
+            if (id != null && !id.matches("-?\\d+")) {
+                needsLookup = true;
+                break;
+            }
+        }
+        if (!needsLookup) {
+            return;
+        }
+        String token = tokenProvider.resolveVkToken(workspaceId, channelId).orElse("");
+        if (token.isBlank()) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    ProblemCodes.VALIDATION_FAILED,
+                    "Нет ключа VK, чтобы проверить источник");
+        }
+        try {
+            List<String> resolved = new ArrayList<>();
+            for (String id : ids) {
+                String owner;
+                if (id != null && id.matches("-?\\d+")) {
+                    owner = id.startsWith("-") ? id : "-" + id;
+                } else {
+                    owner = vkWallFetcher.resolveCommunityOwnerId(id, token);
+                }
+                if (!resolved.contains(owner)) {
+                    resolved.add(owner);
+                }
+            }
+            config.put("source_ids", resolved);
+        } catch (IllegalArgumentException ex) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.VALIDATION_FAILED, ex.getMessage());
+        }
     }
 
     private IngestDtos.GrabberItem toItemDto(GrabberItemEntity item) {

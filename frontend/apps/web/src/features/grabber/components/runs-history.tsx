@@ -1,5 +1,7 @@
 'use client';
 
+import { Fragment } from 'react';
+
 import { EmptyState, Skeleton } from '@posts/ui';
 import { useQuery } from '@tanstack/react-query';
 import { History } from 'lucide-react';
@@ -50,19 +52,70 @@ export function RunsHistory({ workspaceId, ruleId }: RunsHistoryProps) {
           </tr>
         </thead>
         <tbody>
-          {items.map((run) => (
-            <tr key={run.id} className="border-b border-border/70">
-              <td className="px-2 py-2">
-                {run.startedAt ? new Date(run.startedAt).toLocaleString('ru-RU') : '—'}
-              </td>
-              <td className="px-2 py-2">{run.trigger ?? '—'}</td>
-              <td className="px-2 py-2">{run.status ?? '—'}</td>
-              <td className="px-2 py-2">{run.itemsNew ?? 0}</td>
-              <td className="px-2 py-2">{run.itemsDeduped ?? 0}</td>
-            </tr>
-          ))}
+          {items.map((run) => {
+            const sources = (run.sourceResults ?? []).filter((source) => source.reason);
+            return (
+              <Fragment key={run.id ?? run.startedAt ?? 'run'}>
+                <tr className="border-b border-border/70">
+                  <td className="px-2 py-2">
+                    {run.startedAt
+                      ? new Date(run.startedAt).toLocaleString('ru-RU')
+                      : t('emptyCell')}
+                  </td>
+                  <td className="px-2 py-2">{triggerLabel(run.trigger, t)}</td>
+                  <td className="px-2 py-2">{statusLabel(run.status, t)}</td>
+                  <td className="px-2 py-2">{run.itemsNew ?? 0}</td>
+                  <td className="px-2 py-2">{run.itemsDeduped ?? 0}</td>
+                </tr>
+                {sources.length > 0 ? (
+                  <tr className="border-b border-border/70">
+                    <td colSpan={5} className="px-2 pb-2 text-xs text-muted-foreground">
+                      {t('sources')}:{' '}
+                      {sources
+                        .map((source) => `${source.sourceKey || source.ownerId || t('sources')}: ${source.reason}`)
+                        .join('; ')}
+                    </td>
+                  </tr>
+                ) : null}
+              </Fragment>
+            );
+          })}
         </tbody>
       </table>
     </div>
   );
+}
+
+function statusLabel(
+  status: string | null | undefined,
+  t: ReturnType<typeof useTranslations<'grabber.runs'>>,
+): string {
+  switch (status) {
+    case 'running':
+      return t('statusRunning');
+    case 'succeeded':
+      return t('statusSucceeded');
+    case 'succeeded_partial':
+      return t('statusPartial');
+    case 'failed':
+      return t('statusFailed');
+    default:
+      return t('statusUnknown');
+  }
+}
+
+function triggerLabel(
+  trigger: string | null | undefined,
+  t: ReturnType<typeof useTranslations<'grabber.runs'>>,
+): string {
+  switch (trigger) {
+    case 'scheduled':
+      return t('triggerScheduled');
+    case 'manual':
+      return t('triggerManual');
+    case 'retry':
+      return t('triggerRetry');
+    default:
+      return t('triggerUnknown');
+  }
 }

@@ -40,12 +40,14 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import ru.posts.api.auth.mail.LoggingAuthMailSender;
+import ru.posts.api.channel.WorkspaceTokenVault;
 import ru.posts.common.uuid.UuidV7;
 import ru.posts.grabber.GrabberRunProcessor;
 import ru.posts.persistence.entity.ChannelEntity;
 import ru.posts.persistence.entity.GrabberItemEntity;
 import ru.posts.persistence.entity.PlanEntity;
 import ru.posts.persistence.entity.PostVariantEntity;
+import ru.posts.persistence.entity.SocialAccountEntity;
 import ru.posts.persistence.entity.WorkspaceEntity;
 import ru.posts.persistence.repository.ChannelRepository;
 import ru.posts.persistence.repository.GrabberItemRepository;
@@ -53,6 +55,7 @@ import ru.posts.persistence.repository.OutboxRepository;
 import ru.posts.persistence.repository.PlanRepository;
 import ru.posts.persistence.repository.PostVariantRepository;
 import ru.posts.persistence.repository.PublicationRepository;
+import ru.posts.persistence.repository.SocialAccountRepository;
 import ru.posts.persistence.repository.WorkspaceRepository;
 
 /** Grabber media pipeline: attachments are carried into the target VK post (photo/video re-upload). */
@@ -81,6 +84,7 @@ class GrabberMediaIntegrationTest {
         registry.add("posts.grabber.vk.base-url", wireMock::baseUrl);
         registry.add("posts.grabber.inline-runs", () -> "true");
         registry.add("posts.grabber.vk.access-token", () -> "test-token");
+        registry.add("posts.grabber.media.reupload-photos", () -> "true");
         registry.add("posts.grabber.ssrf.allowed-hosts", () -> "localhost,127.0.0.1");
     }
 
@@ -95,6 +99,12 @@ class GrabberMediaIntegrationTest {
 
     @Autowired
     ChannelRepository channelRepository;
+
+    @Autowired
+    SocialAccountRepository socialAccountRepository;
+
+    @Autowired
+    WorkspaceTokenVault tokenVault;
 
     @Autowired
     GrabberItemRepository itemRepository;
@@ -373,7 +383,26 @@ class GrabberMediaIntegrationTest {
         channel.setCreatedAt(Instant.now());
         channel.setUpdatedAt(Instant.now());
         channelRepository.save(channel);
+        attachUserToken(channel, workspaceId);
         return new Fixture(token, workspaceId, projectId, channel.getId());
+    }
+
+    private void attachUserToken(ChannelEntity channel, UUID workspaceId) {
+        SocialAccountEntity account = new SocialAccountEntity();
+        account.setId(UuidV7.generate());
+        account.setWorkspaceId(workspaceId);
+        account.setNetwork("vk");
+        account.setExternalUserId("vk-user-" + channel.getId());
+        account.setDisplayName("Grabber admin");
+        account.setAccessTokenEnc(tokenVault.seal(workspaceId, "emulator-user-token"));
+        account.setScopes(new String[] {"wall", "groups"});
+        account.setStatus("active");
+        Instant now = Instant.now();
+        account.setCreatedAt(now);
+        account.setUpdatedAt(now);
+        socialAccountRepository.save(account);
+        channel.setSocialAccountId(account.getId());
+        channelRepository.save(channel);
     }
 
     private String registerVerifyLogin(String email) throws Exception {
