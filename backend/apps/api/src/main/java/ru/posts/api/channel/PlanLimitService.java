@@ -78,6 +78,11 @@ public class PlanLimitService {
         }
     }
 
+    @Transactional
+    public void lockChannelQuota(UUID workspaceId) {
+        workspaceRepository.findByIdForUpdate(workspaceId).orElseThrow();
+    }
+
     public void ensureCanAddChannels(UUID workspaceId, int additional) {
         ensureNotFrozen(workspaceId);
         WorkspaceEntity workspace = requireWorkspace(workspaceId);

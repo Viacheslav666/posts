@@ -245,6 +245,7 @@ public class AdminServiceImpl implements AdminService {
     public List<BillingDtos.Plan> listPlans(UUID actorId) {
         platformAdminGuard.requirePlatformAdmin(actorId);
         return planRepository.findAllByOrderByPriceMonthAsc().stream()
+                .filter(PlanEntity::isActive)
                 .map(this::toPlan)
                 .toList();
     }
@@ -254,6 +255,9 @@ public class AdminServiceImpl implements AdminService {
     public BillingDtos.Plan upsertPlan(UUID actorId, AdminDtos.PlanUpsertRequest request, String ip) {
         platformAdminGuard.requirePlatformAdmin(actorId);
         PlanEntity plan = planRepository.findByCode(request.code()).orElseGet(PlanEntity::new);
+        if (!plan.isActive()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Inactive plan");
+        }
         boolean created = plan.getId() == null;
         if (created) {
             plan.setId(UuidV7.generate());
@@ -354,6 +358,7 @@ public class AdminServiceImpl implements AdminService {
         WorkspaceEntity workspace = requireWorkspace(workspaceId);
         PlanEntity plan = planRepository
                 .findByCode(request.planCode())
+                .filter(PlanEntity::isActive)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Plan not found"));
         workspace.setPlanId(plan.getId());
         if (request.billingStatus() != null) {

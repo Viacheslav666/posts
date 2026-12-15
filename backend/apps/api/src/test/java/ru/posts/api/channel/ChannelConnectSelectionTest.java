@@ -32,4 +32,15 @@ class ChannelConnectSelectionTest {
         assertThat(outcome.created()).isZero();
         assertThat(outcome.skipped()).isEqualTo(1);
     }
+
+    @Test
+    void largePlansCountOnlyUniqueNewConnections() {
+        for (int cap : List.of(1250, 1500, 2000, 2500, 3000)) {
+            var result = ChannelConnectSelection.select(
+                    List.of("old", "new", "new", "extra"), id -> id, Set.of("old"), 1, cap);
+            assertThat(result.accepted()).containsExactly("old", "new");
+            assertThat(result.skipped()).isOne();
+            assertThat(result.notice()).contains(String.valueOf(cap));
+        }
+    }
 }

@@ -22,9 +22,13 @@ public final class ChannelConnectSelection {
             int planLimit) {
         List<T> existing = new ArrayList<>();
         List<T> fresh = new ArrayList<>();
+        Set<String> seen = new java.util.HashSet<>();
         for (T target : adminTargets) {
             String id = externalId.apply(target);
-            if (id != null && alreadyConnected.contains(id)) {
+            if (id == null || !seen.add(id)) {
+                continue;
+            }
+            if (alreadyConnected.contains(id)) {
                 existing.add(target);
             } else {
                 fresh.add(target);

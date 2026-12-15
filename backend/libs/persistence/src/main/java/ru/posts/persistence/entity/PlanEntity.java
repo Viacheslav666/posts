@@ -25,8 +25,8 @@ public class PlanEntity extends BaseUuidEntity {
     @Column(name = "price_year", nullable = false)
     private BigDecimal priceYear = BigDecimal.ZERO;
 
-    @Column(name = "price_day_kopecks", nullable = false)
-    private long priceDayKopecks;
+    @Column(name = "price_day_kopecks")
+    private Long priceDayKopecks = 0L;
 
     /** balance | subscription */
     @Column(name = "billing_model", nullable = false)
@@ -74,7 +74,7 @@ public class PlanEntity extends BaseUuidEntity {
         this.priceYear = priceYear;
     }
 
-    public long getPriceDayKopecks() {
+    public Long getPriceDayKopecks() {
         return priceDayKopecks;
     }
 
