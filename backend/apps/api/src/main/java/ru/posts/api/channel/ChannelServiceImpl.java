@@ -373,7 +373,7 @@ public class ChannelServiceImpl implements ChannelService {
         access.requirePermission(channel.getWorkspaceId(), userId, "channels.manage");
         String token = resolveAccessToken(channel, true);
         Instant checkedAt = Instant.now();
-        java.util.Set<String> scopes = grantedScopes(channel);
+        ScopeView scopes = scopeView(channel);
         boolean identityOk = false;
         Integer identityCode = null;
         Boolean photoProbeOk = null;
@@ -397,8 +397,8 @@ public class ChannelServiceImpl implements ChannelService {
             SocialConnectClient.VkCallResult identity = connectClient.callVk(method, params, rateKey);
             identityOk = identity.ok();
             identityCode = identity.errorCode();
-            authFailure = identityCode != null && identityCode == 5;
-            if (VkErrorPolicy.hasScope(scopes, "photos") && !profile) {
+            authFailure = probeRequiresReauth(identityCode);
+            if (VkErrorPolicy.hasScope(scopes.granted(), "photos") && !profile) {
                 java.util.Map<String, String> photoParams = new java.util.LinkedHashMap<>();
                 photoParams.put("access_token", token);
                 photoParams.put("v", properties.vkApiVersion());
@@ -444,15 +444,17 @@ public class ChannelServiceImpl implements ChannelService {
         }
         ChannelDtos.ChannelDiagnostics diagnostics = ChannelDiagnosticsBuilder.build(
                 channel.getStatus(),
-                scopes,
+                scopes.granted(),
                 lastSuccess(channel.getId()),
                 lastError(channel.getId()),
                 true,
                 identityOk,
                 identityCode,
-                VkErrorPolicy.hasScope(scopes, "photos"),
+                VkErrorPolicy.hasScope(scopes.granted(), "photos"),
                 photoProbeOk,
-                photoDetail);
+                photoDetail,
+                scopes.confirmed(),
+                scopes.requested());
         return new ChannelDtos.ChannelCheckResponse(
                 channel.getId(),
                 ApiEnums.ChannelStatus.valueOf(channel.getStatus()),
@@ -469,18 +471,20 @@ public class ChannelServiceImpl implements ChannelService {
         if (!visible(membership, channel)) {
             throw WorkspaceAccessService.notFound();
         }
-        java.util.Set<String> scopes = grantedScopes(channel);
+        ScopeView scopes = scopeView(channel);
         return ChannelDiagnosticsBuilder.build(
                 channel.getStatus(),
-                scopes,
+                scopes.granted(),
                 lastSuccess(channel.getId()),
                 lastError(channel.getId()),
                 false,
                 false,
                 null,
-                VkErrorPolicy.hasScope(scopes, "photos"),
+                VkErrorPolicy.hasScope(scopes.granted(), "photos"),
                 null,
-                null);
+                null,
+                scopes.confirmed(),
+                scopes.requested());
     }
 
     private ChannelDtos.ChannelConnectStartResponse startOAuth(
@@ -785,16 +789,50 @@ public class ChannelServiceImpl implements ChannelService {
         account.setStatus("active");
         account.setLastCheckedAt(Instant.now());
         account.setUpdatedAt(Instant.now());
-        applyGrantedScopes(account, token);
+        applyGrantedScopes(account, token, "vk".equals(network) ? properties.vkScopes() : null);
         return socialAccountRepository.save(account);
     }
 
     /** Persist scopes from the token response. A null array means the response omitted {@code scope}. */
     static void applyGrantedScopes(SocialAccountEntity account, SocialConnectClient.OAuthToken token) {
-        if (account == null || token == null || token.scopes() == null) {
+        applyGrantedScopes(account, token, null);
+    }
+
+    /**
+     * Saves the new token's explicit scopes and the scopes the connect URL requested. A null scope
+     * array keeps the last known scopes and marks them unconfirmed for this token. That is not a
+     * revocation and not a confirmation. The token version advances with every successful grant.
+     */
+    static void applyGrantedScopes(
+            SocialAccountEntity account, SocialConnectClient.OAuthToken token, String requestedScopes) {
+        if (account == null || token == null) {
+            return;
+        }
+        account.setTokenVersion(account.getTokenVersion() + 1);
+        if (requestedScopes != null) {
+            account.setRequestedScopes(splitScopeList(requestedScopes));
+        }
+        if (token.scopes() == null) {
+            account.setScopesConfirmed(false);
             return;
         }
         account.setScopes(token.scopes());
+        account.setScopesConfirmed(true);
+    }
+
+    static String[] splitScopeList(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return new String[0];
+        }
+        return java.util.Arrays.stream(raw.split("[,\\s]+"))
+                .map(String::trim)
+                .filter(part -> !part.isEmpty())
+                .toArray(String[]::new);
+    }
+
+    /** Code 5 asks to reconnect. Code 15, including 1133, does not. */
+    static boolean probeRequiresReauth(Integer vkErrorCode) {
+        return vkErrorCode != null && vkErrorCode == 5;
     }
 
     private ChannelEntity upsertChannel(
@@ -979,26 +1017,36 @@ public class ChannelServiceImpl implements ChannelService {
                 channel.getBotTokenEnc() != null && channel.getBotTokenEnc().length > 1);
     }
 
-    private java.util.Set<String> grantedScopes(ChannelEntity channel) {
+    private record ScopeView(java.util.Set<String> granted, java.util.Set<String> requested, boolean confirmed) {
+        static ScopeView unknown() {
+            return new ScopeView(java.util.Set.of(), java.util.Set.of(), false);
+        }
+    }
+
+    private ScopeView scopeView(ChannelEntity channel) {
         if (channel.getSocialAccountId() == null) {
-            return java.util.Set.of();
+            return ScopeView.unknown();
         }
         return socialAccountRepository
                 .findById(channel.getSocialAccountId())
-                .map(account -> {
-                    String[] raw = account.getScopes();
-                    if (raw == null || raw.length == 0) {
-                        return java.util.Set.<String>of();
-                    }
-                    java.util.Set<String> granted = new java.util.LinkedHashSet<>();
-                    for (String scope : raw) {
-                        if (scope != null && !scope.isBlank()) {
-                            granted.add(scope);
-                        }
-                    }
-                    return java.util.Set.copyOf(granted);
-                })
-                .orElse(java.util.Set.of());
+                .map(account -> new ScopeView(
+                        scopeSet(account.getScopes()),
+                        scopeSet(account.getRequestedScopes()),
+                        account.isScopesConfirmed()))
+                .orElse(ScopeView.unknown());
+    }
+
+    private static java.util.Set<String> scopeSet(String[] raw) {
+        if (raw == null || raw.length == 0) {
+            return java.util.Set.of();
+        }
+        java.util.Set<String> scopes = new java.util.LinkedHashSet<>();
+        for (String scope : raw) {
+            if (scope != null && !scope.isBlank()) {
+                scopes.add(scope);
+            }
+        }
+        return java.util.Set.copyOf(scopes);
     }
 
     private Instant lastSuccess(UUID channelId) {

@@ -40,6 +40,22 @@ public class SocialAccountEntity extends BaseUuidEntity {
     @Column(nullable = false, columnDefinition = "text[]")
     private String[] scopes = new String[0];
 
+    /** Incremented on each successful token issue or refresh. */
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion;
+
+    /**
+     * True only when the latest token response included {@code scope}. False means the last known
+     * scopes are not confirmed for the current token. That is not a revocation.
+     */
+    @Column(name = "scopes_confirmed", nullable = false)
+    private boolean scopesConfirmed;
+
+    /** Scopes requested on the connect URL. Not the same as scopes the provider returned. */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "requested_scopes", nullable = false, columnDefinition = "text[]")
+    private String[] requestedScopes = new String[0];
+
     @Column(nullable = false)
     private String status = "active";
 
@@ -121,7 +137,31 @@ public class SocialAccountEntity extends BaseUuidEntity {
     }
 
     public void setScopes(String[] scopes) {
-        this.scopes = scopes;
+        this.scopes = scopes == null ? new String[0] : scopes;
+    }
+
+    public int getTokenVersion() {
+        return tokenVersion;
+    }
+
+    public void setTokenVersion(int tokenVersion) {
+        this.tokenVersion = tokenVersion;
+    }
+
+    public boolean isScopesConfirmed() {
+        return scopesConfirmed;
+    }
+
+    public void setScopesConfirmed(boolean scopesConfirmed) {
+        this.scopesConfirmed = scopesConfirmed;
+    }
+
+    public String[] getRequestedScopes() {
+        return requestedScopes;
+    }
+
+    public void setRequestedScopes(String[] requestedScopes) {
+        this.requestedScopes = requestedScopes == null ? new String[0] : requestedScopes;
     }
 
     public String getStatus() {

@@ -15,7 +15,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -26,6 +25,7 @@ import ru.posts.social.api.MediaAssetRef;
 import ru.posts.social.api.Network;
 import ru.posts.social.api.PostVariantContent;
 import ru.posts.social.api.PostVariantMeta;
+import ru.posts.social.api.PublishReconciliation;
 import ru.posts.social.api.PublishResult;
 import ru.posts.social.api.RemoteMediaRef;
 
@@ -69,20 +69,21 @@ class VkSocialAdapterQa13ContractTest {
     }
 
     @Test
-    @DisplayName("wall.get fixture reconciles existing post without /_control")
+    @DisplayName("wall.get text match is inconclusive and does not call wall.post or /_control")
     void wallGetFixtureReconciliation() throws Exception {
         JsonNode wallGet = MAPPER.readTree(fixture("wall-get-items.json"));
-        // Refresh date so findExisting window accepts the item.
         long now = System.currentTimeMillis() / 1000L;
         ((com.fasterxml.jackson.databind.node.ObjectNode)
                         wallGet.path("response").path("items").get(0))
                 .put("date", now);
         stubMethod("/method/wall.get", MAPPER.writeValueAsString(wallGet));
 
-        Optional<PublishResult> found = adapter.findExisting(ctx, "idem", new PostVariantContent("hello from posts"));
+        PublishReconciliation reconciliation =
+                adapter.reconcile(ctx, "idem", new PostVariantContent("hello from posts"));
 
-        assertThat(found).isPresent();
-        assertThat(found.get().remotePostId()).isEqualTo("42");
+        assertThat(reconciliation.status()).isEqualTo(PublishReconciliation.Status.INCONCLUSIVE);
+        assertThat(adapter.findExisting(ctx, "idem", new PostVariantContent("hello from posts")))
+                .isEmpty();
         assertNoControlCalls();
         wireMock.verify(0, postRequestedFor(urlPathEqualTo("/method/wall.post")));
     }

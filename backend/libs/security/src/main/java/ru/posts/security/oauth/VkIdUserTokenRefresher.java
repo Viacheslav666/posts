@@ -17,6 +17,7 @@ import org.springframework.http.MediaType;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
+import ru.posts.common.log.SecretRedactor;
 import ru.posts.persistence.entity.SocialAccountEntity;
 import ru.posts.persistence.entity.WorkspaceDataKeyEntity;
 import ru.posts.persistence.repository.SocialAccountRepository;
@@ -74,6 +75,7 @@ public class VkIdUserTokenRefresher {
         if (access == null || access.isBlank()) {
             throw new IllegalStateException("OAuth token exchange failed for vk");
         }
+        String[] returnedScopes = parseScopes(body);
         account.setAccessTokenEnc(seal(account.getWorkspaceId(), access));
         String rotated = text(body, "refresh_token");
         if (rotated != null && !rotated.isBlank()) {
@@ -81,6 +83,13 @@ public class VkIdUserTokenRefresher {
         }
         long expiresIn = body.path("expires_in").asLong(3600);
         account.setTokenExpiresAt(Instant.now().plusSeconds(expiresIn));
+        account.setTokenVersion(account.getTokenVersion() + 1);
+        if (returnedScopes == null) {
+            account.setScopesConfirmed(false);
+        } else {
+            account.setScopes(returnedScopes);
+            account.setScopesConfirmed(true);
+        }
         account.setUpdatedAt(Instant.now());
         return accounts.save(account);
     }
@@ -141,14 +150,66 @@ public class VkIdUserTokenRefresher {
                     .retrieve()
                     .body(JsonNode.class);
             if (body == null || body.hasNonNull("error") || body.has("error_code")) {
-                log.warn("VK ID refresh failed: error={}", body == null ? "empty" : text(body, "error"));
+                log.warn("VK ID refresh failed: error={}", body == null ? "empty" : safeErrorCode(body));
                 throw new IllegalStateException("OAuth token exchange failed for vk");
             }
             return body;
         } catch (RestClientResponseException ex) {
-            log.warn("VK ID refresh HTTP {}", ex.getStatusCode().value());
-            throw new IllegalStateException("OAuth token exchange failed for vk");
+            boolean structured = structuredOauthError(ex.getResponseBodyAsString());
+            log.warn(
+                    "VK ID refresh HTTP {} {}",
+                    ex.getStatusCode().value(),
+                    structured ? "rejected" : "without a provider error");
+            if (structured) {
+                throw new IllegalStateException("OAuth token exchange rejected for vk");
+            }
+            throw new IllegalStateException("OAuth token exchange failed for vk without a provider error");
         }
+    }
+
+    /**
+     * {@code null} when the response omitted {@code scope} (not confirmed, not a revocation). An empty
+     * array means the provider explicitly returned no scopes.
+     */
+    static String[] parseScopes(JsonNode body) {
+        if (body == null || !body.has("scope") || body.get("scope").isNull()) {
+            return null;
+        }
+        JsonNode scope = body.get("scope");
+        if (scope.isArray()) {
+            java.util.List<String> values = new java.util.ArrayList<>();
+            scope.forEach(item -> {
+                String text = item.asText("").trim();
+                if (!text.isEmpty()) {
+                    values.add(text);
+                }
+            });
+            return values.toArray(String[]::new);
+        }
+        String raw = scope.asText("").trim();
+        if (raw.isEmpty()) {
+            return new String[0];
+        }
+        return java.util.Arrays.stream(raw.split("[,\\s]+"))
+                .map(String::trim)
+                .filter(part -> !part.isEmpty())
+                .toArray(String[]::new);
+    }
+
+    private static boolean structuredOauthError(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return false;
+        }
+        String trimmed = raw.trim();
+        return trimmed.startsWith("{") && (trimmed.contains("\"error\"") || trimmed.contains("\"error_code\""));
+    }
+
+    private static String safeErrorCode(JsonNode body) {
+        String code = text(body, "error");
+        if (code == null && body.has("error") && body.get("error").isObject()) {
+            code = text(body.get("error"), "error_code");
+        }
+        return SecretRedactor.redact(code == null ? "unknown" : code);
     }
 
     private byte[] seal(UUID workspaceId, String plaintext) {

@@ -28,16 +28,62 @@ public final class ChannelDiagnosticsBuilder {
             boolean photosScope,
             Boolean photoProbeOk,
             String photoProbeDetail) {
+        return build(
+                channelStatus,
+                grantedScopes,
+                lastSuccessAt,
+                lastError,
+                liveProbe,
+                identityOk,
+                identityErrorCode,
+                photosScope,
+                photoProbeOk,
+                photoProbeDetail,
+                true,
+                java.util.Set.of());
+    }
+
+    public static ChannelDtos.ChannelDiagnostics build(
+            String channelStatus,
+            Set<String> grantedScopes,
+            Instant lastSuccessAt,
+            String lastError,
+            boolean liveProbe,
+            boolean identityOk,
+            Integer identityErrorCode,
+            boolean photosScope,
+            Boolean photoProbeOk,
+            String photoProbeDetail,
+            boolean scopesConfirmed,
+            Set<String> requestedScopes) {
         List<ChannelDtos.ChannelPermissionCheck> permissions = new ArrayList<>();
-        permissions.add(scopeRow("wall", true, grantedScopes, "Нужно для публикации текста."));
-        permissions.add(scopeRow("groups", true, grantedScopes, "Нужно, чтобы видеть сообщества."));
+        permissions.add(scopeRow(
+                "wall", true, grantedScopes, requestedScopes, scopesConfirmed, "Нужно для публикации текста."));
+        permissions.add(scopeRow(
+                "groups", true, grantedScopes, requestedScopes, scopesConfirmed, "Нужно, чтобы видеть сообщества."));
+        permissions.add(scopeRow(
+                "photos",
+                false,
+                grantedScopes,
+                requestedScopes,
+                scopesConfirmed,
+                "Нужно для фото. Сейчас не запрашивается при подключении."));
+        permissions.add(scopeRow(
+                "video",
+                false,
+                grantedScopes,
+                requestedScopes,
+                scopesConfirmed,
+                "Нужно для видео. Сейчас не запрашивается при подключении."));
+        permissions.add(scopeRow(
+                "docs",
+                false,
+                grantedScopes,
+                requestedScopes,
+                scopesConfirmed,
+                "Нужно для файлов. Сейчас не запрашивается при подключении."));
         permissions.add(
-                scopeRow("photos", false, grantedScopes, "Нужно для фото. Сейчас не запрашивается при подключении."));
-        permissions.add(
-                scopeRow("video", false, grantedScopes, "Нужно для видео. Сейчас не запрашивается при подключении."));
-        permissions.add(
-                scopeRow("docs", false, grantedScopes, "Нужно для файлов. Сейчас не запрашивается при подключении."));
-        permissions.add(scopeRow("stories", false, grantedScopes, "Нужно для историй."));
+                scopeRow("stories", false, grantedScopes, requestedScopes, scopesConfirmed, "Нужно для историй."));
 
         boolean tokenInvalid = identityErrorCode != null && identityErrorCode == 5;
         boolean reauth = "reauth_required".equals(channelStatus) || tokenInvalid;
@@ -64,6 +110,9 @@ public final class ChannelDiagnosticsBuilder {
                     + (identityErrorCode == null ? "" : " (код " + identityErrorCode + ")")
                     + ". Канал не переведён в статус переподключения из-за этой ошибки.";
         }
+        if (!scopesConfirmed) {
+            summary = summary + " Права текущего токена не подтверждены.";
+        }
         return new ChannelDtos.ChannelDiagnostics(
                 channelStatus == null ? "unknown" : channelStatus,
                 permissions,
@@ -76,9 +125,24 @@ public final class ChannelDiagnosticsBuilder {
     }
 
     private static ChannelDtos.ChannelPermissionCheck scopeRow(
-            String scope, boolean requiredForText, Set<String> granted, String note) {
+            String scope,
+            boolean requiredForText,
+            Set<String> granted,
+            Set<String> requested,
+            boolean confirmed,
+            String note) {
         boolean has = VkErrorPolicy.hasScope(granted, scope);
-        String text = has ? note + " Право есть." : note + " Права нет.";
-        return new ChannelDtos.ChannelPermissionCheck(scope, requiredForText, has, text);
+        boolean asked = VkErrorPolicy.hasScope(requested, scope);
+        String provenance;
+        if (has && confirmed) {
+            provenance = " Провайдер вернул это право. Сохранённое право не доказывает, что метод разрешён.";
+        } else if (has) {
+            provenance = " Последнее известное право. Для текущего токена не подтверждено.";
+        } else if (asked) {
+            provenance = " Запрошено при подключении. Провайдер его не вернул.";
+        } else {
+            provenance = " Права нет.";
+        }
+        return new ChannelDtos.ChannelPermissionCheck(scope, requiredForText, has, note + provenance);
     }
 }

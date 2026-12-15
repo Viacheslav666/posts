@@ -7,8 +7,16 @@ import java.util.Map;
 import java.util.UUID;
 import ru.posts.social.vk.VkWallPostGate;
 
-/** Payload and Russian copy for {@code publication.failed}. */
+/**
+ * Payload and Russian copy for {@code publication.failed}.
+ *
+ * <p>The same error code and message are stored on the publication (API), on the attempt (history)
+ * and in this notification payload.
+ */
 public final class PublicationFailedEvent {
+
+    public static final String WALL_SCOPE_DENIED =
+            "VK запретил публикацию на стену с текущими правами. Проверьте права подключения; если повторное подключение не помогло, проверьте доступ приложения к публикации";
 
     private PublicationFailedEvent() {}
 
@@ -23,22 +31,34 @@ public final class PublicationFailedEvent {
             return "Недостаточно прав для публикации. Переподключите канал.";
         }
         String code = errorCode == null ? "" : errorCode;
+        if ("token_scope_denied:wall".equals(code) || code.startsWith("token_scope_denied:wall")) {
+            return WALL_SCOPE_DENIED;
+        }
         if (code.startsWith("missing_scope:")) {
             String scope = code.substring("missing_scope:".length());
             return switch (scope) {
-                case "photos" -> "Фото недоступны: у токена нет права photos. Опубликуйте текст или переподключите канал после обновления прав.";
-                case "video" -> "Видео недоступно: у токена нет права video. Опубликуйте текст или переподключите канал после обновления прав.";
-                case "docs" -> "Документ недоступен: у токена нет права docs. Опубликуйте текст или переподключите канал после обновления прав.";
-                case "wall" -> "Публикация на стену недоступна: у токена нет права wall.";
+                case "photos" -> "Фото недоступны: у токена нет права photos. Вложение сохранено.";
+                case "video" -> "Видео недоступно: у токена нет права video. Вложение сохранено.";
+                case "docs" -> "Документ недоступен: у токена нет права docs. Вложение сохранено.";
+                case "wall" -> "Публикация на стену недоступна: у токена нет права wall. Черновик сохранён.";
                 case "stories" -> "Истории недоступны: у токена нет права stories.";
-                default -> "Не хватает права " + scope + ".";
+                default -> "Не хватает права " + scope + ". Черновик сохранён.";
             };
         }
-        if (code.startsWith("vk_denied:")) {
-            return "ВКонтакте отклонил запрос. Повторное подключение не поможет.";
+        if (code.startsWith("vk_unknown:") || code.startsWith("vk_denied:")) {
+            return "ВКонтакте отклонил запрос. Причина не определена. Повторное подключение не требуется.";
         }
-        if ("channel_access".equals(code) || code.startsWith("channel_access")) {
+        if ("community_access".equals(code) || "channel_access".equals(code) || code.startsWith("channel_access")) {
             return "Нет доступа к этому сообществу. Проверьте, что вы администратор.";
+        }
+        if ("reconcile_inconclusive".equals(code)) {
+            return "Не удалось подтвердить, что пост опубликован. Повторная отправка остановлена, чтобы не создать дубль. Черновик сохранён.";
+        }
+        if ("token_expired".equals(code)) {
+            return "Срок действия токена истёк. Переподключите канал.";
+        }
+        if ("token_revoked".equals(code)) {
+            return "Токен отозван. Переподключите канал.";
         }
         if ("vk_clips_unavailable".equals(code)) {
             return "Клипы недоступны для этого приложения.";
@@ -55,22 +75,42 @@ public final class PublicationFailedEvent {
         };
     }
 
+    /** Permission and inconclusive failures keep the post body for a manual retry. */
+    public static boolean retainsDraft(String errorCode) {
+        if (errorCode == null) {
+            return false;
+        }
+        return errorCode.startsWith("token_scope_denied")
+                || errorCode.startsWith("missing_scope:")
+                || errorCode.startsWith("vk_unknown:")
+                || "reconcile_inconclusive".equals(errorCode);
+    }
+
     /** Short next step shown next to a failed publication. */
     public static String recommendation(String errorCode) {
         String code = errorCode == null ? "" : errorCode;
-        if (code.startsWith("missing_scope:photos")) {
-            return "Опубликуйте текст без фото или переподключите канал, когда право photos будет включено.";
+        if ("token_scope_denied:wall".equals(code) || code.startsWith("token_scope_denied:wall")) {
+            return "Проверьте права подключения. Если повторное подключение не помогло, проверьте доступ приложения к публикации. Текст и вложения менять не нужно.";
+        }
+        if (code.startsWith("missing_scope:photos") || code.startsWith("vk_unknown:photos")) {
+            return "Вложение сохранено. Опубликуйте текст без фото вручную или подключите право photos. Само вложение не удаляется.";
+        }
+        if (code.startsWith("missing_scope:video") || code.startsWith("vk_unknown:video")) {
+            return "Вложение сохранено. Опубликуйте текст без видео вручную или подключите право video. Само вложение не удаляется.";
         }
         if (code.startsWith("missing_scope:")) {
-            return "Переподключите канал после обновления прав или уберите вложение.";
+            return "Черновик и вложения сохранены. Подключите недостающее право и повторите эту публикацию вручную.";
         }
-        if (code.startsWith("vk_denied:") || "vk_clips_unavailable".equals(code)) {
-            return "Исправьте содержимое поста. Повторный вход в ВК не нужен.";
+        if (code.startsWith("vk_unknown:") || code.startsWith("vk_denied:") || "vk_clips_unavailable".equals(code)) {
+            return "Повторное подключение канала не требуется. Если поста нет на стене, повторите публикацию вручную.";
         }
-        if ("channel_access".equals(code)) {
+        if ("reconcile_inconclusive".equals(code)) {
+            return "Проверьте стену. Если поста нет, повторите публикацию вручную.";
+        }
+        if ("community_access".equals(code) || "channel_access".equals(code)) {
             return "Проверьте права администратора сообщества.";
         }
-        if ("auth".equals(code)) {
+        if ("token_expired".equals(code) || "token_revoked".equals(code) || "auth".equals(code)) {
             return "Переподключите канал.";
         }
         if ("rate_limited".equals(code)) {
@@ -97,6 +137,10 @@ public final class PublicationFailedEvent {
         body.put("publicationId", publicationId == null ? "" : publicationId.toString());
         body.put("errorCode", errorCode == null ? "" : errorCode);
         body.put("errorMessage", errorMessage == null ? "" : errorMessage);
+        String recommendation = recommendation(errorCode);
+        if (recommendation != null) {
+            body.put("recommendation", recommendation);
+        }
         try {
             return objectMapper.writeValueAsString(body);
         } catch (JsonProcessingException ex) {

@@ -23,6 +23,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import ru.posts.api.error.ApiException;
 import ru.posts.api.error.ProblemCodes;
+import ru.posts.common.log.SecretRedactor;
 import ru.posts.social.api.ApiCallThrottle;
 import ru.posts.social.api.ChannelContext;
 import ru.posts.social.api.ErrorClass;
@@ -428,7 +429,7 @@ public class SocialConnectClient {
         } catch (ApiException ex) {
             throw ex;
         } catch (RuntimeException ex) {
-            log.warn("Permission probe failed for {}: {}", network, ex.toString());
+            log.warn("Permission probe failed for {}: {}", network, SecretRedactor.redact(ex.toString()));
             return false;
         }
     }
@@ -493,18 +494,39 @@ public class SocialConnectClient {
                     .retrieve()
                     .body(JsonNode.class);
             if (body != null && (body.has("error") || body.has("error_code"))) {
-                log.warn(
-                        "OAuth {} request failed: error={} description={}",
-                        provider,
-                        text(body, "error"),
-                        text(body, "error_description"));
+                log.warn("OAuth {} request failed: error={}", provider, safeOauthError(body));
                 throw new IllegalStateException("OAuth token exchange failed for " + provider);
             }
             return body;
         } catch (RestClientResponseException ex) {
-            log.warn("OAuth {} HTTP {} {}", provider, ex.getStatusCode().value(), ex.getMessage());
-            throw new IllegalStateException("OAuth token exchange failed for " + provider);
+            boolean structured = structuredOauthError(ex.getResponseBodyAsString());
+            log.warn(
+                    "OAuth {} HTTP {} {}",
+                    provider,
+                    ex.getStatusCode().value(),
+                    structured ? "rejected" : "without a provider error");
+            if (structured) {
+                throw new IllegalStateException("OAuth token exchange rejected for " + provider);
+            }
+            throw new IllegalStateException(
+                    "OAuth token exchange failed for " + provider + " without a provider error");
         }
+    }
+
+    private static boolean structuredOauthError(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return false;
+        }
+        String trimmed = raw.trim();
+        return trimmed.startsWith("{") && (trimmed.contains("\"error\"") || trimmed.contains("\"error_code\""));
+    }
+
+    private static String safeOauthError(JsonNode body) {
+        String code = text(body, "error");
+        if (code == null && body.has("error") && body.get("error").isObject()) {
+            code = text(body.get("error"), "error_code");
+        }
+        return SecretRedactor.redact(code == null ? "unknown" : code);
     }
 
     private static boolean isVkProfile(String externalId) {
