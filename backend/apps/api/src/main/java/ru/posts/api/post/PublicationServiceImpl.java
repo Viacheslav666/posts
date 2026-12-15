@@ -86,6 +86,10 @@ public class PublicationServiceImpl implements PublicationService {
     public PostDtos.Publication retry(UUID userId, UUID publicationId, ClientRequestContext ctx) {
         PublicationEntity pub = requirePublication(publicationId);
         access.requirePermission(pub.getWorkspaceId(), userId, "posts.retry_publish");
+        if (pub.getMeta() != null && Boolean.TRUE.equals(pub.getMeta().get("grabber_media_incomplete"))) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "Prepare missing attachments before retrying");
+        }
         if (!"failed_retryable".equals(pub.getState())
                 && !"failed_permanent".equals(pub.getState())
                 && !"waiting_for_channel".equals(pub.getState())) {

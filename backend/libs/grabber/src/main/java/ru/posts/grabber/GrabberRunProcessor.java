@@ -298,7 +298,8 @@ public class GrabberRunProcessor {
                             recentSim.subList(0, GrabberConfigSupport.similarityLookback(rule.getConfig())));
                 }
 
-                if (GrabberConfigSupport.PUBLISH_MODE_MODERATE.equals(publishMode)) {
+                if (!GrabberConfigSupport.PUBLISH_MODE_AUTO.equals(publishMode)
+                        && !GrabberConfigSupport.PUBLISH_MODE_DRAFT.equals(publishMode)) {
                     item.setStatus("pending_moderation");
                     itemRepository.save(item);
                     itemsNew++;
@@ -831,7 +832,8 @@ public class GrabberRunProcessor {
                     continue;
                 }
             }
-            if (GrabberConfigSupport.PUBLISH_MODE_MODERATE.equals(publishMode)) {
+            if (!GrabberConfigSupport.PUBLISH_MODE_AUTO.equals(publishMode)
+                    && !GrabberConfigSupport.PUBLISH_MODE_DRAFT.equals(publishMode)) {
                 item.setStatus("pending_moderation");
                 item.setSkipReason(null);
                 item.setUpdatedAt(now);

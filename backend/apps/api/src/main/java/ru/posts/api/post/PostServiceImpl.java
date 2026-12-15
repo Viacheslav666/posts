@@ -727,7 +727,9 @@ public class PostServiceImpl implements PostService {
         PostEntity post = requirePost(postId);
         access.requirePermission(post.getWorkspaceId(), userId, "posts.view");
         List<PublicationEntity> pubs = publicationRepository.findByPostId(postId).stream()
-                .sorted(Comparator.comparing(PublicationEntity::getRunAt).reversed())
+                .sorted(Comparator.comparing(PublicationEntity::getRunAt)
+                        .reversed()
+                        .thenComparing(PublicationEntity::getId))
                 .toList();
         int limit = page == null ? 20 : page.limitOrDefault();
         CursorPages.Slice<PublicationEntity> slice =

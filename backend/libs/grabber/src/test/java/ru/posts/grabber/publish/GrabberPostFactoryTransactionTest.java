@@ -185,6 +185,31 @@ class GrabberPostFactoryTransactionTest {
                 .doesNotHaveDuplicates();
     }
 
+    @Test
+    void incompleteMediaCannotBeRetriedAsPlainText() {
+        grabberProperties.setMultiTargetEnabled(true);
+        var second = new ChannelEntity();
+        second.setId(UUID.randomUUID());
+        second.setWorkspaceId(rule.getWorkspaceId());
+        second.setNetwork("vk");
+        second.setStatus("active");
+        var ids = List.of(channel.getId(), second.getId());
+        rule.setTargetChannelIds(ids);
+        row.setTargetChannelIds(ids);
+        when(channelRepository.findAllById(ids)).thenReturn(List.of(channel, second));
+        when(mediaResolver.resolve(any(), any(), any(), any()))
+                .thenReturn(GrabberMediaResolver.Resolution.ok(List.of("photo1_2"), false))
+                .thenReturn(GrabberMediaResolver.Resolution.failed("video_reupload_failed", "15", "denied"));
+        factory.publishItem(rule, detachedItem(), rule.getCreatedBy(), null, Instant.now());
+        var captor = org.mockito.ArgumentCaptor.forClass(ru.posts.persistence.entity.PublicationEntity.class);
+        verify(publicationRepository, times(2)).save(captor.capture());
+        assertThat(captor.getAllValues().getFirst().getState()).isEqualTo("pending");
+        var failed = captor.getAllValues().getLast();
+        assertThat(failed.getState()).isEqualTo("failed_permanent");
+        assertThat(failed.getMeta()).containsEntry("grabber_media_incomplete", true);
+        assertThat(failed.getErrorCode()).isEqualTo("grabber_media_incomplete");
+    }
+
     private GrabberItemEntity detachedItem() {
         GrabberItemEntity item = new GrabberItemEntity();
         item.setId(row.getId());

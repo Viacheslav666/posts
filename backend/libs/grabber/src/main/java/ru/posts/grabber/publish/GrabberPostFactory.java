@@ -191,11 +191,15 @@ public class GrabberPostFactory {
                     : GrabberTargetMode.isRepost(targetMode)
                             ? GrabberMediaResolver.Resolution.ok(List.of(), false)
                             : mediaResolver.resolve(rule, destination, transformed.attachments(), transformed.text());
-            if (media.failed() && channels.size() == 1) {
+            if (media.failed()
+                    && (channels.size() == 1
+                            || GrabberConfigSupport.PUBLISH_MODE_DRAFT.equals(
+                                    GrabberConfigSupport.publishMode(rule.getConfig())))) {
                 return tx.execute(status -> failLocked(rule, item, media));
             }
             resolved.put(destination.getId(), media);
         }
+        final boolean attachmentsEmpty = transformed.attachments().isEmpty();
         final String finalTextLocked = finalText;
         final String repostObjectLocked = repostObject;
         return tx.execute(status -> persistPublished(
@@ -207,6 +211,7 @@ public class GrabberPostFactory {
                 finalTextLocked,
                 macroCtx,
                 resolved,
+                attachmentsEmpty,
                 scheduledAt,
                 targetMode,
                 repostObjectLocked,
@@ -237,6 +242,7 @@ public class GrabberPostFactory {
             String finalText,
             MacroExpander.Context macroCtx,
             Map<UUID, GrabberMediaResolver.Resolution> resolved,
+            boolean transformedAttachmentsEmpty,
             Instant scheduledAt,
             String targetMode,
             String repostObject,
@@ -377,7 +383,18 @@ public class GrabberPostFactory {
             if (media.failed()) {
                 pub.setState("failed_permanent");
                 pub.setErrorCode(media.failureCode());
-                pub.setErrorMessage("Не удалось подготовить вложения или нет доступа к группе");
+                boolean unavailable = "channel_unavailable".equals(media.failureReason());
+                boolean incomplete = !unavailable || (repostObject == null && !transformedAttachmentsEmpty);
+                if (incomplete) {
+                    pub.setMeta(Map.of("grabber_media_incomplete", true));
+                    pub.setErrorCode("grabber_media_incomplete");
+                }
+                pub.setErrorMessage(
+                        unavailable
+                                ? incomplete
+                                        ? "Нет доступа к группе. После восстановления подготовьте пост с вложениями заново."
+                                        : "Восстановите доступ к группе и повторите отправку."
+                                : "Не удалось подготовить вложения. Подготовьте пост заново перед отправкой.");
             }
             publicationRepository.save(pub);
             publications.add(pub.getId());
