@@ -303,4 +303,30 @@ public class GrabberItemEntity extends BaseUuidEntity {
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
     }
+
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "target_channel_ids", columnDefinition = "uuid[]")
+    private UUID[] targetChannelIds;
+
+    public java.util.List<UUID> getTargetChannelIds() {
+        return targetChannelIds == null
+                ? (targetChannelId == null ? java.util.List.of() : java.util.List.of(targetChannelId))
+                : java.util.List.of(targetChannelIds);
+    }
+
+    public void setTargetChannelIds(java.util.List<UUID> ids) {
+        this.targetChannelIds = ids.toArray(UUID[]::new);
+        this.targetChannelId = ids.getFirst();
+    }
+
+    @Column(name = "target_config_version")
+    private Integer targetConfigVersion;
+
+    public Integer getTargetConfigVersion() {
+        return targetConfigVersion;
+    }
+
+    public void setTargetConfigVersion(int version) {
+        this.targetConfigVersion = version;
+    }
 }

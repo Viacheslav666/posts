@@ -228,7 +228,7 @@ export function formValuesFromRule(rule: GrabberRule): GrabberRuleFormValues {
   return {
     name: rule.name ?? '',
     type: rule.type ?? 'grabber',
-    targetChannelId: rule.targetChannelId ?? '',
+    targetChannelId: rule.targetChannelIds?.[0] ?? rule.targetChannelId ?? '',
     sourceIdsText: sourceIdsToTextarea(config.sourceIds),
     rssUrl: config.rssUrl ?? '',
     websiteUrlsText: sourceIdsToTextarea(config.websiteUrls),

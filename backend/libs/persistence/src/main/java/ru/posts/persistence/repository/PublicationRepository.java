@@ -18,7 +18,6 @@ public interface PublicationRepository extends JpaRepository<PublicationEntity, 
                     SELECT * FROM publications
                     WHERE idempotency_key = :stable
                        OR idempotency_key LIKE :legacyPrefix
-                    LIMIT 5
                     """,
             nativeQuery = true)
     List<PublicationEntity> findGrabberItemPublications(

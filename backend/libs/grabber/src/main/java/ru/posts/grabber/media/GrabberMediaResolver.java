@@ -167,7 +167,7 @@ public class GrabberMediaResolver {
             throw new VkMediaClient.MediaException("no_token", "Нет токена целевого сообщества для загрузки");
         }
         String readToken = tokenProvider
-                .resolveVkToken(rule.getWorkspaceId(), rule.getTargetChannelId())
+                .resolveVkToken(rule.getWorkspaceId(), channel.getId())
                 .orElse(uploadToken.get());
         JsonNode video = vk.getVideo(owner, id, GrabbedAttachments.str(att.get("access_key")), readToken)
                 .orElseThrow(() -> new VkMediaClient.MediaException(

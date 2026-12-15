@@ -121,7 +121,8 @@ public final class IngestDtos {
             int postponedHorizonDays,
             int maxIntervalMinutes,
             int maxSources,
-            int defaultMaxAgeDays) {}
+            int defaultMaxAgeDays,
+            boolean multiTargetEnabled) {}
 
     @Schema(name = "GrabberModeRow")
     public record GrabberModeRow(
@@ -173,7 +174,8 @@ public final class IngestDtos {
     public record GrabberRuleCreate(
             @NotNull RuleType type,
             @NotBlank @Size(min = 1, max = 120) String name,
-            @NotNull UUID targetChannelId,
+            UUID targetChannelId,
+            List<@NotNull UUID> targetChannelIds,
             @Valid GrabberConfig config,
             @NotNull Boolean userResponsibilityAccepted,
             Boolean activate) {}
@@ -182,6 +184,7 @@ public final class IngestDtos {
     public record GrabberRulePatch(
             @Size(min = 1, max = 120) String name,
             UUID targetChannelId,
+            List<@NotNull UUID> targetChannelIds,
             @Valid GrabberConfig config,
             @NotNull Integer version) {}
 
@@ -193,6 +196,7 @@ public final class IngestDtos {
             RuleType type,
             String name,
             UUID targetChannelId,
+            List<@NotNull UUID> targetChannelIds,
             RuleStatus status,
             GrabberConfig config,
             int configVersion,
@@ -252,7 +256,8 @@ public final class IngestDtos {
             UUID postId,
             Instant detectedAt,
             Instant moderatedAt,
-            UUID moderatedBy) {}
+            UUID moderatedBy,
+            List<UUID> targetChannelIds) {}
 
     @Schema(name = "GrabberItemApproveRequest")
     public record GrabberItemApproveRequest(Instant scheduledAt) {}

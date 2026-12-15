@@ -129,6 +129,7 @@ export function GrabberPage({ workspaceId, initialTab = 'queue' }: GrabberPagePr
 
         <TabsContent value="queue" className="mt-4">
           <ModerationQueue
+            channels={channelsQuery.data?.items ?? []}
             workspaceId={workspaceId}
             rules={rules}
             canModerate={canModerate}

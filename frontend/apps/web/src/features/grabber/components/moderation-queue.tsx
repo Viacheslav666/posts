@@ -1,6 +1,6 @@
 'use client';
 
-import type { GrabberItem, GrabberRule } from '@posts/api-client';
+import type { Channel, GrabberItem, GrabberRule } from '@posts/api-client';
 import {
   Button,
   EmptyState,
@@ -121,6 +121,7 @@ function QueueEmptyState({ workspaceId, rule }: { workspaceId: string; rule?: Gr
 }
 
 type ModerationQueueProps = {
+  channels: Channel[];
   workspaceId: string;
   rules: GrabberRule[];
   canModerate: boolean;
@@ -137,7 +138,7 @@ const FILTERS: Array<ItemStatus | 'all'> = [
   'approved',
 ];
 
-export function ModerationQueue({ workspaceId, rules, canModerate }: ModerationQueueProps) {
+export function ModerationQueue({ workspaceId, rules, canModerate, channels }: ModerationQueueProps) {
   const t = useTranslations('grabber.queue');
   const queryClient = useQueryClient();
   const [ruleId, setRuleId] = useState<string>(rules[0]?.id ?? '');
@@ -146,6 +147,7 @@ export function ModerationQueue({ workspaceId, rules, canModerate }: ModerationQ
   const [editItem, setEditItem] = useState<GrabberItem | null>(null);
 
   const activeRuleId = ruleId || rules[0]?.id || '';
+  const names = useMemo(() => new Map(channels.map((c) => [c.id, c.title ?? c.externalId])), [channels]);
 
   const itemsQuery = useQuery({
     queryKey: queryKeys.ingest.items(workspaceId, activeRuleId, {
@@ -315,6 +317,7 @@ export function ModerationQueue({ workspaceId, rules, canModerate }: ModerationQ
         <div>
           {items.map((item) => (
             <ItemCard
+              names={names}
               key={item.id}
               item={item}
               selected={selected.includes(item.id!)}

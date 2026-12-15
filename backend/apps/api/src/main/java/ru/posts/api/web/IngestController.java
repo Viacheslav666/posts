@@ -45,6 +45,10 @@ import ru.posts.security.auth.SecurityAuthSupport;
 public class IngestController {
 
     private final IngestService ingestService;
+
+    @Value("${posts.grabber.multi-target-enabled:false}")
+    private boolean multiTargetEnabled;
+
     private final boolean postponedRepostEnabled;
 
     public IngestController(
@@ -90,7 +94,8 @@ public class IngestController {
                 (Integer) described.get("postponedHorizonDays"),
                 (Integer) described.get("maxIntervalMinutes"),
                 (Integer) described.get("maxSources"),
-                (Integer) described.get("defaultMaxAgeDays"));
+                (Integer) described.get("defaultMaxAgeDays"),
+                multiTargetEnabled);
     }
 
     @GetMapping("/api/v1/workspaces/{workspaceId}/projects/{projectId}/ingest/rules")

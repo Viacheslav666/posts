@@ -92,7 +92,7 @@ export function RuleCard({ rule, workspaceId, channel, canManage }: RuleCardProp
           <span className="text-xs text-muted-foreground">{tTypes(rule.type ?? 'grabber')}</span>
         </div>
         <p className="text-sm text-muted-foreground">
-          {t('target')}: {channel?.title ?? rule.targetChannelId}
+          {t('target')}: {channel?.title ?? (rule.targetChannelIds?.length ? 'Групп: ' + rule.targetChannelIds.length : rule.targetChannelId)}
         </p>
         <p className="truncate text-sm text-muted-foreground">
           {t('sources')}: {sources || '—'}

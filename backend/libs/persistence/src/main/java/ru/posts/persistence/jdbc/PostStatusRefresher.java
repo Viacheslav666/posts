@@ -62,5 +62,14 @@ public final class PostStatusRefresher {
                 .param("status", status)
                 .param("postId", postId)
                 .update();
+        if (states.size() > 1 && ("failed".equals(status) || "partially_published".equals(status))) {
+            jdbc.sql(
+                            """
+                    UPDATE grabber_items SET status = 'publish_failed', updated_at = now()
+                    WHERE post_id = :postId AND status IN ('scheduled', 'approved')
+                    """)
+                    .param("postId", postId)
+                    .update();
+        }
     }
 }

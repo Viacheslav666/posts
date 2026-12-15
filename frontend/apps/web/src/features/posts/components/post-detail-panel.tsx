@@ -17,6 +17,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, RotateCcw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { format } from 'date-fns';
+import { useReducer } from 'react';
 import { ru } from 'date-fns/locale';
 
 import { queryKeys } from '@/shared/api-client';
@@ -59,9 +60,26 @@ export function PostDetailPanel({ workspaceId, postId }: PostDetailPanelProps) {
     queryFn: () => getPost(postId),
   });
 
+  const [pagination, goToPage] = useReducer(
+    (_: { postId: string; index: number }, index: number) => ({ postId, index }),
+    { postId, index: 0 },
+  );
   const pubsQuery = useQuery({
     queryKey: queryKeys.publications.byPost(workspaceId, postId),
-    queryFn: () => listPostPublications(postId),
+    queryFn: async () => {
+      let page = await listPostPublications(postId);
+      const items = [...(page.items ?? [])];
+      const seen = new Set<string>();
+      while (page.hasMore && page.nextCursor) {
+        if (seen.has(page.nextCursor)) throw new Error('Не удалось получить все результаты');
+        seen.add(page.nextCursor);
+        page = await listPostPublications(postId, page.nextCursor);
+        items.push(...(page.items ?? []));
+      }
+      const needsAction = (pub: Publication) => isRetryablePublication(pub.state) || pub.state === 'waiting_for_channel';
+      items.sort((a, b) => Number(needsAction(b)) - Number(needsAction(a)));
+      return { ...page, items };
+    },
   });
 
   const retryMutation = useMutation({
@@ -102,6 +120,9 @@ export function PostDetailPanel({ workspaceId, postId }: PostDetailPanelProps) {
   }
 
   const publications = pubsQuery.data?.items ?? [];
+  const pageSize = 50;
+  const pageCount = Math.ceil(publications.length / pageSize);
+  const pageIndex = pagination.postId === postId ? Math.max(0, Math.min(pagination.index, pageCount - 1)) : 0;
   const adMarking = readAdMarking(post);
 
   return (
@@ -140,11 +161,17 @@ export function PostDetailPanel({ workspaceId, postId }: PostDetailPanelProps) {
         <h3 id="publications-heading" className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           {t('detail.publications')}
         </h3>
+        {post.sourceType === 'grabber' && publications.length > 1 && (
+          <p role="status">
+            Опубликовано в {publications.filter((pub) => pub.state === 'succeeded').length} из{' '}
+            {publications.length} групп
+          </p>
+        )}
         {publications.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t('detail.noPublications')}</p>
         ) : (
           <ul className="divide-y divide-border rounded-md border border-border">
-            {publications.map((pub) => (
+            {publications.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize).map((pub) => (
               <PublicationRow
                 key={pub.id}
                 publication={pub}
@@ -164,6 +191,13 @@ export function PostDetailPanel({ workspaceId, postId }: PostDetailPanelProps) {
               />
             ))}
           </ul>
+        )}
+        {pageCount > 1 && (
+          <nav aria-label="Страницы результатов" className="flex items-center justify-between gap-2">
+            <Button size="sm" disabled={pageIndex === 0} onClick={() => goToPage(pageIndex - 1)}>Назад</Button>
+            <span>{pageIndex + 1} из {pageCount}</span>
+            <Button size="sm" disabled={pageIndex + 1 === pageCount} onClick={() => goToPage(pageIndex + 1)}>Далее</Button>
+          </nav>
         )}
       </section>
     </div>
@@ -232,7 +266,7 @@ function PublicationRow({
           </a>
         ) : null}
       </div>
-      {canRetry && isRetryablePublication(publication.state) ? (
+      {canRetry && publication.errorCode !== 'grabber_media_incomplete' && isRetryablePublication(publication.state) ? (
         <Button
           type="button"
           size="sm"

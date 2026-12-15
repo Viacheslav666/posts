@@ -176,6 +176,7 @@ export function RuleDetailPage({ workspaceId, ruleId }: RuleDetailPageProps) {
         </TabsList>
         <TabsContent value="queue" className="mt-4">
           <ModerationQueue
+            channels={channelsQuery.data?.items ?? []}
             workspaceId={workspaceId}
             rules={[rule]}
             canModerate={canModerate}

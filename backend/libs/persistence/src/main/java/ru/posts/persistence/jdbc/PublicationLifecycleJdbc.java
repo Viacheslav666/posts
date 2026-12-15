@@ -222,7 +222,9 @@ public class PublicationLifecycleJdbc {
                         SET status = 'published',
                             updated_at = now()
                         WHERE post_id = :postId
-                          AND status IN ('scheduled', 'approved', 'queued')
+                          AND status IN ('scheduled', 'approved', 'queued', 'publish_failed')
+                          AND NOT EXISTS (SELECT 1 FROM publications
+                                          WHERE post_id = :postId AND state NOT IN ('succeeded','cancelled'))
                         """)
                 .param("postId", postId)
                 .update();
