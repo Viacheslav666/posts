@@ -1,8 +1,11 @@
 package ru.posts.grabber;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -26,6 +29,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import ru.posts.grabber.config.GrabberProperties;
+import ru.posts.grabber.dispatch.GrabberAttemptGuard;
+import ru.posts.grabber.dispatch.GrabberAttemptLostException;
 import ru.posts.grabber.fetch.GrabberSourceStatus;
 import ru.posts.grabber.fetch.RssFetcher;
 import ru.posts.grabber.fetch.SourceCandidate;
@@ -63,6 +68,7 @@ class GrabberRunProcessorTest {
     private final GrabberTokenProvider tokens = mock(GrabberTokenProvider.class);
     private final GrabberPostFactory posts = mock(GrabberPostFactory.class);
     private final GrabberSettingReporter settings = mock(GrabberSettingReporter.class);
+    private final GrabberAttemptGuard attemptGuard = mock(GrabberAttemptGuard.class);
 
     private final Map<UUID, GrabberRunEntity> storedRuns = new HashMap<>();
     private final List<GrabberItemEntity> storedItems = new ArrayList<>();
@@ -183,6 +189,8 @@ class GrabberRunProcessorTest {
             storedSources.add(row);
             return row;
         });
+        lenient().when(attemptGuard.stillOwns(any(), anyInt())).thenReturn(true);
+        lenient().when(attemptGuard.renewLease(any(), anyInt(), any())).thenReturn(true);
         lenient().when(tokens.resolveVkToken(any(), any())).thenReturn(Optional.of("read-token"));
         lenient().when(tokens.resolveTargetUploadToken(any(), any())).thenReturn(Optional.of("user-token"));
         lenient()
@@ -223,7 +231,8 @@ class GrabberRunProcessorTest {
                 settings,
                 checkpoints,
                 runSources,
-                properties);
+                properties,
+                attemptGuard);
     }
 
     @Test
@@ -238,6 +247,9 @@ class GrabberRunProcessorTest {
         assertThat(first.getStatus()).isEqualTo("succeeded");
         assertThat(storedItems).isEmpty();
         assertThat(storedCheckpoints.get("-123").getHeadPostId()).isEqualTo(20L);
+        assertThat(storedCheckpoints.get("-123").isAnchored()).isTrue();
+        assertThat(storedSources.getFirst().getStatus()).isEqualTo(GrabberSourceStatus.ANCHORED);
+        assertThat(storedSources.getFirst().getReason()).isEqualTo(GrabberSourceStatus.ANCHOR_SAVED_REASON);
         verify(posts, never()).publishItem(any(), any(), any(), any(), any(), anyInt());
 
         wallBySource.put("-123", postsBetween(1, 45));
@@ -352,12 +364,13 @@ class GrabberRunProcessorTest {
 
         assertThat(run.getStatus()).isEqualTo("failed");
         assertThat(run.getErrorCode()).isEqualTo("grabber_token_missing");
-        assertThat(run.getErrorMessage()).contains("Нет ключа VK для чтения источников");
+        assertThat(run.getErrorMessage()).isEqualTo(GrabberSourceStatus.TOKEN_MISSING_REASON);
         assertThat(rule.getConsecutiveFailures()).isZero();
         assertThat(rule.getStatus()).isEqualTo("active");
         assertThat(storedItems).isEmpty();
         assertThat(storedSources).allMatch(source -> GrabberSourceStatus.NOT_CHECKED.equals(source.getStatus()));
-        assertThat(storedSources.getFirst().getReason()).contains("Нет ключа VK");
+        assertThat(storedSources.getFirst().getReason()).isEqualTo(GrabberSourceStatus.TOKEN_MISSING_REASON);
+        verify(walls, never()).fetchPageWithRetry(any(), any(), anyInt(), anyInt());
     }
 
     @Test
@@ -399,6 +412,32 @@ class GrabberRunProcessorTest {
                         .orElseThrow()
                         .getSkipReason())
                 .isEqualTo("ожидает лимита");
+    }
+
+    @Test
+    void catchUpPagesRenewTheLeaseBeforeTheNextWallRead() {
+        rule.getConfig().put("source_ids", List.of("-123"));
+        rule.getConfig().put("import_history", true);
+        rule.getConfig().put("publish_mode", "moderate");
+        disableSimilarity();
+        wallBySource.put("-123", postsBetween(1, 40));
+
+        GrabberRunEntity run = processor.process(rule.getId(), null, "scheduled", "lease", 4);
+
+        assertThat(run.getStatus()).isEqualTo("succeeded");
+        assertThat(run.getItemsNew()).isEqualTo(40);
+        verify(attemptGuard, atLeast(2)).renewLease(eq(run.getId()), eq(4), any());
+    }
+
+    @Test
+    void lostLeaseStopsTheScanBeforeVk() {
+        rule.getConfig().put("source_ids", List.of("-123"));
+        when(attemptGuard.renewLease(any(), anyInt(), any())).thenReturn(false);
+        wallBySource.put("-123", postsBetween(1, 5));
+
+        assertThatThrownBy(() -> processor.process(rule.getId(), null, "scheduled", "lost", 4))
+                .isInstanceOf(GrabberAttemptLostException.class);
+        verify(walls, never()).fetchPageWithRetry(any(), any(), anyInt(), anyInt());
     }
 
     private void disableSimilarity() {

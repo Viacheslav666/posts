@@ -22,6 +22,8 @@ import ru.posts.common.uuid.UuidV7;
 import ru.posts.grabber.config.GrabberConfigSupport;
 import ru.posts.grabber.config.GrabberProperties;
 import ru.posts.grabber.config.SourceIdNormalizer;
+import ru.posts.grabber.dispatch.GrabberAttemptGuard;
+import ru.posts.grabber.dispatch.GrabberAttemptLostException;
 import ru.posts.grabber.fetch.GrabberSourceStatus;
 import ru.posts.grabber.fetch.RssFetcher;
 import ru.posts.grabber.fetch.SourceCandidate;
@@ -31,6 +33,7 @@ import ru.posts.grabber.fetch.WebsiteFetcher;
 import ru.posts.grabber.filter.GrabberFilters;
 import ru.posts.grabber.hash.ContentHasher;
 import ru.posts.grabber.hash.SimHasher;
+import ru.posts.grabber.log.GrabberLogRedactor;
 import ru.posts.grabber.notify.GrabberSettingReporter;
 import ru.posts.grabber.publish.GrabberChannelAccess;
 import ru.posts.grabber.publish.GrabberPostFactory;
@@ -77,6 +80,8 @@ public class GrabberRunProcessor {
     private final GrabberSourceCheckpointRepository checkpointRepository;
     private final GrabberRunSourceRepository runSourceRepository;
     private final GrabberProperties grabberProperties;
+    private final GrabberAttemptGuard attemptGuard;
+    private final ThreadLocal<Integer> ownedAttempt = new ThreadLocal<>();
 
     public GrabberRunProcessor(
             AutomationRuleRepository ruleRepository,
@@ -94,7 +99,8 @@ public class GrabberRunProcessor {
             GrabberSettingReporter settingReporter,
             GrabberSourceCheckpointRepository checkpointRepository,
             GrabberRunSourceRepository runSourceRepository,
-            GrabberProperties grabberProperties) {
+            GrabberProperties grabberProperties,
+            GrabberAttemptGuard attemptGuard) {
         this.ruleRepository = ruleRepository;
         this.runRepository = runRepository;
         this.itemRepository = itemRepository;
@@ -111,14 +117,32 @@ public class GrabberRunProcessor {
         this.checkpointRepository = checkpointRepository;
         this.runSourceRepository = runSourceRepository;
         this.grabberProperties = grabberProperties;
+        this.attemptGuard = attemptGuard;
+    }
+
+    public GrabberRunEntity process(UUID ruleId, UUID runId, String trigger, String traceId) {
+        return process(ruleId, runId, trigger, traceId, null);
     }
 
     /**
      * Not transactional: candidate fetch and {@code publishItem} perform network I/O. Database
      * writes use short {@link TransactionTemplate} transactions (and Spring Data repository
      * transactions) so a pooled connection is not held across downloads or VK uploads.
+     *
+     * @param ownedAttemptNumber attempt claimed by this worker; null for direct callers that create
+     *     the run themselves
      */
-    public GrabberRunEntity process(UUID ruleId, UUID runId, String trigger, String traceId) {
+    public GrabberRunEntity process(
+            UUID ruleId, UUID runId, String trigger, String traceId, Integer ownedAttemptNumber) {
+        ownedAttempt.set(ownedAttemptNumber);
+        try {
+            return doProcess(ruleId, runId, trigger, traceId);
+        } finally {
+            ownedAttempt.remove();
+        }
+    }
+
+    private GrabberRunEntity doProcess(UUID ruleId, UUID runId, String trigger, String traceId) {
         Timer.Sample sample = Timer.start(meterRegistry);
         AutomationRuleEntity rule = ruleRepository
                 .findById(ruleId)
@@ -128,11 +152,16 @@ public class GrabberRunProcessor {
         GrabberRunEntity run = runId == null
                 ? createRun(rule, trigger, traceId)
                 : runRepository.findById(runId).orElseGet(() -> createRun(rule, trigger, traceId));
-        if (!"running".equals(run.getStatus()) && run.getFinishedAt() != null) {
-            return run; // idempotent redelivery of finished run
+        if (run.getFinishedAt() != null) {
+            return run; // idempotent redelivery of a finished run
         }
         Instant now = Instant.now();
         try {
+            ensureAttempt(run.getId());
+            if (!"active".equals(rule.getStatus())) {
+                failRun(rule, run, "rule_inactive", "Правило на паузе или в архиве", now, false);
+                return run;
+            }
             ChannelEntity channel = channelRepository
                     .findByIdAndDeletedAtIsNull(rule.getTargetChannelId())
                     .orElse(null);
@@ -325,6 +354,7 @@ public class GrabberRunProcessor {
             String runStatus = runStatus(scan.sources());
             String sourceSummary = sourceSummary(scan.sources());
             tx.executeWithoutResult(status -> {
+                ensureAttempt(run.getId());
                 for (GrabberSourceCheckpointEntity checkpoint : scan.checkpoints()) {
                     checkpoint.setUpdatedAt(now);
                     checkpointRepository.save(checkpoint);
@@ -376,12 +406,18 @@ public class GrabberRunProcessor {
                 saveRule(rule);
             });
             return run;
+        } catch (GrabberAttemptLostException ex) {
+            throw ex;
         } catch (GrabberPostFactory.ChannelReauthRequiredException ex) {
             log.warn("Grabber run lost channel rights ruleId={} runId={}", ruleId, run.getId());
             failRun(rule, run, "channel_reauth_required", GrabberChannelAccess.RECONNECT_REASON, Instant.now(), true);
             return run;
         } catch (Exception ex) {
-            log.warn("Grabber run failed ruleId={} runId={}: {}", ruleId, run.getId(), ex.getMessage());
+            log.warn(
+                    "Grabber run failed ruleId={} runId={}: {}",
+                    ruleId,
+                    run.getId(),
+                    GrabberLogRedactor.redact(ex.getMessage()));
             failRun(rule, run, "ingest_source_unreachable", "Не удалось проверить источники", Instant.now(), true);
             return run;
         } finally {
@@ -533,6 +569,7 @@ public class GrabberRunProcessor {
             List<SourceCandidate> posts,
             List<GrabberRunSourceEntity> sources,
             List<GrabberSourceCheckpointEntity> checkpoints) {
+        heartbeat(run.getId());
         VkWallFetcher.WallPage first = vkWallFetcher.fetchPageWithRetry(sourceId, accessToken, settings.pageSize(), 0);
         if (!first.ok()) {
             String status = classify(first);
@@ -550,7 +587,7 @@ public class GrabberRunProcessor {
                     status,
                     GrabberSourceStatus.reason(status),
                     first.errorCode(),
-                    trim(VkWallFetcher.redact(first.errorMsg(), accessToken), 500),
+                    trim(GrabberLogRedactor.redact(VkWallFetcher.redact(first.errorMsg(), accessToken)), 500),
                     0,
                     now));
             return;
@@ -558,6 +595,7 @@ public class GrabberRunProcessor {
         String ownerKey = ownerKey(sourceId, first.items());
         try {
             VkSourceSync.PageSource pages = (offset, count) -> {
+                heartbeat(run.getId());
                 VkWallFetcher.WallPage page =
                         offset == 0 ? first : vkWallFetcher.fetchPageWithRetry(sourceId, accessToken, count, offset);
                 if (!page.ok()) {
@@ -569,9 +607,17 @@ public class GrabberRunProcessor {
             VkSourceSync.Result result = VkSourceSync.scan(toSyncCheckpoint(stored), importHistory, settings, pages);
             posts.addAll(result.posts());
             checkpoints.add(toCheckpointEntity(rule, stored, ownerKey, result, now));
-            String status = result.lagging() ? GrabberSourceStatus.LAGGING : GrabberSourceStatus.NO_NEW;
-            if (!result.lagging() && !result.posts().isEmpty()) {
-                status = GrabberSourceStatus.OK;
+            String status;
+            String reason;
+            if (result.anchorOnly()) {
+                status = GrabberSourceStatus.ANCHORED;
+                reason = GrabberSourceStatus.ANCHOR_SAVED_REASON;
+            } else {
+                status = result.lagging() ? GrabberSourceStatus.LAGGING : GrabberSourceStatus.NO_NEW;
+                if (!result.lagging() && !result.posts().isEmpty()) {
+                    status = GrabberSourceStatus.OK;
+                }
+                reason = GrabberSourceStatus.reason(status);
             }
             sources.add(sourceRow(
                     rule,
@@ -579,7 +625,7 @@ public class GrabberRunProcessor {
                     sourceId,
                     ownerKey,
                     status,
-                    GrabberSourceStatus.reason(status),
+                    reason,
                     null,
                     null,
                     result.posts().size(),
@@ -594,7 +640,10 @@ public class GrabberRunProcessor {
                     status,
                     GrabberSourceStatus.reason(status),
                     ex.page().errorCode(),
-                    trim(VkWallFetcher.redact(ex.page().errorMsg(), accessToken), 500),
+                    trim(
+                            GrabberLogRedactor.redact(
+                                    VkWallFetcher.redact(ex.page().errorMsg(), accessToken)),
+                            500),
                     0,
                     now));
         }
@@ -1003,7 +1052,10 @@ public class GrabberRunProcessor {
             String message,
             Instant now,
             boolean countTowardAutoPause) {
-        tx.executeWithoutResult(status -> applyFailure(rule, run, code, message, now, countTowardAutoPause));
+        tx.executeWithoutResult(status -> {
+            ensureAttempt(run.getId());
+            applyFailure(rule, run, code, message, now, countTowardAutoPause);
+        });
         if (countTowardAutoPause) {
             maybeAutoPause(rule);
         }
@@ -1058,6 +1110,28 @@ public class GrabberRunProcessor {
             rule.setStatus("auto_paused");
             rule.setUpdatedAt(Instant.now());
             saveRule(rule);
+        }
+    }
+
+    private void ensureAttempt(UUID runId) {
+        Integer attempt = ownedAttempt.get();
+        if (attempt == null) {
+            return;
+        }
+        if (!attemptGuard.stillOwns(runId, attempt)) {
+            throw new GrabberAttemptLostException(runId, attempt);
+        }
+    }
+
+    /** Keeps a long page walk from being claimed again while this attempt is still reading. */
+    private void heartbeat(UUID runId) {
+        Integer attempt = ownedAttempt.get();
+        if (attempt == null) {
+            return;
+        }
+        Instant until = Instant.now().plus(grabberProperties.getRunLease());
+        if (!attemptGuard.renewLease(runId, attempt, until)) {
+            throw new GrabberAttemptLostException(runId, attempt);
         }
     }
 

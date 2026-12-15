@@ -42,13 +42,14 @@ public class GrabberAutoConfiguration {
     })
     GrabberTokenProvider vaultGrabberTokenProvider(
             @Value("${posts.grabber.vk.access-token:}") String token,
+            @Value("${posts.grabber.vk.account-token-fallback:false}") boolean accountTokenFallback,
             ChannelRepository channels,
             SocialAccountRepository socialAccounts,
             WorkspaceDataKeyRepository keys,
             TokenCryptoService crypto,
             ObjectProvider<VkIdUserTokenRefresher> vkTokenRefresher) {
         return new VaultGrabberTokenProvider(
-                token, channels, socialAccounts, keys, crypto, vkTokenRefresher.getIfAvailable());
+                token, channels, socialAccounts, keys, crypto, vkTokenRefresher.getIfAvailable(), accountTokenFallback);
     }
 
     @Bean

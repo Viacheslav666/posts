@@ -30,6 +30,8 @@ public class OutboxRelayJdbc {
                         SELECT id, aggregate, aggregate_id, event_type, payload::text AS payload, created_at
                         FROM outbox
                         WHERE published_at IS NULL
+                          AND abandoned_at IS NULL
+                          AND event_type <> 'grabber.run'
                         ORDER BY id
                         LIMIT :limit
                         """)

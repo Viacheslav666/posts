@@ -221,7 +221,7 @@ public final class IngestDtos {
             UUID ruleId,
             UUID workspaceId,
             String trigger,
-            String status,
+            @Schema(description = "queued, running, succeeded, succeeded_partial, failed") String status,
             Instant startedAt,
             Instant finishedAt,
             int sourcesScanned,

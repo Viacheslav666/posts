@@ -12,11 +12,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
 import ru.posts.persistence.jdbc.AnalyticsPostsAggJdbc;
 import ru.posts.persistence.jdbc.AntispamLogJdbc;
 import ru.posts.persistence.jdbc.AutomationRuleClaimJdbc;
 import ru.posts.persistence.jdbc.ChannelMediaCacheJdbc;
 import ru.posts.persistence.jdbc.DailyBillingJdbc;
+import ru.posts.persistence.jdbc.GrabberRunQueueJdbc;
 import ru.posts.persistence.jdbc.MediaAssetLoadJdbc;
 import ru.posts.persistence.jdbc.OutboxJdbc;
 import ru.posts.persistence.jdbc.OutboxRelayJdbc;
@@ -79,6 +81,15 @@ public class PersistenceAutoConfiguration {
     @ConditionalOnMissingBean(AutomationRuleClaimJdbc.class)
     AutomationRuleClaimJdbc automationRuleClaimJdbc(DataSource dataSource) {
         return new AutomationRuleClaimJdbc(JdbcClient.create(dataSource));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(GrabberRunQueueJdbc.class)
+    GrabberRunQueueJdbc grabberRunQueueJdbc(
+            DataSource dataSource,
+            PlatformTransactionManager transactionManager,
+            AutomationRuleClaimJdbc automationRuleClaimJdbc) {
+        return new GrabberRunQueueJdbc(JdbcClient.create(dataSource), transactionManager, automationRuleClaimJdbc);
     }
 
     @Bean

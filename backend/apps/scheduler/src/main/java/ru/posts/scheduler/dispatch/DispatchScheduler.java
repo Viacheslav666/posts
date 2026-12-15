@@ -10,14 +10,17 @@ public class DispatchScheduler {
     private final PublicationDispatchService dispatchService;
     private final GrabberDispatchService grabberDispatchService;
     private final OutboxRelayService outboxRelayService;
+    private final GrabberOutboxRelay grabberOutboxRelay;
 
     public DispatchScheduler(
             PublicationDispatchService dispatchService,
             GrabberDispatchService grabberDispatchService,
-            OutboxRelayService outboxRelayService) {
+            OutboxRelayService outboxRelayService,
+            GrabberOutboxRelay grabberOutboxRelay) {
         this.dispatchService = dispatchService;
         this.grabberDispatchService = grabberDispatchService;
         this.outboxRelayService = outboxRelayService;
+        this.grabberOutboxRelay = grabberOutboxRelay;
     }
 
     /** Competitive claim — no ShedLock; SKIP LOCKED coordinates instances. */
@@ -43,10 +46,11 @@ public class DispatchScheduler {
         grabberDispatchService.dispatchDueRules();
     }
 
-    /** BE-11: relay unpublished outbox rows to notify exchange. */
+    /** BE-11: relay unpublished outbox rows. Grabber runs go to ingest, everything else to notify. */
     @Scheduled(fixedDelayString = "${posts.scheduler.outbox-relay-interval-ms:1000}")
     public void relayOutbox() {
         outboxRelayService.relayBatch();
+        grabberOutboxRelay.relayBatch();
     }
 
     @Scheduled(fixedDelayString = "${posts.scheduler.reaper-interval-ms:30000}")

@@ -23,6 +23,9 @@ public class IngestTopology {
     public static final String GRABBER_ROUTING_KEY = "grabber";
     public static final String GRABBER_QUEUE = "ingest.grabber";
     public static final String GRABBER_DLQ = "ingest.grabber.dlq";
+    public static final String GRABBER_READ_ROUTING_KEY = "grabber.read";
+    public static final String GRABBER_READ_QUEUE = "ingest.grabber.read";
+    public static final String GRABBER_READ_DLQ = "ingest.grabber.read.dlq";
     public static final int DELIVERY_LIMIT = 10;
 
     /** Social inbound routing keys / queues (BE-32). */
@@ -45,6 +48,7 @@ public class IngestTopology {
         declarables.add(dlx);
 
         addQuorum(declarables, ingest, dlx, GRABBER_ROUTING_KEY, GRABBER_QUEUE, GRABBER_DLQ);
+        addQuorum(declarables, ingest, dlx, GRABBER_READ_ROUTING_KEY, GRABBER_READ_QUEUE, GRABBER_READ_DLQ);
         for (String network : SOCIAL_NETWORKS) {
             addQuorum(declarables, ingest, dlx, network, socialQueue(network), socialDlq(network));
         }

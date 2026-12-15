@@ -47,8 +47,10 @@ posts:
     vk-authorization-uri: ${POSTS_CHANNELS_VK_AUTHORIZATION_URI:}
     vk-token-uri: ${POSTS_CHANNELS_VK_TOKEN_URI:}
   grabber:
-    inline-runs: false
+    read:
+      transport: local
     vk:
       base-url: ${POSTS_VK_API_BASE_URL:https://api.vk.com}
       api-version: "5.199"
       access-token: ${POSTS_GRABBER_VK_TOKEN:}
+      account-token-fallback: false

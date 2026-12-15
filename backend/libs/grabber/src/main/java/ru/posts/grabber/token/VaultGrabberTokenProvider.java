@@ -4,6 +4,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import ru.posts.grabber.log.GrabberLogRedactor;
 import ru.posts.persistence.entity.ChannelEntity;
 import ru.posts.persistence.entity.SocialAccountEntity;
 import ru.posts.persistence.entity.WorkspaceDataKeyEntity;
@@ -14,9 +15,10 @@ import ru.posts.security.crypto.TokenCryptoService;
 import ru.posts.security.oauth.VkIdUserTokenRefresher;
 
 /**
- * Reading ({@code wall.get}, {@code groups.getById}, {@code utils.resolveScreenName}) uses the app
- * service key and, when that key is absent, the VK ID user token of the rule's target channel.
- * Media upload and publishing use only that channel token.
+ * Reading ({@code wall.get}, {@code utils.resolveScreenName}) uses the app service key. The target
+ * channel token is not a silent fallback: it is used for reads only when
+ * {@code posts.grabber.vk.account-token-fallback} is explicitly true. Media upload and publishing
+ * use only the channel token.
  */
 public final class VaultGrabberTokenProvider implements GrabberTokenProvider {
 
@@ -28,6 +30,7 @@ public final class VaultGrabberTokenProvider implements GrabberTokenProvider {
     private final WorkspaceDataKeyRepository keys;
     private final TokenCryptoService crypto;
     private final VkIdUserTokenRefresher vkTokenRefresher;
+    private final boolean accountTokenFallback;
 
     public VaultGrabberTokenProvider(
             String serviceToken,
@@ -35,7 +38,7 @@ public final class VaultGrabberTokenProvider implements GrabberTokenProvider {
             SocialAccountRepository socialAccounts,
             WorkspaceDataKeyRepository keys,
             TokenCryptoService crypto) {
-        this(serviceToken, channels, socialAccounts, keys, crypto, null);
+        this(serviceToken, channels, socialAccounts, keys, crypto, null, false);
     }
 
     public VaultGrabberTokenProvider(
@@ -45,12 +48,24 @@ public final class VaultGrabberTokenProvider implements GrabberTokenProvider {
             WorkspaceDataKeyRepository keys,
             TokenCryptoService crypto,
             VkIdUserTokenRefresher vkTokenRefresher) {
+        this(serviceToken, channels, socialAccounts, keys, crypto, vkTokenRefresher, false);
+    }
+
+    public VaultGrabberTokenProvider(
+            String serviceToken,
+            ChannelRepository channels,
+            SocialAccountRepository socialAccounts,
+            WorkspaceDataKeyRepository keys,
+            TokenCryptoService crypto,
+            VkIdUserTokenRefresher vkTokenRefresher,
+            boolean accountTokenFallback) {
         this.serviceToken = new StaticGrabberTokenProvider(serviceToken);
         this.channels = channels;
         this.socialAccounts = socialAccounts;
         this.keys = keys;
         this.crypto = crypto;
         this.vkTokenRefresher = vkTokenRefresher;
+        this.accountTokenFallback = accountTokenFallback;
     }
 
     @Override
@@ -59,6 +74,10 @@ public final class VaultGrabberTokenProvider implements GrabberTokenProvider {
         if (service.isPresent()) {
             log.info("Grabber read token type=service workspaceId={} channelId={}", workspaceId, targetChannelId);
             return service;
+        }
+        if (!accountTokenFallback) {
+            log.info("Grabber read token type=none workspaceId={} channelId={}", workspaceId, targetChannelId);
+            return Optional.empty();
         }
         Optional<String> channel = channelToken(targetChannelId);
         if (channel.isPresent()) {
@@ -105,7 +124,10 @@ public final class VaultGrabberTokenProvider implements GrabberTokenProvider {
             String token = crypto.unseal(crypto.unwrapDek(key.getDekEnc()), account.getAccessTokenEnc());
             return token == null || token.isBlank() ? Optional.empty() : Optional.of(token);
         } catch (RuntimeException ex) {
-            log.warn("Grabber upload token unavailable for channel {}: {}", channelId, ex.getMessage());
+            log.warn(
+                    "Grabber upload token unavailable for channel {}: {}",
+                    channelId,
+                    GrabberLogRedactor.redact(ex.getMessage()));
             return Optional.empty();
         }
     }

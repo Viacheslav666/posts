@@ -22,6 +22,11 @@ public class AutomationRuleClaimJdbc {
                 AND type IN ('grabber', 'rss')
                 AND next_run_at IS NOT NULL
                 AND next_run_at <= :now
+                AND NOT EXISTS (
+                  SELECT 1 FROM grabber_runs gr
+                  WHERE gr.rule_id = automation_rules.id
+                    AND gr.status IN ('queued', 'running')
+                )
               ORDER BY next_run_at
               LIMIT :batchSize
               FOR UPDATE SKIP LOCKED

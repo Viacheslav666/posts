@@ -18584,6 +18584,7 @@ components:
           format: date-time
         status:
           type: string
+          description: "queued, running, succeeded, succeeded_partial, failed"
         traceId:
           type: string
         trigger:

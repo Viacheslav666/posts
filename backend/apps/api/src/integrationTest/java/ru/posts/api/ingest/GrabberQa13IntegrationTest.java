@@ -77,7 +77,6 @@ class GrabberQa13IntegrationTest {
     @DynamicPropertySource
     static void grabberProps(DynamicPropertyRegistry registry) {
         registry.add("posts.grabber.vk.base-url", wireMock::baseUrl);
-        registry.add("posts.grabber.inline-runs", () -> "true");
         registry.add("posts.grabber.vk.access-token", () -> "test-token");
         registry.add("posts.grabber.ssrf.allowed-hosts", () -> "localhost,127.0.0.1");
     }

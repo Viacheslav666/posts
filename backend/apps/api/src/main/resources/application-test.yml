@@ -22,10 +22,12 @@ posts:
     hibp-enabled: false
     refresh-cookie-secure: false
   grabber:
-    inline-runs: true
+    read:
+      transport: local
     website-enabled: true
     vk:
       access-token: test-token
+      account-token-fallback: false
     scan:
       # Existing grabber tests import the stubbed wall on the first run.
       import-history-on-first-scan: true
