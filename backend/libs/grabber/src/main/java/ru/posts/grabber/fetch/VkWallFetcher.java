@@ -17,7 +17,9 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 import ru.posts.grabber.media.GrabbedAttachments;
 
 /** Reads VK wall posts for grabber sources (wall.get). */
@@ -28,13 +30,19 @@ public class VkWallFetcher {
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
     private final String apiVersion;
+    private final int retryAttempts;
+    private final long retryBackoffMs;
 
     public VkWallFetcher(
             ObjectMapper objectMapper,
             @Value("${posts.grabber.vk.base-url:https://api.vk.com}") String baseUrl,
-            @Value("${posts.grabber.vk.api-version:5.199}") String apiVersion) {
+            @Value("${posts.grabber.vk.api-version:5.199}") String apiVersion,
+            @Value("${posts.grabber.vk.retry-attempts:3}") int retryAttempts,
+            @Value("${posts.grabber.vk.retry-backoff-ms:100}") long retryBackoffMs) {
         this.objectMapper = objectMapper;
         this.apiVersion = apiVersion;
+        this.retryAttempts = Math.max(1, retryAttempts);
+        this.retryBackoffMs = Math.max(0, retryBackoffMs);
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(3));
         factory.setReadTimeout(Duration.ofSeconds(15));
@@ -60,39 +68,210 @@ public class VkWallFetcher {
 
     public record WallLookup(String param, String value) {}
 
+    /**
+     * One wall.get page. A missing or non-array {@code response.items} is malformed, never an empty
+     * wall. {@code items: []} is an empty wall.
+     */
+    public record WallPage(
+            List<SourceCandidate> items,
+            Integer errorCode,
+            String errorMsg,
+            Integer httpStatus,
+            boolean network,
+            boolean malformed) {
+
+        public static WallPage ok(List<SourceCandidate> items) {
+            return new WallPage(items == null ? List.of() : List.copyOf(items), null, null, null, false, false);
+        }
+
+        public static WallPage error(int code, String message) {
+            return new WallPage(List.of(), code, message, null, false, false);
+        }
+
+        public static WallPage http(int status, String message) {
+            return new WallPage(List.of(), null, message, status, false, false);
+        }
+
+        public static WallPage network(String message) {
+            return new WallPage(List.of(), null, message, null, true, false);
+        }
+
+        public static WallPage malformed(String message) {
+            return new WallPage(List.of(), null, message, null, false, true);
+        }
+
+        public boolean ok() {
+            return !malformed && errorCode == null && !network && (httpStatus == null || httpStatus < 400);
+        }
+
+        /** Rate limit 6/9/29, VK internal 10, HTTP 5xx, and network failures. */
+        public boolean transientFailure() {
+            if (malformed) {
+                return false;
+            }
+            if (network) {
+                return true;
+            }
+            if (httpStatus != null && httpStatus >= 500) {
+                return true;
+            }
+            return errorCode != null && (errorCode == 6 || errorCode == 9 || errorCode == 10 || errorCode == 29);
+        }
+
+        public String describe() {
+            if (malformed) {
+                return "VK wall.get malformed: " + (errorMsg == null ? "" : errorMsg);
+            }
+            if (errorCode != null) {
+                return "VK wall.get failed: code=" + errorCode + " " + (errorMsg == null ? "" : errorMsg);
+            }
+            if (httpStatus != null) {
+                return "VK wall.get HTTP " + httpStatus;
+            }
+            if (network) {
+                return "VK wall.get network: " + (errorMsg == null ? "" : errorMsg);
+            }
+            return "VK wall.get failed";
+        }
+    }
+
     public List<SourceCandidate> fetch(String sourceId, String accessToken, int count) {
+        WallPage page = fetchPageWithRetry(sourceId, accessToken, count, 0);
+        if (!page.ok()) {
+            throw new IllegalStateException(page.describe());
+        }
+        return page.items();
+    }
+
+    public WallPage fetchPageWithRetry(String sourceId, String accessToken, int count, int offset) {
+        WallPage last = WallPage.network("no attempt");
+        int attempts = retryAttempts;
+        for (int attempt = 1; attempt <= attempts; attempt++) {
+            last = fetchPage(sourceId, accessToken, count, offset);
+            if (!last.transientFailure() || attempt == attempts) {
+                return last;
+            }
+            sleepBeforeRetry(attempt);
+        }
+        return last;
+    }
+
+    public WallPage fetchPage(String sourceId, String accessToken, int count, int offset) {
         WallLookup lookup = lookup(sourceId);
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add(lookup.param(), lookup.value());
-        form.add("count", String.valueOf(Math.max(1, Math.min(count, 50))));
+        form.add("count", String.valueOf(Math.max(1, Math.min(count, 100))));
+        form.add("offset", String.valueOf(Math.max(0, offset)));
         form.add("filter", "owner");
         form.add("extended", "1");
         form.add("access_token", accessToken);
         form.add("v", apiVersion);
-        JsonNode body = restClient
-                .post()
-                .uri("/method/wall.get")
-                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                .body(form)
-                .retrieve()
-                .body(JsonNode.class);
-        if (body == null || body.has("error")) {
-            String msg = body == null
-                    ? "empty response"
-                    : body.path("error").path("error_msg").asText("vk error");
-            throw new IllegalStateException("VK wall.get failed: " + msg);
+        JsonNode body;
+        try {
+            body = restClient
+                    .post()
+                    .uri("/method/wall.get")
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body(form)
+                    .retrieve()
+                    .body(JsonNode.class);
+        } catch (RestClientResponseException ex) {
+            return WallPage.http(ex.getStatusCode().value(), redact(ex.getResponseBodyAsString(), accessToken));
+        } catch (ResourceAccessException ex) {
+            return WallPage.network(redact(ex.getMessage(), accessToken));
+        } catch (RuntimeException ex) {
+            return WallPage.malformed(redact(ex.getMessage(), accessToken));
         }
-        JsonNode response = body.path("response");
-        JsonNode items = response.path("items");
+        return parseWall(sourceId, body, accessToken);
+    }
+
+    /**
+     * Resolves a screen name to a community owner id ({@code -groupId}). Personal pages and unknown
+     * names are rejected.
+     */
+    public String resolveCommunityOwnerId(String screenName, String accessToken) {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("screen_name", screenName == null ? "" : screenName.trim());
+        form.add("access_token", accessToken);
+        form.add("v", apiVersion);
+        JsonNode body;
+        try {
+            body = restClient
+                    .post()
+                    .uri("/method/utils.resolveScreenName")
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body(form)
+                    .retrieve()
+                    .body(JsonNode.class);
+        } catch (RestClientResponseException ex) {
+            throw new IllegalArgumentException("Не удалось проверить источник VK");
+        } catch (RuntimeException ex) {
+            throw new IllegalArgumentException("Не удалось проверить источник VK");
+        }
+        if (body == null
+                || body.has("error")
+                || !body.has("response")
+                || body.get("response").isNull()) {
+            throw new IllegalArgumentException("Не удалось найти сообщество VK");
+        }
+        JsonNode response = body.get("response");
+        if (!response.isObject()) {
+            throw new IllegalArgumentException("Не удалось найти сообщество VK");
+        }
+        String type = response.path("type").asText("");
+        long objectId = response.path("object_id").asLong(0);
+        if (objectId == 0) {
+            throw new IllegalArgumentException("Не удалось найти сообщество VK");
+        }
+        if ("user".equalsIgnoreCase(type)) {
+            throw new IllegalArgumentException("Источник должен быть сообществом. Личные страницы не поддерживаются.");
+        }
+        if (!"group".equalsIgnoreCase(type) && !"page".equalsIgnoreCase(type) && !"event".equalsIgnoreCase(type)) {
+            throw new IllegalArgumentException("Источник должен быть сообществом. Личные страницы не поддерживаются.");
+        }
+        return "-" + objectId;
+    }
+
+    private WallPage parseWall(String sourceId, JsonNode body, String accessToken) {
+        if (body == null || body.isNull()) {
+            return WallPage.malformed("empty response");
+        }
+        if (body.has("error")) {
+            int code = body.path("error").path("error_code").asInt(0);
+            String msg = redact(body.path("error").path("error_msg").asText(""), accessToken);
+            return WallPage.error(code, msg);
+        }
+        JsonNode response = body.get("response");
+        if (response == null || !response.isObject()) {
+            return WallPage.malformed("response is not an object");
+        }
+        JsonNode items = response.get("items");
+        if (items == null || !items.isArray()) {
+            return WallPage.malformed("items is not an array");
+        }
         Map<Long, String> profileNames = profileNames(response.path("profiles"));
         List<SourceCandidate> out = new ArrayList<>();
-        if (!items.isArray()) {
-            return out;
-        }
         for (JsonNode item : items) {
             out.add(mapItem(sourceId, item, profileNames));
         }
-        return out;
+        return WallPage.ok(out);
+    }
+
+    private void sleepBeforeRetry(int attempt) {
+        long delay = retryBackoffMs * (1L << Math.max(0, attempt - 1));
+        if (delay <= 0) {
+            return;
+        }
+        try {
+            Thread.sleep(delay);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    public static String redact(String message, String secret) {
+        String value = GrabberSourceScan.redact(message, secret);
+        return value.replaceAll("(?i)access_token=[^&\\s]+", "access_token=[redacted]");
     }
 
     private static Map<Long, String> profileNames(JsonNode profiles) {
@@ -149,12 +328,16 @@ public class VkWallFetcher {
         }
         raw.put("source_text", text);
         raw.put("signed", signed);
+        raw.put("is_pinned", item.path("is_pinned").asInt(0) == 1);
+        raw.put("vk_post_id", postId);
+        raw.put("vk_owner_id", ownerId);
         if (signerName != null && !signerName.isBlank()) {
             raw.put("signer_name", signerName);
         }
+        String ownerKey = ownerId == 0 ? sourceId : Long.toString(ownerId);
         return new SourceCandidate(
                 "vk",
-                sourceId,
+                ownerKey,
                 remotePostId,
                 permalink,
                 sourceId,

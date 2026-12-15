@@ -29,7 +29,9 @@ export type ItemStatus =
   | 'published'
   | 'publish_failed'
   | 'failed_validation'
-  | 'failed_ingest';
+  | 'failed_ingest'
+  | 'awaiting_limit'
+  | 'channel_reconnect';
 
 export const SCAN_INTERVALS = [15, 30, 60, 120, 180, 360, 720, 1440] as const;
 

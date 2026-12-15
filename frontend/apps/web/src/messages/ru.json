@@ -1552,7 +1552,9 @@
         "all": "Все",
         "rejected": "Отклонённые",
         "published": "Опубликованные",
-        "approved": "Одобренные"
+        "approved": "Одобренные",
+        "awaiting_limit": "Ждут лимита",
+        "channel_reconnect": "Нужно переподключить канал"
       },
       "itemStatus": {
         "discovered": "Найден",
@@ -1561,11 +1563,13 @@
         "pending_moderation": "На модерации",
         "rejected": "Отклонён",
         "approved": "Одобрен",
-        "scheduled": "В расписании",
-        "published": "Опубликован",
+        "scheduled": "поставлено в очередь",
+        "published": "VK подтвердил публикацию",
         "publish_failed": "Ошибка публикации",
         "failed_validation": "Ошибка валидации",
-        "failed_ingest": "Ошибка ingest"
+        "failed_ingest": "Ошибка ingest",
+        "awaiting_limit": "ожидает лимита",
+        "channel_reconnect": "Переподключите канал"
       },
       "retry": "Повторить",
       "failureReason": {
@@ -1592,7 +1596,18 @@
       "trigger": "Триггер",
       "status": "Статус",
       "new": "Новых",
-      "deduped": "Дедуп"
+      "deduped": "Дедуп",
+      "sources": "Источники",
+      "statusRunning": "Выполняется",
+      "statusSucceeded": "Успешно",
+      "statusPartial": "Частично",
+      "statusFailed": "Ошибка",
+      "statusUnknown": "Статус неизвестен",
+      "triggerScheduled": "По расписанию",
+      "triggerManual": "Вручную",
+      "triggerRetry": "Повтор",
+      "triggerUnknown": "Проверка",
+      "emptyCell": "-"
     },
     "export": {
       "hint": "Экспорт истории скопированных постов",

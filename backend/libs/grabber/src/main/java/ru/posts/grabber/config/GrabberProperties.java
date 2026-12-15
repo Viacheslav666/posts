@@ -10,6 +10,8 @@ public class GrabberProperties {
 
     private Media media = new Media();
 
+    private Scan scan = new Scan();
+
     /** Rewrite provider. Disabled until {@code posts.grabber.ai.enabled=true}. No API keys live here. */
     private final Ai ai = new Ai();
 
@@ -41,6 +43,14 @@ public class GrabberProperties {
         this.media = media == null ? new Media() : media;
     }
 
+    public Scan getScan() {
+        return scan;
+    }
+
+    public void setScan(Scan scan) {
+        this.scan = scan == null ? new Scan() : scan;
+    }
+
     public Ai getAi() {
         return ai;
     }
@@ -64,8 +74,11 @@ public class GrabberProperties {
     /** Re-upload of grabbed photos/videos into the target VK community. */
     public static class Media {
 
-        /** Download + photos.saveWallPhoto into the target group instead of referencing the source. */
-        private boolean reuploadPhotos = true;
+        /**
+         * Download + photos.saveWallPhoto into the target group. Off by default: VK ID user tokens
+         * do not include the photos scope, so the source photo is attached by reference.
+         */
+        private boolean reuploadPhotos = false;
 
         private long maxPhotoBytes = 20L * 1024 * 1024;
 
@@ -94,6 +107,61 @@ public class GrabberProperties {
 
         public void setMaxVideoBytes(long maxVideoBytes) {
             this.maxVideoBytes = maxVideoBytes;
+        }
+    }
+
+    /** wall.get pagination and the first-connect history policy. */
+    public static class Scan {
+
+        private int pageSize = 20;
+        private int maxPages = 5;
+        private int maxPosts = 100;
+        private int overlap = 5;
+
+        /**
+         * When false, the first successful read only stores the newest post id and imports nothing.
+         * History import is a separate explicit action ({@code import_history} on the rule).
+         */
+        private boolean importHistoryOnFirstScan = false;
+
+        public int getPageSize() {
+            return pageSize;
+        }
+
+        public void setPageSize(int pageSize) {
+            this.pageSize = pageSize;
+        }
+
+        public int getMaxPages() {
+            return maxPages;
+        }
+
+        public void setMaxPages(int maxPages) {
+            this.maxPages = maxPages;
+        }
+
+        public int getMaxPosts() {
+            return maxPosts;
+        }
+
+        public void setMaxPosts(int maxPosts) {
+            this.maxPosts = maxPosts;
+        }
+
+        public int getOverlap() {
+            return overlap;
+        }
+
+        public void setOverlap(int overlap) {
+            this.overlap = overlap;
+        }
+
+        public boolean isImportHistoryOnFirstScan() {
+            return importHistoryOnFirstScan;
+        }
+
+        public void setImportHistoryOnFirstScan(boolean importHistoryOnFirstScan) {
+            this.importHistoryOnFirstScan = importHistoryOnFirstScan;
         }
     }
 

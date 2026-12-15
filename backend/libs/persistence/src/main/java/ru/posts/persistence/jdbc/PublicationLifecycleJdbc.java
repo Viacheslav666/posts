@@ -210,6 +210,24 @@ public class PublicationLifecycleJdbc {
         PostStatusRefresher.refreshByPublication(jdbcClient, id, runAt);
     }
 
+    /** VK confirmed the wall post: the grabber item leaves the queue. */
+    public int markGrabberItemVkConfirmed(UUID postId) {
+        if (postId == null) {
+            return 0;
+        }
+        return jdbcClient
+                .sql(
+                        """
+                        UPDATE grabber_items
+                        SET status = 'published',
+                            updated_at = now()
+                        WHERE post_id = :postId
+                          AND status IN ('scheduled', 'approved', 'queued')
+                        """)
+                .param("postId", postId)
+                .update();
+    }
+
     @Transactional
     public void markFailedRetryable(
             UUID id, Instant runAt, Instant nextAttemptAt, String errorCode, String errorMessage) {

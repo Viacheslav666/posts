@@ -20,16 +20,19 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import ru.posts.common.uuid.UuidV7;
 import ru.posts.grabber.config.GrabberConfigSupport;
+import ru.posts.grabber.config.GrabberProperties;
 import ru.posts.grabber.config.SourceIdNormalizer;
-import ru.posts.grabber.fetch.GrabberSourceScan;
+import ru.posts.grabber.fetch.GrabberSourceStatus;
 import ru.posts.grabber.fetch.RssFetcher;
 import ru.posts.grabber.fetch.SourceCandidate;
+import ru.posts.grabber.fetch.VkSourceSync;
 import ru.posts.grabber.fetch.VkWallFetcher;
 import ru.posts.grabber.fetch.WebsiteFetcher;
 import ru.posts.grabber.filter.GrabberFilters;
 import ru.posts.grabber.hash.ContentHasher;
 import ru.posts.grabber.hash.SimHasher;
 import ru.posts.grabber.notify.GrabberSettingReporter;
+import ru.posts.grabber.publish.GrabberChannelAccess;
 import ru.posts.grabber.publish.GrabberPostFactory;
 import ru.posts.grabber.target.GrabberDailyWindow;
 import ru.posts.grabber.target.GrabberPublishSchedule;
@@ -40,11 +43,15 @@ import ru.posts.persistence.entity.AutomationRuleEntity;
 import ru.posts.persistence.entity.ChannelEntity;
 import ru.posts.persistence.entity.GrabberItemEntity;
 import ru.posts.persistence.entity.GrabberRunEntity;
+import ru.posts.persistence.entity.GrabberRunSourceEntity;
+import ru.posts.persistence.entity.GrabberSourceCheckpointEntity;
 import ru.posts.persistence.entity.OutboxEntity;
 import ru.posts.persistence.repository.AutomationRuleRepository;
 import ru.posts.persistence.repository.ChannelRepository;
 import ru.posts.persistence.repository.GrabberItemRepository;
 import ru.posts.persistence.repository.GrabberRunRepository;
+import ru.posts.persistence.repository.GrabberRunSourceRepository;
+import ru.posts.persistence.repository.GrabberSourceCheckpointRepository;
 import ru.posts.persistence.repository.OutboxRepository;
 
 @Service
@@ -67,6 +74,9 @@ public class GrabberRunProcessor {
     private final OutboxRepository outboxRepository;
     private final TransactionTemplate tx;
     private final GrabberSettingReporter settingReporter;
+    private final GrabberSourceCheckpointRepository checkpointRepository;
+    private final GrabberRunSourceRepository runSourceRepository;
+    private final GrabberProperties grabberProperties;
 
     public GrabberRunProcessor(
             AutomationRuleRepository ruleRepository,
@@ -81,7 +91,10 @@ public class GrabberRunProcessor {
             MeterRegistry meterRegistry,
             OutboxRepository outboxRepository,
             PlatformTransactionManager transactionManager,
-            GrabberSettingReporter settingReporter) {
+            GrabberSettingReporter settingReporter,
+            GrabberSourceCheckpointRepository checkpointRepository,
+            GrabberRunSourceRepository runSourceRepository,
+            GrabberProperties grabberProperties) {
         this.ruleRepository = ruleRepository;
         this.runRepository = runRepository;
         this.itemRepository = itemRepository;
@@ -95,6 +108,9 @@ public class GrabberRunProcessor {
         this.outboxRepository = outboxRepository;
         this.tx = new TransactionTemplate(transactionManager);
         this.settingReporter = settingReporter;
+        this.checkpointRepository = checkpointRepository;
+        this.runSourceRepository = runSourceRepository;
+        this.grabberProperties = grabberProperties;
     }
 
     /**
@@ -121,18 +137,36 @@ public class GrabberRunProcessor {
                     .findByIdAndDeletedAtIsNull(rule.getTargetChannelId())
                     .orElse(null);
             if (channel == null) {
-                failRun(rule, run, "ingest_source_unreachable", "Target channel missing", now);
+                failRun(rule, run, "ingest_source_unreachable", "Целевой канал не найден", now, true);
                 return run;
             }
             if ("reauth_required".equals(channel.getStatus())) {
                 rule.setStatus("auto_paused");
                 rule.setUpdatedAt(now);
                 saveRule(rule);
-                failRun(rule, run, "channel_reauth_required", "Target channel requires reauth", now);
+                failRun(rule, run, "channel_reauth_required", GrabberChannelAccess.RECONNECT_REASON, now, true);
                 return run;
             }
 
-            List<SourceCandidate> candidates = fetchCandidates(rule);
+            VkScan scan = fetchCandidates(rule, run, now);
+            if (scan.tokenMissing()) {
+                persistSourceRows(scan.sources(), now);
+                failRun(rule, run, "grabber_token_missing", GrabberSourceStatus.TOKEN_MISSING_REASON, now, false);
+                return run;
+            }
+            if (scan.allFailed()) {
+                persistSourceRows(scan.sources(), now);
+                String summary = sourceSummary(scan.sources());
+                failRun(
+                        rule,
+                        run,
+                        "ingest_source_unreachable",
+                        summary == null ? "Не удалось проверить источники" : summary,
+                        now,
+                        true);
+                return run;
+            }
+            List<SourceCandidate> candidates = scan.posts();
             run.setSourcesScanned(Math.max(1, countSources(rule)));
             run.setItemsFound(candidates.size());
 
@@ -144,6 +178,9 @@ public class GrabberRunProcessor {
             Map<String, Integer> settingSkips = new LinkedHashMap<>();
             Instant anchor = GrabberPublishSchedule.spacedBase(rule.getConfig(), now, lastAcceptedAt(rule));
             int slot = 0;
+            int[] publishedSlot = promoteWaiting(rule, channel, publishMode, now, anchor, slot);
+            slot = publishedSlot[0];
+            itemsPublished += publishedSlot[1];
 
             for (SourceCandidate candidate : candidates) {
                 String skip = GrabberFilters.skipReason(candidate, rule.getConfig(), now);
@@ -151,8 +188,7 @@ public class GrabberRunProcessor {
                         candidate.contentText(), candidate.mediaHashes(), candidate.attachmentCanonicalIds());
                 long simhash = SimHasher.fingerprint(candidate.contentText());
 
-                var existing = itemRepository.findByRuleIdAndSourceNetworkAndSourceIdAndRemotePostId(
-                        rule.getId(), candidate.sourceNetwork(), candidate.sourceId(), candidate.remotePostId());
+                var existing = findExisting(rule, candidate);
                 if (existing.isPresent()) {
                     GrabberItemEntity prior = existing.get();
                     if (GrabberDailyWindow.isReopenableRateLimit(prior.getStatus(), prior.getSkipReason())) {
@@ -197,7 +233,16 @@ public class GrabberRunProcessor {
                             limitReason,
                             candidate.sourceId(),
                             candidate.remotePostId());
-                    // No filtered_out row: a terminal skip would dedupe the post forever, past the reset.
+                    persistItem(
+                            rule,
+                            run,
+                            candidate,
+                            contentHash,
+                            simhash,
+                            GrabberChannelAccess.AWAITING_LIMIT_STATUS,
+                            GrabberChannelAccess.AWAITING_LIMIT_REASON,
+                            now);
+                    itemsNew++;
                     continue;
                 }
 
@@ -231,6 +276,13 @@ public class GrabberRunProcessor {
                 }
 
                 // auto
+                if (!GrabberChannelAccess.canPublish(tokenProvider, channel, rule.getWorkspaceId())) {
+                    item.setStatus(GrabberChannelAccess.RECONNECT_STATUS);
+                    item.setSkipReason(GrabberChannelAccess.RECONNECT_REASON);
+                    itemRepository.save(item);
+                    itemsNew++;
+                    continue;
+                }
                 if (rateLimited(rule, now)) {
                     item.setStatus("pending_moderation");
                     item.setSkipReason("rate_limit");
@@ -270,11 +322,26 @@ public class GrabberRunProcessor {
             int newCount = itemsNew;
             int dedupedCount = itemsDeduped;
             int publishedCount = itemsPublished;
+            String runStatus = runStatus(scan.sources());
+            String sourceSummary = sourceSummary(scan.sources());
             tx.executeWithoutResult(status -> {
+                for (GrabberSourceCheckpointEntity checkpoint : scan.checkpoints()) {
+                    checkpoint.setUpdatedAt(now);
+                    checkpointRepository.save(checkpoint);
+                }
+                for (GrabberRunSourceEntity source : scan.sources()) {
+                    source.setCreatedAt(now);
+                    runSourceRepository.save(source);
+                }
                 run.setItemsNew(newCount);
                 run.setItemsDeduped(dedupedCount);
                 run.setItemsPublished(publishedCount);
-                run.setStatus("succeeded");
+                run.setStatus(runStatus);
+                if ("succeeded_partial".equals(runStatus)) {
+                    run.setErrorCode("partial_sources");
+                    run.setErrorMessage(
+                            trim(sourceSummary == null ? "Часть источников не проверена" : sourceSummary, 1000));
+                }
                 run.setFinishedAt(now);
                 runRepository.save(run);
 
@@ -293,6 +360,14 @@ public class GrabberRunProcessor {
                     outboxRepository.save(outbox);
                 }
 
+                boolean historyFinished = scan.sources().stream()
+                        .allMatch(source -> GrabberSourceStatus.OK.equals(source.getStatus())
+                                || GrabberSourceStatus.NO_NEW.equals(source.getStatus()));
+                if (Boolean.TRUE.equals(GrabberConfigSupport.importHistoryOverride(rule.getConfig()))
+                        && historyFinished
+                        && !scan.sources().isEmpty()) {
+                    rule.getConfig().put("import_history", false);
+                }
                 rule.setLastRunAt(now);
                 rule.setConsecutiveFailures(0);
                 int interval = GrabberConfigSupport.scanIntervalMinutes(rule.getConfig());
@@ -301,10 +376,13 @@ public class GrabberRunProcessor {
                 saveRule(rule);
             });
             return run;
+        } catch (GrabberPostFactory.ChannelReauthRequiredException ex) {
+            log.warn("Grabber run lost channel rights ruleId={} runId={}", ruleId, run.getId());
+            failRun(rule, run, "channel_reauth_required", GrabberChannelAccess.RECONNECT_REASON, Instant.now(), true);
+            return run;
         } catch (Exception ex) {
             log.warn("Grabber run failed ruleId={} runId={}: {}", ruleId, run.getId(), ex.getMessage());
-            failRun(rule, run, "ingest_source_unreachable", ex.getMessage(), Instant.now());
-            maybeAutoPause(rule);
+            failRun(rule, run, "ingest_source_unreachable", "Не удалось проверить источники", Instant.now(), true);
             return run;
         } finally {
             sample.stop(meterRegistry.timer("grabber_run_duration"));
@@ -395,37 +473,414 @@ public class GrabberRunProcessor {
         }
     }
 
-    private List<SourceCandidate> fetchCandidates(AutomationRuleEntity rule) {
+    private VkScan fetchCandidates(AutomationRuleEntity rule, GrabberRunEntity run, Instant now) {
         if ("rss".equals(rule.getType())) {
             String url = GrabberConfigSupport.rssUrl(rule.getConfig());
             int max = rule.getConfig().get("rss_max_items_per_run") instanceof Number n ? n.intValue() : 20;
-            return rssFetcher.fetch(url, max);
+            return new VkScan(rssFetcher.fetch(url, max), List.of(), List.of(), false);
         }
         if ("website".equals(rule.getType())) {
-            return websiteFetcher.fetch(
-                    GrabberConfigSupport.websiteUrls(rule.getConfig()),
-                    GrabberConfigSupport.websiteSelector(rule.getConfig()));
+            return new VkScan(
+                    websiteFetcher.fetch(
+                            GrabberConfigSupport.websiteUrls(rule.getConfig()),
+                            GrabberConfigSupport.websiteSelector(rule.getConfig())),
+                    List.of(),
+                    List.of(),
+                    false);
         }
         List<String> sourceIds = SourceIdNormalizer.normalizeAll(GrabberConfigSupport.sourceIds(rule.getConfig()));
         Optional<String> token = tokenProvider.resolveVkToken(rule.getWorkspaceId(), rule.getTargetChannelId());
         if (token.isEmpty()) {
-            throw new IllegalStateException("No VK token available for grabber sources");
+            List<GrabberRunSourceEntity> rows = new ArrayList<>();
+            List<String> keys = sourceIds.isEmpty() ? List.of("") : sourceIds;
+            for (String sourceId : keys) {
+                rows.add(sourceRow(
+                        rule,
+                        run,
+                        sourceId,
+                        null,
+                        GrabberSourceStatus.NOT_CHECKED,
+                        GrabberSourceStatus.TOKEN_MISSING_REASON,
+                        null,
+                        null,
+                        0,
+                        now));
+            }
+            return new VkScan(List.of(), rows, List.of(), true);
         }
         String accessToken = token.get();
-        List<String> failed = new ArrayList<>();
-        List<SourceCandidate> found = GrabberSourceScan.collect(
-                sourceIds, sourceId -> vkWallFetcher.fetch(sourceId, accessToken, 20), (sourceId, ex) -> {
-                    failed.add(sourceId);
-                    log.warn(
-                            "Grabber source skipped ruleId={} sourceId={} detail={}",
-                            rule.getId(),
-                            sourceId,
-                            GrabberSourceScan.redact(ex.getMessage(), accessToken));
-                });
-        if (!sourceIds.isEmpty() && failed.size() == sourceIds.size()) {
-            throw new IllegalStateException("VK wall.get failed for every source");
+        GrabberProperties.Scan limits = grabberProperties.getScan();
+        VkSourceSync.Settings settings = new VkSourceSync.Settings(
+                limits.getPageSize(), limits.getMaxPages(), limits.getMaxPosts(), limits.getOverlap());
+        boolean importHistory = importHistory(rule);
+        List<SourceCandidate> posts = new ArrayList<>();
+        List<GrabberRunSourceEntity> sources = new ArrayList<>();
+        List<GrabberSourceCheckpointEntity> checkpoints = new ArrayList<>();
+        for (String sourceId : sourceIds) {
+            scanVkSource(rule, run, sourceId, accessToken, settings, importHistory, now, posts, sources, checkpoints);
         }
-        return found;
+        return new VkScan(posts, sources, checkpoints, false);
+    }
+
+    private void scanVkSource(
+            AutomationRuleEntity rule,
+            GrabberRunEntity run,
+            String sourceId,
+            String accessToken,
+            VkSourceSync.Settings settings,
+            boolean importHistory,
+            Instant now,
+            List<SourceCandidate> posts,
+            List<GrabberRunSourceEntity> sources,
+            List<GrabberSourceCheckpointEntity> checkpoints) {
+        VkWallFetcher.WallPage first = vkWallFetcher.fetchPageWithRetry(sourceId, accessToken, settings.pageSize(), 0);
+        if (!first.ok()) {
+            String status = classify(first);
+            log.warn(
+                    "Grabber source skipped ruleId={} sourceId={} status={} vkCode={}",
+                    rule.getId(),
+                    sourceId,
+                    status,
+                    first.errorCode());
+            sources.add(sourceRow(
+                    rule,
+                    run,
+                    sourceId,
+                    null,
+                    status,
+                    GrabberSourceStatus.reason(status),
+                    first.errorCode(),
+                    trim(VkWallFetcher.redact(first.errorMsg(), accessToken), 500),
+                    0,
+                    now));
+            return;
+        }
+        String ownerKey = ownerKey(sourceId, first.items());
+        try {
+            VkSourceSync.PageSource pages = (offset, count) -> {
+                VkWallFetcher.WallPage page =
+                        offset == 0 ? first : vkWallFetcher.fetchPageWithRetry(sourceId, accessToken, count, offset);
+                if (!page.ok()) {
+                    throw new WallPageException(page);
+                }
+                return toSeen(page.items());
+            };
+            GrabberSourceCheckpointEntity stored = loadCheckpoint(rule.getId(), ownerKey, sourceId);
+            VkSourceSync.Result result = VkSourceSync.scan(toSyncCheckpoint(stored), importHistory, settings, pages);
+            posts.addAll(result.posts());
+            checkpoints.add(toCheckpointEntity(rule, stored, ownerKey, result, now));
+            String status = result.lagging() ? GrabberSourceStatus.LAGGING : GrabberSourceStatus.NO_NEW;
+            if (!result.lagging() && !result.posts().isEmpty()) {
+                status = GrabberSourceStatus.OK;
+            }
+            sources.add(sourceRow(
+                    rule,
+                    run,
+                    sourceId,
+                    ownerKey,
+                    status,
+                    GrabberSourceStatus.reason(status),
+                    null,
+                    null,
+                    result.posts().size(),
+                    now));
+        } catch (WallPageException ex) {
+            String status = classify(ex.page());
+            sources.add(sourceRow(
+                    rule,
+                    run,
+                    sourceId,
+                    ownerKey,
+                    status,
+                    GrabberSourceStatus.reason(status),
+                    ex.page().errorCode(),
+                    trim(VkWallFetcher.redact(ex.page().errorMsg(), accessToken), 500),
+                    0,
+                    now));
+        }
+    }
+
+    private boolean importHistory(AutomationRuleEntity rule) {
+        Boolean override = GrabberConfigSupport.importHistoryOverride(rule.getConfig());
+        if (override != null) {
+            return override;
+        }
+        return grabberProperties.getScan().isImportHistoryOnFirstScan();
+    }
+
+    private static String ownerKey(String sourceId, List<SourceCandidate> items) {
+        if (items != null && !items.isEmpty() && items.getFirst().sourceId() != null) {
+            return items.getFirst().sourceId();
+        }
+        if (sourceId != null && sourceId.matches("-?\\d+")) {
+            return sourceId.startsWith("-") ? sourceId : "-" + sourceId;
+        }
+        return sourceId == null ? "" : sourceId;
+    }
+
+    private GrabberSourceCheckpointEntity loadCheckpoint(UUID ruleId, String ownerKey, String sourceId) {
+        Optional<GrabberSourceCheckpointEntity> found = checkpointRepository.findByRuleIdAndOwnerId(ruleId, ownerKey);
+        if (found.isEmpty() && sourceId != null && !sourceId.equals(ownerKey)) {
+            found = checkpointRepository.findByRuleIdAndOwnerId(ruleId, sourceId);
+        }
+        return found.orElse(null);
+    }
+
+    private static VkSourceSync.Checkpoint toSyncCheckpoint(GrabberSourceCheckpointEntity stored) {
+        if (stored == null) {
+            return VkSourceSync.Checkpoint.none();
+        }
+        return new VkSourceSync.Checkpoint(
+                stored.getHeadPostId(),
+                stored.getHeadPostDate(),
+                stored.getSyncedThroughPostId(),
+                stored.getCoveredFromPostId(),
+                stored.isAnchored());
+    }
+
+    private GrabberSourceCheckpointEntity toCheckpointEntity(
+            AutomationRuleEntity rule,
+            GrabberSourceCheckpointEntity stored,
+            String ownerKey,
+            VkSourceSync.Result result,
+            Instant now) {
+        GrabberSourceCheckpointEntity entity = stored == null ? new GrabberSourceCheckpointEntity() : stored;
+        if (entity.getId() == null) {
+            entity.setId(UuidV7.generate());
+        }
+        entity.setRuleId(rule.getId());
+        entity.setWorkspaceId(rule.getWorkspaceId());
+        entity.setOwnerId(ownerKey);
+        entity.setHeadPostId(result.checkpoint().headPostId());
+        entity.setHeadPostDate(result.checkpoint().headPostDate());
+        entity.setSyncedThroughPostId(result.checkpoint().syncedThroughPostId());
+        entity.setCoveredFromPostId(result.checkpoint().coveredFromPostId());
+        entity.setAnchored(result.checkpoint().anchored());
+        entity.setLagging(result.lagging());
+        entity.setUpdatedAt(now);
+        return entity;
+    }
+
+    private static List<VkSourceSync.SeenPost> toSeen(List<SourceCandidate> items) {
+        List<VkSourceSync.SeenPost> out = new ArrayList<>();
+        if (items == null) {
+            return out;
+        }
+        for (SourceCandidate candidate : items) {
+            out.add(new VkSourceSync.SeenPost(
+                    VkSourceSync.postId(candidate),
+                    candidate.publishedAt(),
+                    VkSourceSync.pinned(candidate),
+                    candidate));
+        }
+        return out;
+    }
+
+    private static String classify(VkWallFetcher.WallPage page) {
+        if (page.malformed()) {
+            return GrabberSourceStatus.MALFORMED;
+        }
+        Integer code = page.errorCode();
+        if (code != null && (code == 5 || code == 27 || code == 28)) {
+            return GrabberSourceStatus.KEY_INVALID;
+        }
+        if (code != null && (code == 6 || code == 9 || code == 29)) {
+            return GrabberSourceStatus.RATE_LIMITED;
+        }
+        if (page.httpStatus() != null && page.httpStatus() == 429) {
+            return GrabberSourceStatus.RATE_LIMITED;
+        }
+        if (page.transientFailure()) {
+            return GrabberSourceStatus.TRANSIENT;
+        }
+        return GrabberSourceStatus.WALL_UNAVAILABLE;
+    }
+
+    private static GrabberRunSourceEntity sourceRow(
+            AutomationRuleEntity rule,
+            GrabberRunEntity run,
+            String sourceKey,
+            String ownerId,
+            String status,
+            String reason,
+            Integer vkCode,
+            String vkMsg,
+            int itemsFound,
+            Instant now) {
+        GrabberRunSourceEntity row = new GrabberRunSourceEntity();
+        row.setId(UuidV7.generate());
+        row.setRunId(run.getId());
+        row.setRuleId(rule.getId());
+        row.setSourceKey(sourceKey == null ? "" : sourceKey);
+        row.setOwnerId(ownerId);
+        row.setStatus(status);
+        row.setReason(reason);
+        row.setVkErrorCode(vkCode);
+        row.setVkErrorMsg(vkMsg);
+        row.setItemsFound(itemsFound);
+        row.setCreatedAt(now);
+        return row;
+    }
+
+    private void persistSourceRows(List<GrabberRunSourceEntity> sources, Instant now) {
+        if (sources == null || sources.isEmpty()) {
+            return;
+        }
+        tx.executeWithoutResult(status -> {
+            for (GrabberRunSourceEntity source : sources) {
+                source.setCreatedAt(now);
+                runSourceRepository.save(source);
+            }
+        });
+    }
+
+    private Optional<GrabberItemEntity> findExisting(AutomationRuleEntity rule, SourceCandidate candidate) {
+        Optional<GrabberItemEntity> byKey = itemRepository.findByRuleIdAndSourceNetworkAndSourceIdAndRemotePostId(
+                rule.getId(), candidate.sourceNetwork(), candidate.sourceId(), candidate.remotePostId());
+        if (byKey.isPresent()) {
+            return byKey;
+        }
+        List<GrabberItemEntity> byRemote = itemRepository.findByRuleIdAndSourceNetworkAndRemotePostId(
+                rule.getId(), candidate.sourceNetwork(), candidate.remotePostId());
+        if (byRemote == null || byRemote.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(byRemote.getFirst());
+    }
+
+    private int[] promoteWaiting(
+            AutomationRuleEntity rule,
+            ChannelEntity channel,
+            String publishMode,
+            Instant now,
+            Instant anchor,
+            int slot) {
+        List<GrabberItemEntity> waiting = itemRepository.findByRuleIdAndStatusInOrderByDetectedAtAsc(
+                rule.getId(),
+                List.of(GrabberChannelAccess.AWAITING_LIMIT_STATUS, GrabberChannelAccess.RECONNECT_STATUS));
+        int published = 0;
+        for (GrabberItemEntity item : waiting) {
+            if (GrabberChannelAccess.AWAITING_LIMIT_STATUS.equals(item.getStatus())) {
+                SourceCandidate probe = SourceCandidate.of(
+                        item.getSourceNetwork(),
+                        item.getSourceId(),
+                        item.getRemotePostId(),
+                        item.getSourcePermalink(),
+                        item.getSourceName(),
+                        item.getContentText(),
+                        null,
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        false,
+                        false,
+                        Map.of());
+                if (quotaSkipReasonUnderRuleLock(rule, probe, now) != null) {
+                    continue;
+                }
+            }
+            if (!GrabberConfigSupport.PUBLISH_MODE_AUTO.equals(publishMode)) {
+                item.setStatus("pending_moderation");
+                item.setSkipReason(null);
+                item.setUpdatedAt(now);
+                itemRepository.save(item);
+                continue;
+            }
+            if (!GrabberChannelAccess.canPublish(tokenProvider, channel, rule.getWorkspaceId())) {
+                item.setStatus(GrabberChannelAccess.RECONNECT_STATUS);
+                item.setSkipReason(GrabberChannelAccess.RECONNECT_REASON);
+                item.setUpdatedAt(now);
+                itemRepository.save(item);
+                continue;
+            }
+            if (rateLimited(rule, now)) {
+                item.setStatus("pending_moderation");
+                item.setSkipReason("rate_limit");
+                item.setUpdatedAt(now);
+                itemRepository.save(item);
+                continue;
+            }
+            try {
+                GrabberPostFactory.PublishResult result =
+                        postFactory.publishItem(rule, item, rule.getCreatedBy(), null, anchor, slot);
+                itemRepository.save(item);
+                if (result.postId() != null) {
+                    slot++;
+                    published++;
+                }
+            } catch (GrabberPostFactory.ChannelReauthRequiredException ex) {
+                item.setStatus(GrabberChannelAccess.RECONNECT_STATUS);
+                item.setSkipReason(GrabberChannelAccess.RECONNECT_REASON);
+                item.setUpdatedAt(now);
+                itemRepository.save(item);
+            } catch (DataIntegrityViolationException ex) {
+                log.info("Grabber promote skipped duplicate itemId={}", item.getId());
+            }
+        }
+        return new int[] {slot, published};
+    }
+
+    private static String runStatus(List<GrabberRunSourceEntity> sources) {
+        if (sources == null || sources.isEmpty()) {
+            return "succeeded";
+        }
+        boolean anyUnfinished = sources.stream().anyMatch(source -> GrabberSourceStatus.unfinished(source.getStatus()));
+        return anyUnfinished ? "succeeded_partial" : "succeeded";
+    }
+
+    private static String sourceSummary(List<GrabberRunSourceEntity> sources) {
+        if (sources == null || sources.isEmpty()) {
+            return null;
+        }
+        List<String> lines = new ArrayList<>();
+        for (GrabberRunSourceEntity source : sources) {
+            if (!GrabberSourceStatus.unfinished(source.getStatus())) {
+                continue;
+            }
+            String key = source.getSourceKey() == null || source.getSourceKey().isBlank()
+                    ? source.getOwnerId()
+                    : source.getSourceKey();
+            String reason =
+                    source.getReason() == null ? GrabberSourceStatus.reason(source.getStatus()) : source.getReason();
+            lines.add((key == null || key.isBlank() ? "Источник" : key) + ": " + reason);
+        }
+        if (lines.isEmpty()) {
+            return null;
+        }
+        return String.join("\n", lines);
+    }
+
+    private static String trim(String value, int max) {
+        if (value == null) {
+            return null;
+        }
+        return value.length() <= max ? value : value.substring(0, max);
+    }
+
+    private record VkScan(
+            List<SourceCandidate> posts,
+            List<GrabberRunSourceEntity> sources,
+            List<GrabberSourceCheckpointEntity> checkpoints,
+            boolean tokenMissing) {
+
+        private boolean allFailed() {
+            return sources != null
+                    && !sources.isEmpty()
+                    && sources.stream().allMatch(source -> GrabberSourceStatus.hardFailure(source.getStatus()));
+        }
+    }
+
+    private static final class WallPageException extends RuntimeException {
+        private final VkWallFetcher.WallPage page;
+
+        private WallPageException(VkWallFetcher.WallPage page) {
+            super(page.describe());
+            this.page = page;
+        }
+
+        private VkWallFetcher.WallPage page() {
+            return page;
+        }
     }
 
     private GrabberItemEntity persistItem(
@@ -541,19 +996,35 @@ public class GrabberRunProcessor {
         return runRepository.save(run);
     }
 
-    private void failRun(AutomationRuleEntity rule, GrabberRunEntity run, String code, String message, Instant now) {
-        tx.executeWithoutResult(status -> applyFailure(rule, run, code, message, now));
+    private void failRun(
+            AutomationRuleEntity rule,
+            GrabberRunEntity run,
+            String code,
+            String message,
+            Instant now,
+            boolean countTowardAutoPause) {
+        tx.executeWithoutResult(status -> applyFailure(rule, run, code, message, now, countTowardAutoPause));
+        if (countTowardAutoPause) {
+            maybeAutoPause(rule);
+        }
     }
 
     private void applyFailure(
-            AutomationRuleEntity rule, GrabberRunEntity run, String code, String message, Instant now) {
+            AutomationRuleEntity rule,
+            GrabberRunEntity run,
+            String code,
+            String message,
+            Instant now,
+            boolean countTowardAutoPause) {
         run.setStatus("failed");
         run.setErrorCode(code);
         run.setErrorMessage(message == null ? null : message.substring(0, Math.min(message.length(), 1000)));
         run.setFinishedAt(now);
         runRepository.save(run);
         rule.setLastRunAt(now);
-        rule.setConsecutiveFailures(rule.getConsecutiveFailures() + 1);
+        if (countTowardAutoPause) {
+            rule.setConsecutiveFailures(rule.getConsecutiveFailures() + 1);
+        }
         int interval = 180;
         try {
             interval = GrabberConfigSupport.scanIntervalMinutes(rule.getConfig());

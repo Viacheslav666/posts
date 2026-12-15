@@ -31,6 +31,11 @@ public interface GrabberItemRepository extends JpaRepository<GrabberItemEntity, 
     Optional<GrabberItemEntity> findByRuleIdAndSourceNetworkAndSourceIdAndRemotePostId(
             UUID ruleId, String sourceNetwork, String sourceId, String remotePostId);
 
+    List<GrabberItemEntity> findByRuleIdAndSourceNetworkAndRemotePostId(
+            UUID ruleId, String sourceNetwork, String remotePostId);
+
+    List<GrabberItemEntity> findByRuleIdAndStatusInOrderByDetectedAtAsc(UUID ruleId, Collection<String> statuses);
+
     boolean existsByWorkspaceIdAndTargetChannelIdAndContentHashAndStatusNotIn(
             UUID workspaceId, UUID targetChannelId, String contentHash, Collection<String> statuses);
 

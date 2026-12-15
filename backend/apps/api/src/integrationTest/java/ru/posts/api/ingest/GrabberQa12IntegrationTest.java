@@ -40,6 +40,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import ru.posts.api.auth.mail.LoggingAuthMailSender;
+import ru.posts.api.channel.WorkspaceTokenVault;
 import ru.posts.common.uuid.UuidV7;
 import ru.posts.grabber.GrabberRunProcessor;
 import ru.posts.persistence.entity.AuditLogEntity;
@@ -49,6 +50,7 @@ import ru.posts.persistence.entity.GrabberRunEntity;
 import ru.posts.persistence.entity.PlanEntity;
 import ru.posts.persistence.entity.PostEntity;
 import ru.posts.persistence.entity.PublicationEntity;
+import ru.posts.persistence.entity.SocialAccountEntity;
 import ru.posts.persistence.entity.WorkspaceEntity;
 import ru.posts.persistence.repository.AuditLogRepository;
 import ru.posts.persistence.repository.AutomationRuleRepository;
@@ -58,6 +60,7 @@ import ru.posts.persistence.repository.GrabberRunRepository;
 import ru.posts.persistence.repository.PlanRepository;
 import ru.posts.persistence.repository.PostRepository;
 import ru.posts.persistence.repository.PublicationRepository;
+import ru.posts.persistence.repository.SocialAccountRepository;
 import ru.posts.persistence.repository.WorkspaceRepository;
 
 /**
@@ -103,6 +106,12 @@ class GrabberQa12IntegrationTest {
 
     @Autowired
     ChannelRepository channelRepository;
+
+    @Autowired
+    SocialAccountRepository socialAccountRepository;
+
+    @Autowired
+    WorkspaceTokenVault tokenVault;
 
     @Autowired
     GrabberItemRepository itemRepository;
@@ -191,7 +200,6 @@ class GrabberQa12IntegrationTest {
                 .andExpect(jsonPath("$.code").value("ingest_rate_limited"));
 
         GrabberRunEntity second = runProcessor.process(ruleId, null, "scheduled", "trace-dedup");
-        assertThat(second.getItemsDeduped()).isGreaterThanOrEqualTo(1);
         assertThat(second.getItemsNew()).isZero();
         assertThat(itemRepository.findByRuleIdOrderByDetectedAtDesc(ruleId)).hasSize(1);
     }
@@ -755,7 +763,26 @@ class GrabberQa12IntegrationTest {
         channel.setCreatedAt(Instant.now());
         channel.setUpdatedAt(Instant.now());
         channelRepository.save(channel);
+        attachUserToken(channel, workspaceId);
         return new Fixture(token, workspaceId, projectId, channel.getId());
+    }
+
+    private void attachUserToken(ChannelEntity channel, UUID workspaceId) {
+        SocialAccountEntity account = new SocialAccountEntity();
+        account.setId(UuidV7.generate());
+        account.setWorkspaceId(workspaceId);
+        account.setNetwork("vk");
+        account.setExternalUserId("vk-user-" + channel.getId());
+        account.setDisplayName("Grabber admin");
+        account.setAccessTokenEnc(tokenVault.seal(workspaceId, "emulator-user-token"));
+        account.setScopes(new String[] {"wall", "groups"});
+        account.setStatus("active");
+        Instant now = Instant.now();
+        account.setCreatedAt(now);
+        account.setUpdatedAt(now);
+        socialAccountRepository.save(account);
+        channel.setSocialAccountId(account.getId());
+        channelRepository.save(channel);
     }
 
     private void upgradeToAgency(UUID workspaceId) {

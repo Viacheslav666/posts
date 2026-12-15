@@ -7310,6 +7310,8 @@ paths:
           - publish_failed
           - failed_validation
           - failed_ingest
+          - awaiting_limit
+          - channel_reconnect
       - description: Opaque cursor from a previous response `nextCursor`
         example: eyJpZCI6IjAxOWEwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAwMSJ9
         in: query
@@ -7412,6 +7414,8 @@ paths:
           - publish_failed
           - failed_validation
           - failed_ingest
+          - awaiting_limit
+          - channel_reconnect
       - in: query
         name: format
         required: false
@@ -18213,6 +18217,10 @@ components:
             type: object
           description: First comment draft; pending_be23 until VK comment adapters
             (BE-23)
+        importHistory:
+          type: boolean
+          description: "When true, the next scan imports wall history. Absent keeps\
+            \ new posts only."
         limits:
           type: object
           additionalProperties:
@@ -18328,6 +18336,8 @@ components:
           - publish_failed
           - failed_validation
           - failed_ingest
+          - awaiting_limit
+          - channel_reconnect
         workspaceId:
           type: string
           format: uuid
@@ -18562,6 +18572,10 @@ components:
         ruleId:
           type: string
           format: uuid
+        sourceResults:
+          type: array
+          items:
+            $ref: "#/components/schemas/GrabberSourceResult"
         sourcesScanned:
           type: integer
           format: int32
@@ -18588,6 +18602,20 @@ components:
             $ref: "#/components/schemas/GrabberRun"
         nextCursor:
           type: string
+    GrabberSourceResult:
+      type: object
+      properties:
+        ownerId:
+          type: string
+        reason:
+          type: string
+        sourceKey:
+          type: string
+        status:
+          type: string
+        vkErrorCode:
+          type: integer
+          format: int32
     ImpersonationBanner:
       type: object
       description: FE shows «вы вошли как…» when active=true

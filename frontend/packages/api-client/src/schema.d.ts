@@ -4563,6 +4563,8 @@ export interface components {
             firstComment?: {
                 [key: string]: Record<string, never>;
             };
+            /** @description When true, the next scan imports wall history. Absent keeps new posts only. */
+            importHistory?: boolean;
             limits?: {
                 [key: string]: Record<string, never>;
             };
@@ -4624,7 +4626,7 @@ export interface components {
             sourceNetwork?: string;
             sourcePermalink?: string;
             /** @enum {string} */
-            status?: "discovered" | "filtered_out" | "suppressed_dedup" | "pending_moderation" | "rejected" | "approved" | "scheduled" | "published" | "publish_failed" | "failed_validation" | "failed_ingest";
+            status?: "discovered" | "filtered_out" | "suppressed_dedup" | "pending_moderation" | "rejected" | "approved" | "scheduled" | "published" | "publish_failed" | "failed_validation" | "failed_ingest" | "awaiting_limit" | "channel_reconnect";
             /** Format: uuid */
             workspaceId?: string;
         };
@@ -4748,6 +4750,7 @@ export interface components {
             itemsPublished?: number;
             /** Format: uuid */
             ruleId?: string;
+            sourceResults?: components["schemas"]["GrabberSourceResult"][];
             /** Format: int32 */
             sourcesScanned?: number;
             /** Format: date-time */
@@ -4762,6 +4765,14 @@ export interface components {
             hasMore?: boolean;
             items?: components["schemas"]["GrabberRun"][];
             nextCursor?: string;
+        };
+        GrabberSourceResult: {
+            ownerId?: string;
+            reason?: string;
+            sourceKey?: string;
+            status?: string;
+            /** Format: int32 */
+            vkErrorCode?: number;
         };
         /** @description FE shows «вы вошли как…» when active=true */
         ImpersonationBanner: {
@@ -15576,7 +15587,7 @@ export interface operations {
     ingestItemsList: {
         parameters: {
             query?: {
-                status?: "discovered" | "filtered_out" | "suppressed_dedup" | "pending_moderation" | "rejected" | "approved" | "scheduled" | "published" | "publish_failed" | "failed_validation" | "failed_ingest";
+                status?: "discovered" | "filtered_out" | "suppressed_dedup" | "pending_moderation" | "rejected" | "approved" | "scheduled" | "published" | "publish_failed" | "failed_validation" | "failed_ingest" | "awaiting_limit" | "channel_reconnect";
                 /**
                  * @description Opaque cursor from a previous response `nextCursor`
                  * @example eyJpZCI6IjAxOWEwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAwMSJ9
@@ -15673,7 +15684,7 @@ export interface operations {
     ingestItemsExport: {
         parameters: {
             query?: {
-                status?: "discovered" | "filtered_out" | "suppressed_dedup" | "pending_moderation" | "rejected" | "approved" | "scheduled" | "published" | "publish_failed" | "failed_validation" | "failed_ingest";
+                status?: "discovered" | "filtered_out" | "suppressed_dedup" | "pending_moderation" | "rejected" | "approved" | "scheduled" | "published" | "publish_failed" | "failed_validation" | "failed_ingest" | "awaiting_limit" | "channel_reconnect";
                 format?: "csv" | "xlsx";
             };
             header?: never;

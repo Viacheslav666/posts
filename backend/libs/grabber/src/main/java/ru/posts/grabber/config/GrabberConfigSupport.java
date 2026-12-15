@@ -213,7 +213,21 @@ public final class GrabberConfigSupport {
         return template.toString();
     }
 
-    @SuppressWarnings("unchecked")
+    /**
+     * Explicit history import. Absent means the caller should use
+     * {@code posts.grabber.scan.import-history-on-first-scan}.
+     */
+    public static Boolean importHistoryOverride(Map<String, Object> config) {
+        if (config == null || !config.containsKey("import_history") || config.get("import_history") == null) {
+            return null;
+        }
+        Object value = config.get("import_history");
+        if (value instanceof Boolean flag) {
+            return flag;
+        }
+        return "true".equalsIgnoreCase(value.toString());
+    }
+
     public static List<String> sourceIds(Map<String, Object> config) {
         Object raw = config == null ? null : config.get("source_ids");
         if (raw instanceof List<?> list) {

@@ -26,6 +26,9 @@ posts:
     website-enabled: true
     vk:
       access-token: test-token
+    scan:
+      # Existing grabber tests import the stubbed wall on the first run.
+      import-history-on-first-scan: true
     ssrf:
       allowed-hosts:
         - localhost

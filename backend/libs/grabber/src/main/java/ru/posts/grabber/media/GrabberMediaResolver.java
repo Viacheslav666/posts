@@ -24,8 +24,9 @@ import ru.posts.persistence.entity.ChannelEntity;
  * attachment strings for the target community:
  *
  * <ul>
- *   <li>photos are downloaded and re-uploaded to the target group (falls back to referencing the
- *       source photo if the re-upload fails);
+ *   <li>photos are attached by reference ({@code photo{owner}_{id}[_access_key]}). Re-upload runs
+ *       only when {@code posts.grabber.media.reupload-photos} is on, and falls back to the source
+ *       reference if that upload fails;
  *   <li>videos are re-uploaded when "Перезалить видео" is on (public, ≤ 50 MB); otherwise — and for
  *       clips — the source video is referenced. A failed required re-upload blocks publication;
  *   <li>audio, playlists, docs, polls, albums, goods, collections and wiki pages are referenced;

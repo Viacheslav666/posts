@@ -111,6 +111,7 @@ class GrabberPostFactoryTransactionTest {
         when(postRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(postVariantRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(publicationRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(publicationRepository.findGrabberItemPublications(any(), any())).thenReturn(List.of());
         when(outboxRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
