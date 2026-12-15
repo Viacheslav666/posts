@@ -158,7 +158,7 @@ export function buildNav(workspaceId: string): NavItem[] {
     },
     {
       id: 'messenger',
-      label: 'Мессенджер диалогов',
+      label: 'Мессенджер диалогов (в разработке)',
       href: soon(workspaceId, 'messenger'),
       priority: 'p0',
       icon: 'messenger',
@@ -667,7 +667,7 @@ export function buildNav(workspaceId: string): NavItem[] {
     },
     {
       id: 'billing',
-      label: 'Биллинг',
+      label: 'Тарифы',
       href: billing,
       priority: 'p2',
       icon: 'billing',

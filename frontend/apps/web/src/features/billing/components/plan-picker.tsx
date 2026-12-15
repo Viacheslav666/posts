@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 
 import { getErrorMessage } from '@/shared/lib/errors';
 
+import { displayPlanName, groupCount } from '../group-label';
 import { useBillingPlans, useChangePlanMutation } from '../hooks/use-billing-queries';
 import { formatKopecks } from '../model/money';
 
@@ -50,8 +51,8 @@ export function PlanPicker({ workspaceId, currentPlanCode, canManage }: PlanPick
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <p className="font-medium text-foreground">{plan.name}</p>
-                  <p className="text-xs text-muted-foreground">{plan.code}</p>
+                  <p className="font-medium text-foreground">{displayPlanName(plan.name)}</p>
+                  <p className="text-xs text-muted-foreground">{typeof plan.limits?.channels === "number" ? groupCount(plan.limits.channels) : plan.code}</p>
                 </div>
                 {active ? (
                   <span className="text-xs font-medium text-primary">{t('current')}</span>
