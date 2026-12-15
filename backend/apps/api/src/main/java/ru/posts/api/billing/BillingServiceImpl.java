@@ -39,6 +39,7 @@ import ru.posts.persistence.entity.UserEntity;
 import ru.posts.persistence.entity.WorkspaceEntity;
 import ru.posts.persistence.jdbc.WalletLedgerJdbc;
 import ru.posts.persistence.repository.AutopaySettingsRepository;
+import ru.posts.persistence.repository.ChannelRepository;
 import ru.posts.persistence.repository.InvoiceRepository;
 import ru.posts.persistence.repository.LedgerEntryRepository;
 import ru.posts.persistence.repository.PaymentRepository;
@@ -67,6 +68,7 @@ public class BillingServiceImpl implements BillingService {
 
     private final WorkspaceAccessService access;
     private final PlanRepository planRepository;
+    private final ChannelRepository channelRepository;
     private final SubscriptionRepository subscriptionRepository;
     private final WorkspaceRepository workspaceRepository;
     private final UserRepository userRepository;
@@ -90,6 +92,7 @@ public class BillingServiceImpl implements BillingService {
     public BillingServiceImpl(
             WorkspaceAccessService access,
             PlanRepository planRepository,
+            ChannelRepository channelRepository,
             SubscriptionRepository subscriptionRepository,
             WorkspaceRepository workspaceRepository,
             UserRepository userRepository,
@@ -111,6 +114,7 @@ public class BillingServiceImpl implements BillingService {
             ImpersonationGuard impersonationGuard) {
         this.access = access;
         this.planRepository = planRepository;
+        this.channelRepository = channelRepository;
         this.subscriptionRepository = subscriptionRepository;
         this.workspaceRepository = workspaceRepository;
         this.userRepository = userRepository;
@@ -141,6 +145,7 @@ public class BillingServiceImpl implements BillingService {
                     .toList();
         }
         return planRepository.findAllByOrderByPriceMonthAsc().stream()
+                .filter(PlanEntity::isActive)
                 .map(this::toPlanDto)
                 .toList();
     }
@@ -283,6 +288,7 @@ public class BillingServiceImpl implements BillingService {
             WorkspaceEntity workspace, BillingDtos.CheckoutRequest request, String idempotencyKey) {
         PlanEntity plan = planRepository
                 .findByCode(request.planCode())
+                .filter(PlanEntity::isActive)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Plan not found"));
         if ("free".equals(plan.getCode()) || "enterprise".equals(plan.getCode())) {
             throw new ApiException(
@@ -722,7 +728,8 @@ public class BillingServiceImpl implements BillingService {
     @Transactional
     public BillingDtos.Subscription changePlan(UUID userId, BillingDtos.ChangePlanRequest request) {
         access.requirePermission(request.workspaceId(), userId, "billing.manage");
-        WorkspaceEntity workspace = access.requireWorkspace(request.workspaceId());
+        WorkspaceEntity workspace =
+                workspaceRepository.findByIdForUpdate(request.workspaceId()).orElseThrow();
         PlanEntity plan = planRepository
                 .findByCode(request.planCode())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Plan not found"));
@@ -734,6 +741,25 @@ public class BillingServiceImpl implements BillingService {
                 && !"free".equals(plan.getCode())) {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Plan is not available in balance mode");
+        }
+        if (!plan.getId().equals(workspace.getPlanId())) {
+            Object cap = plan.getLimits().get("channels");
+            if (cap instanceof Number n
+                    && channelRepository.countActiveByWorkspaceId(workspace.getId()) > n.longValue()) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        ProblemCodes.PLAN_LIMIT_EXCEEDED,
+                        "Too many connected groups for this plan");
+            }
+            if (isBalanceWorkspace(workspace)
+                    && plan.getPriceDayKopecks() > 0
+                    && walletLedgerService.getOrCreate(workspace.getId()).balanceKopecks()
+                            < plan.getPriceDayKopecks()) {
+                throw new ApiException(
+                        HttpStatus.PAYMENT_REQUIRED,
+                        ProblemCodes.VALIDATION_FAILED,
+                        "Insufficient balance for one day");
+            }
         }
         workspace.setPlanId(plan.getId());
         workspace.setUpdatedAt(Instant.now());

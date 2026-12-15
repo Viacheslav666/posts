@@ -16,13 +16,14 @@ import { Radio, ShieldOff } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
+import { useBillingPlans } from '@/features/billing/hooks/use-billing-queries';
+import { readPlanLimit } from '@/features/billing/model/limits';
 import { listProjects, getWorkspace } from '@/features/workspace/api/workspace-api';
 import { queryKeys } from '@/shared/api-client';
 import { useCan } from '@/shared/hooks/use-can';
 
 import { listChannels } from '../api/channels-api';
 import { toSocialNetwork } from '../model/network-map';
-import { channelLimitForPlan } from '../model/plan-limits';
 import { CONNECTABLE_NETWORKS, type ConnectableNetwork } from '../model/types';
 import { ChannelCard } from './channel-card';
 import { ChannelSetsPanel } from './channel-sets-panel';
@@ -92,8 +93,10 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
   }, [channelsQuery.data?.items, search]);
   const projects = projectsQuery.data?.items ?? [];
   const grouped = useMemo(() => groupByNetwork(channels), [channels]);
-  const used = channels.filter((channel) => channel.status !== 'disabled').length;
-  const limit = channelLimitForPlan(workspaceQuery.data?.planCode);
+  const used = (channelsQuery.data?.items ?? []).filter((channel) => channel.status !== 'disabled').length;
+  const plans = useBillingPlans(canView);
+  const plan = plans.data?.find((item) => item.code === workspaceQuery.data?.planCode);
+  const limit = readPlanLimit(plan, 'channels');
 
   if (!canView) {
     return (
@@ -105,7 +108,7 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
     );
   }
 
-  if (channelsQuery.isLoading || workspaceQuery.isLoading) {
+  if (channelsQuery.isLoading || workspaceQuery.isLoading || plans.isLoading) {
     return (
       <div className="space-y-4" data-testid="channels-loading">
         <Skeleton className="h-8 w-48" />
@@ -141,12 +144,12 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
         data-testid="channels-search"
       />
 
-      <PlanLimitBanner
+      {limit !== null && <PlanLimitBanner
         used={used}
         limit={limit}
         workspaceId={workspaceId}
         showUpgrade={showPlanLimit}
-      />
+      />}
 
       {channels.length === 0 ? (
         canManage ? (

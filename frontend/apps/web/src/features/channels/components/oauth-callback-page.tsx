@@ -163,6 +163,7 @@ export function OauthCallbackPage({ workspaceId, network }: OauthCallbackPagePro
   }
 
   const notice = mutation.data?.notice;
+  const skippedGroups = mutation.data?.skippedGroups ?? [];
 
   return (
     <EmptyState
@@ -170,13 +171,30 @@ export function OauthCallbackPage({ workspaceId, network }: OauthCallbackPagePro
       title={t('callback.successTitle')}
       description={notice || t('callback.successBody')}
       action={
-        <Button
-          type="button"
-          onClick={() => router.push(`/app/${resolvedWorkspaceId}/channels`)}
-          data-testid="oauth-callback-done"
-        >
-          {t('callback.back')}
-        </Button>
+        <div className="space-y-3">
+          {skippedGroups.length > 0 && (
+            <details className="max-w-sm text-left text-sm">
+              <summary className="cursor-pointer">Не подключены ({skippedGroups.length})</summary>
+              <ul className="max-h-48 overflow-auto break-words py-2">
+                {skippedGroups.map((label) => <li key={label}>{label}</li>)}
+              </ul>
+            </details>
+          )}
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button
+              type="button"
+              onClick={() => router.push(`/app/${resolvedWorkspaceId}/channels`)}
+              data-testid="oauth-callback-done"
+            >
+              {t('callback.back')}
+            </Button>
+            {notice && resolvedWorkspaceId && (
+              <Button asChild variant="outline">
+                <Link href={`/app/${resolvedWorkspaceId}/billing`}>{t('planLimit.upgrade')}</Link>
+              </Button>
+            )}
+          </div>
+        </div>
       }
     />
   );

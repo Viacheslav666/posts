@@ -315,12 +315,18 @@ public class BillingPaymentProcessor {
 
     private PlanEntity resolvePlan(PaymentEntity payment, PaymentResponse verified) {
         if (payment.getPlanId() != null) {
-            return planRepository.findById(payment.getPlanId()).orElse(null);
+            return planRepository
+                    .findById(payment.getPlanId())
+                    .filter(PlanEntity::isActive)
+                    .orElse(null);
         }
         Map<String, String> meta = verified.metadata() == null ? Map.of() : verified.metadata();
         String planCode = meta.get("planCode");
         if (planCode != null) {
-            return planRepository.findByCode(planCode).orElse(null);
+            return planRepository
+                    .findByCode(planCode)
+                    .filter(PlanEntity::isActive)
+                    .orElse(null);
         }
         return null;
     }

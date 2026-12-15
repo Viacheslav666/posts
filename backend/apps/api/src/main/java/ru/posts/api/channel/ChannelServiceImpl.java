@@ -586,9 +586,11 @@ public class ChannelServiceImpl implements ChannelService {
         }
 
         UUID projectId = request.projectId() != null ? request.projectId() : state.getProjectId();
+        planLimitService.lockChannelQuota(workspaceId);
         java.util.Set<String> alreadyConnected =
                 channelRepository.findByWorkspaceIdAndDeletedAtIsNull(workspaceId).stream()
-                        .filter(channel -> network.equals(channel.getNetwork()))
+                        .filter(channel ->
+                                network.equals(channel.getNetwork()) && !"disabled".equals(channel.getStatus()))
                         .map(ChannelEntity::getExternalId)
                         .collect(java.util.stream.Collectors.toSet());
         int planLimit = planLimitService.effectiveChannelLimit(workspaceId);
@@ -628,7 +630,12 @@ public class ChannelServiceImpl implements ChannelService {
                     Map.of("network", network, "externalId", remote.externalId()),
                     ctx.ip());
         }
-        return new CursorPage.ChannelPage(created, null, false, workspaceId, selection.notice());
+        List<String> skippedGroups = selection.skippedTargets().stream()
+                .map(group -> group.title() == null || group.title().isBlank()
+                        ? group.externalId()
+                        : group.title() + " (" + group.externalId() + ")")
+                .toList();
+        return new CursorPage.ChannelPage(created, null, false, workspaceId, selection.notice(), skippedGroups);
     }
 
     private CursorPage.ChannelPage finishBot(
@@ -688,9 +695,10 @@ public class ChannelServiceImpl implements ChannelService {
         }
 
         String externalId = firstNonBlank(chatId, forwarded == null ? null : forwarded.chatId(), ref);
+        planLimitService.lockChannelQuota(workspaceId);
         boolean reconnect = channelRepository
                 .findByWorkspaceIdAndNetworkAndExternalId(workspaceId, network, externalId)
-                .filter(existing -> existing.getDeletedAt() == null)
+                .filter(existing -> existing.getDeletedAt() == null && !"disabled".equals(existing.getStatus()))
                 .isPresent();
         if (!reconnect) {
             planLimitService.ensureCanAddChannels(workspaceId, 1);

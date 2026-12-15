@@ -12,7 +12,8 @@ public final class ChannelConnectSelection {
 
     private ChannelConnectSelection() {}
 
-    public record Outcome<T>(List<T> accepted, int created, int refreshed, int skipped, String notice) {}
+    public record Outcome<T>(
+            List<T> accepted, int created, int refreshed, int skipped, String notice, List<T> skippedTargets) {}
 
     public static <T> Outcome<T> select(
             List<T> adminTargets,
@@ -22,9 +23,13 @@ public final class ChannelConnectSelection {
             int planLimit) {
         List<T> existing = new ArrayList<>();
         List<T> fresh = new ArrayList<>();
+        Set<String> seen = new java.util.HashSet<>();
         for (T target : adminTargets) {
             String id = externalId.apply(target);
-            if (id != null && alreadyConnected.contains(id)) {
+            if (id == null || !seen.add(id)) {
+                continue;
+            }
+            if (alreadyConnected.contains(id)) {
                 existing.add(target);
             } else {
                 fresh.add(target);
@@ -48,6 +53,7 @@ public final class ChannelConnectSelection {
                     + existing.size()
                     + ". Остальные можно подключить после смены тарифа.";
         }
-        return new Outcome<>(accepted, take, existing.size(), skipped, notice);
+        return new Outcome<>(
+                accepted, take, existing.size(), skipped, notice, List.copyOf(fresh.subList(take, fresh.size())));
     }
 }
