@@ -29,6 +29,21 @@ public interface SocialAdapter {
 
     Optional<PublishResult> findExisting(ChannelContext ctx, String idempotencyKey, PostVariantContent content);
 
+    /**
+     * Distinguishes a confirmed existing post, a completed read that found nothing, and a read that
+     * cannot be trusted. The default maps {@link #findExisting} and treats a thrown read error as
+     * inconclusive. Text-and-time matching must not be reported as {@link PublishReconciliation.Status#CONFIRMED}.
+     */
+    default PublishReconciliation reconcile(ChannelContext ctx, String idempotencyKey, PostVariantContent content) {
+        try {
+            return findExisting(ctx, idempotencyKey, content)
+                    .map(PublishReconciliation::confirmed)
+                    .orElseGet(PublishReconciliation::notFound);
+        } catch (RuntimeException ex) {
+            return PublishReconciliation.inconclusive();
+        }
+    }
+
     default Optional<PublishResult> findExistingStory(
             ChannelContext ctx, String idempotencyKey, PostVariantContent content) {
         return findExisting(ctx, idempotencyKey, content);

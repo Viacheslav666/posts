@@ -4,14 +4,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
@@ -116,6 +123,126 @@ class SocialConnectClientTest {
         SocialConnectClient.OAuthToken token = client.refreshVk("old-rt", "device-1", "state-32-chars-aaaaaaaaaaaa");
         assertThat(token.accessToken()).isEqualTo("new-at");
         assertThat(token.refreshToken()).isEqualTo("new-rt");
+        assertThat(token.scopes()).isNull();
+    }
+
+    @Test
+    void authorizeUrlSendsTheConfiguredScopes() {
+        String url = client.buildVkAuthorizeUrl("state-1", "challenge", "https://socialposts.ru/cb");
+
+        assertThat(url).contains("scope=groups+wall");
+        assertThat(url).contains("client_id=54917886");
+        assertThat(url).doesNotContain("client_secret");
+    }
+
+    @Test
+    void codeExchangeKeepsReturnedScopesAndLeavesOmittedScopesUnconfirmed() {
+        socialServer
+                .expect(requestTo(VK_ID_TOKEN))
+                .andRespond(withSuccess(
+                        """
+                        {"access_token":"at","refresh_token":"rt","expires_in":3600,"user_id":"42","scope":"wall groups","state":"st"}
+                        """,
+                        MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/users.get"))
+                .andRespond(withSuccess(
+                        "{\"response\":[{\"id\":42,\"first_name\":\"Ivan\",\"last_name\":\"P\"}]}",
+                        MediaType.APPLICATION_JSON));
+
+        SocialConnectClient.OAuthToken granted = client.exchangeVk(
+                "code", "verifier", "https://socialposts.ru/channels/connect/vk/callback", "device-1", "st");
+        assertThat(granted.scopes()).containsExactly("wall", "groups");
+
+        socialServer.reset();
+        vkApiServer.reset();
+        socialServer
+                .expect(requestTo(VK_ID_TOKEN))
+                .andRespond(withSuccess(
+                        """
+                        {"access_token":"at2","refresh_token":"rt2","expires_in":3600,"user_id":"42","state":"st"}
+                        """,
+                        MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/users.get"))
+                .andRespond(withSuccess(
+                        "{\"response\":[{\"id\":42,\"first_name\":\"Ivan\",\"last_name\":\"P\"}]}",
+                        MediaType.APPLICATION_JSON));
+
+        SocialConnectClient.OAuthToken omitted = client.exchangeVk(
+                "code", "verifier", "https://socialposts.ru/channels/connect/vk/callback", "device-1", "st");
+        assertThat(omitted.scopes()).isNull();
+        assertThat(omitted.accessToken()).isEqualTo("at2");
+    }
+
+    @Test
+    void http200And403WithBodyAnd403WithoutBodyStayDistinct() {
+        socialServer
+                .expect(requestTo(VK_ID_TOKEN))
+                .andRespond(withSuccess(
+                        """
+                        {"access_token":"at","refresh_token":"rt","expires_in":3600,"user_id":"42","state":"state-32-chars-aaaaaaaaaaaa"}
+                        """,
+                        MediaType.APPLICATION_JSON));
+        SocialConnectClient.OAuthToken token = client.refreshVk("old-rt", "device-1", "state-32-chars-aaaaaaaaaaaa");
+        assertThat(token.accessToken()).isEqualTo("at");
+
+        socialServer.reset();
+        socialServer
+                .expect(requestTo(VK_ID_TOKEN))
+                .andRespond(
+                        withStatus(HttpStatus.FORBIDDEN)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .body(
+                                        "{\"error\":\"invalid_grant\",\"error_description\":\"LEAKED_REFRESH_PLAIN vk2.a.LEAKEDACCESS\"}"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> client.refreshVk("old-rt", "device-1", "state-32-chars-aaaaaaaaaaaa"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("OAuth token exchange rejected for vk")
+                .hasMessageNotContaining("LEAKED_REFRESH_PLAIN")
+                .hasMessageNotContaining("vk2.a.LEAKEDACCESS")
+                .hasMessageNotContaining("old-rt");
+
+        socialServer.reset();
+        socialServer.expect(requestTo(VK_ID_TOKEN)).andRespond(withStatus(HttpStatus.FORBIDDEN));
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> client.refreshVk("old-rt", "device-1", "state-32-chars-aaaaaaaaaaaa"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("OAuth token exchange failed for vk without a provider error");
+    }
+
+    @Test
+    void oauthErrorsDoNotLogTokensOrKek() {
+        Logger logger = (Logger) LoggerFactory.getLogger(SocialConnectClient.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        logger.setLevel(Level.DEBUG);
+        try {
+            socialServer
+                    .expect(requestTo(VK_ID_TOKEN))
+                    .andRespond(
+                            withStatus(HttpStatus.FORBIDDEN)
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .body(
+                                            "{\"error\":\"invalid_grant\",\"refresh_token\":\"old-rt\",\"kek\":\"vk-refresh-test\","
+                                                    + "\"access_token\":\"vk2.a.LEAKEDACCESS\",\"error_description\":\"LEAKED_REFRESH_PLAIN\"}"));
+
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> client.refreshVk("old-rt", "device-1", "state-32-chars-aaaaaaaaaaaa"))
+                    .isInstanceOf(IllegalStateException.class);
+
+            String logs = appender.list.stream()
+                    .map(ILoggingEvent::getFormattedMessage)
+                    .reduce("", (left, right) -> left + "\n" + right);
+            assertThat(logs).contains("rejected");
+            assertThat(logs).doesNotContain("LEAKED_REFRESH_PLAIN");
+            assertThat(logs).doesNotContain("vk2.a.LEAKEDACCESS");
+            assertThat(logs).doesNotContain("old-rt");
+            assertThat(logs).doesNotContain("vk-refresh-test");
+        } finally {
+            logger.detachAppender(appender);
+        }
     }
 
     @Test

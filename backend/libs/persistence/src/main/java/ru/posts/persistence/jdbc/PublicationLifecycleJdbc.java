@@ -303,6 +303,27 @@ public class PublicationLifecycleJdbc {
         PostStatusRefresher.refreshByPublication(jdbcClient, publicationId, runAt);
     }
 
+    /**
+     * Reads and clears {@code meta.manual_retry}. A manual retry may send the same publication again
+     * after an inconclusive reconciliation. Automatic retries do not set the flag.
+     */
+    @Transactional
+    public boolean takeManualRetry(UUID id, Instant runAt) {
+        int updated = jdbcClient
+                .sql(
+                        """
+                        UPDATE publications
+                        SET meta = coalesce(meta, '{}'::jsonb) - 'manual_retry'
+                        WHERE id = :id
+                          AND run_at = :runAt
+                          AND meta->>'manual_retry' = 'true'
+                        """)
+                .param("id", id)
+                .param("runAt", Timestamp.from(runAt))
+                .update();
+        return updated > 0;
+    }
+
     /** VK 1051 / profile token that cannot wall.post. */
     @Transactional
     public void markChannelNoPermissions(UUID channelId, String reason) {
