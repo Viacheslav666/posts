@@ -146,7 +146,7 @@ describe('legal requisites', () => {
       'Триал Про: 7 дней без карты. При неоплате grace 3 дня, данные хранятся 90 дней.',
     );
     expect(messages.pricing.agencyNote).toBe(
-      'Доп. каналы: +250 ₽ за каждые +25. Доп. места: по запросу. Enterprise по отдельному договору.',
+      'Доп. группы: +250 ₽ за каждые +25. Доп. места: по запросу. Enterprise по отдельному договору.',
     );
     expect(messages.pricing.trialNote).not.toContain('—');
     expect(messages.pricing.agencyNote).not.toContain('—');
