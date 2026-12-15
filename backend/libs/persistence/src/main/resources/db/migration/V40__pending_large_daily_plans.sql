@@ -1,4 +1,7 @@
 -- No price has been approved. A missing daily rate must never activate a plan.
+-- Only newly inserted inactive tiers may be unpriced. Existing rows keep their values.
+-- Deploy nullable PlanEntity mapping before enabling the catalog.
+-- squawk-ignore ban-drop-not-null
 ALTER TABLE plans ALTER COLUMN price_day_kopecks DROP NOT NULL;
 ALTER TABLE plans ADD CONSTRAINT plans_active_price_required
     CHECK (NOT active OR price_day_kopecks IS NOT NULL) NOT VALID;
