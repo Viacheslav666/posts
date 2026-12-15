@@ -4172,6 +4172,7 @@ export interface components {
             nextCursor?: string;
             /** @description Notice when bulk connect stopped at the tariff limit */
             notice?: string;
+            skippedGroups?: string[];
             /**
              * Format: uuid
              * @description Workspace context after channel connect (static VK callback)

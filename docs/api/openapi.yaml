@@ -17468,6 +17468,10 @@ components:
         notice:
           type: string
           description: Notice when bulk connect stopped at the tariff limit
+        skippedGroups:
+          type: array
+          items:
+            type: string
         workspaceId:
           type: string
           format: uuid

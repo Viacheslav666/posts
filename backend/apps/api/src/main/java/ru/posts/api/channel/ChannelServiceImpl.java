@@ -630,7 +630,12 @@ public class ChannelServiceImpl implements ChannelService {
                     Map.of("network", network, "externalId", remote.externalId()),
                     ctx.ip());
         }
-        return new CursorPage.ChannelPage(created, null, false, workspaceId, selection.notice());
+        List<String> skippedGroups = selection.skippedTargets().stream()
+                .map(group -> group.title() == null || group.title().isBlank()
+                        ? group.externalId()
+                        : group.title() + " (" + group.externalId() + ")")
+                .toList();
+        return new CursorPage.ChannelPage(created, null, false, workspaceId, selection.notice(), skippedGroups);
     }
 
     private CursorPage.ChannelPage finishBot(

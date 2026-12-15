@@ -38,6 +38,8 @@ describe('OauthCallbackPage', () => {
             },
           ],
           hasMore: false,
+          notice: 'Лимит тарифа 3',
+          skippedGroups: ['Группа 4 (-4)'],
           workspaceId: '019a0000-0002-7000-8000-000000000002',
         });
       }),
@@ -58,6 +60,8 @@ describe('OauthCallbackPage', () => {
       deviceId: 'vk-device',
     });
     expect(await screen.findByTestId('oauth-callback-done')).toBeInTheDocument();
+    expect(screen.getByText('Группа 4 (-4)')).toBeInTheDocument();
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/app/019a0000-0002-7000-8000-000000000002/billing');
   });
 
   it('shows Russian error when VK returns access_denied', async () => {
