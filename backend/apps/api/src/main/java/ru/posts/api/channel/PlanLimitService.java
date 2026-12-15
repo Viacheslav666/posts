@@ -80,7 +80,9 @@ public class PlanLimitService {
 
     @Transactional
     public void lockChannelQuota(UUID workspaceId) {
-        workspaceRepository.findByIdForUpdate(workspaceId).orElseThrow();
+        if (workspaceRepository.findByIdForUpdate(workspaceId).isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Workspace not found");
+        }
     }
 
     public void ensureCanAddChannels(UUID workspaceId, int additional) {
