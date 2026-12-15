@@ -569,6 +569,7 @@ public class GrabberRunProcessor {
             List<SourceCandidate> posts,
             List<GrabberRunSourceEntity> sources,
             List<GrabberSourceCheckpointEntity> checkpoints) {
+        heartbeat(run.getId());
         VkWallFetcher.WallPage first = vkWallFetcher.fetchPageWithRetry(sourceId, accessToken, settings.pageSize(), 0);
         if (!first.ok()) {
             String status = classify(first);
@@ -594,6 +595,7 @@ public class GrabberRunProcessor {
         String ownerKey = ownerKey(sourceId, first.items());
         try {
             VkSourceSync.PageSource pages = (offset, count) -> {
+                heartbeat(run.getId());
                 VkWallFetcher.WallPage page =
                         offset == 0 ? first : vkWallFetcher.fetchPageWithRetry(sourceId, accessToken, count, offset);
                 if (!page.ok()) {
@@ -1117,6 +1119,18 @@ public class GrabberRunProcessor {
             return;
         }
         if (!attemptGuard.stillOwns(runId, attempt)) {
+            throw new GrabberAttemptLostException(runId, attempt);
+        }
+    }
+
+    /** Keeps a long page walk from being claimed again while this attempt is still reading. */
+    private void heartbeat(UUID runId) {
+        Integer attempt = ownedAttempt.get();
+        if (attempt == null) {
+            return;
+        }
+        Instant until = Instant.now().plus(grabberProperties.getRunLease());
+        if (!attemptGuard.renewLease(runId, attempt, until)) {
             throw new GrabberAttemptLostException(runId, attempt);
         }
     }

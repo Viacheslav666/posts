@@ -1,18 +1,14 @@
 -- One open grabber run per rule, queued until the ingest worker claims it.
--- Historical duplicates (stuck "running") are closed so the partial unique index can be created.
+-- Every legacy "running" row predates leases. Keeping even the newest one would leave
+-- lease_until NULL, which claim and republish skip, while the partial unique index
+-- then blocks every new run for that rule.
 
-UPDATE grabber_runs AS g
+UPDATE grabber_runs
 SET status = 'failed',
     error_code = 'grabber_superseded',
     error_message = 'Запуск закрыт при переходе на общую очередь',
-    finished_at = COALESCE(g.finished_at, now())
-WHERE g.status = 'running'
-  AND g.id NOT IN (
-      SELECT DISTINCT ON (rule_id) id
-      FROM grabber_runs
-      WHERE status = 'running'
-      ORDER BY rule_id, started_at DESC, id DESC
-  );
+    finished_at = COALESCE(finished_at, now())
+WHERE status = 'running';
 
 ALTER TABLE grabber_runs
     ADD COLUMN IF NOT EXISTS attempt_no INT NOT NULL DEFAULT 0,

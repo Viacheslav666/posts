@@ -1,5 +1,6 @@
 package ru.posts.grabber.dispatch;
 
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
@@ -18,5 +19,10 @@ public class JdbcGrabberAttemptGuard implements GrabberAttemptGuard {
     @Override
     public boolean stillOwns(UUID runId, int attempt) {
         return queue.stillOwns(runId, attempt);
+    }
+
+    @Override
+    public boolean renewLease(UUID runId, int attempt, Instant leaseUntil) {
+        return queue.renewLease(runId, attempt, leaseUntil);
     }
 }

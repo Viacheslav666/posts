@@ -101,7 +101,10 @@ public class GrabberRunQueueJdbc {
                         WHERE id = :id
                           AND (
                             status = 'queued'
-                            OR (status = 'running' AND lease_until IS NOT NULL AND lease_until < :now)
+                            OR (
+                              status = 'running'
+                              AND (lease_until IS NULL OR lease_until < :now)
+                            )
                           )
                         RETURNING attempt_no
                         """)
@@ -123,6 +126,26 @@ public class GrabberRunQueueJdbc {
                 .query(Integer.class)
                 .list();
         return !rows.isEmpty() && rows.getFirst() != null && rows.getFirst() == attempt;
+    }
+
+    /**
+     * Extends the lease while this attempt still owns a running scan. A newer attempt or a finished
+     * run leaves the row unchanged.
+     */
+    public boolean renewLease(UUID runId, int attempt, Instant leaseUntil) {
+        int updated = jdbc.sql(
+                        """
+                        UPDATE grabber_runs
+                        SET lease_until = :leaseUntil
+                        WHERE id = :id
+                          AND attempt_no = :attempt
+                          AND status = 'running'
+                        """)
+                .param("id", runId)
+                .param("attempt", attempt)
+                .param("leaseUntil", Timestamp.from(leaseUntil))
+                .update();
+        return updated > 0;
     }
 
     /** Increments publish attempts. After {@code maxAttempts}, the queued run becomes a hard failure. */
@@ -179,7 +202,7 @@ public class GrabberRunQueueJdbc {
                                    'traceId', coalesce(r.trace_id, ''))
                         FROM grabber_runs r
                         WHERE (
-                            (r.status = 'running' AND r.lease_until IS NOT NULL AND r.lease_until < :now)
+                            (r.status = 'running' AND (r.lease_until IS NULL OR r.lease_until < :now))
                             OR (r.status = 'queued' AND r.started_at < :queuedBefore)
                           )
                           AND NOT EXISTS (
