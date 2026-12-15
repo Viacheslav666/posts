@@ -226,10 +226,12 @@ public class PublicationProcessor {
     private PublishReconciliation reconcile(ChannelContext ctx, PublicationClaim claim, PostVariantContent content) {
         try {
             if ("story".equals(claim.contentKind())) {
+                // An empty result is a completed lookup. OK Moments and the emulator dedupe a
+                // second send by idempotency key. A thrown read stays inconclusive below.
                 return socialAdapter
                         .findExistingStory(ctx, claim.idempotencyKey(), content)
                         .map(PublishReconciliation::confirmed)
-                        .orElseGet(PublishReconciliation::inconclusive);
+                        .orElseGet(PublishReconciliation::notFound);
             }
             return socialAdapter.reconcile(ctx, claim.idempotencyKey(), content);
         } catch (RuntimeException ex) {
