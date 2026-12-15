@@ -1,5 +1,6 @@
 'use client';
 
+import { displayPlanName } from '../group-label';
 import type { Wallet } from '@posts/api-client';
 import { Badge, Skeleton } from '@posts/ui';
 import { AlertTriangle, Snowflake } from 'lucide-react';
@@ -78,7 +79,7 @@ export function BalanceCard({ wallet, planName, isLoading }: BalanceCardProps) {
         <div>
           <dt className="text-muted-foreground">{t('plan')}</dt>
           <dd className="font-medium text-foreground" data-testid="billing-plan-code">
-            {planName ?? wallet.planCode}
+            {displayPlanName(planName) ?? wallet.planCode}
           </dd>
         </div>
         {(wallet.bonusBalanceKopecks ?? 0) > 0 ? (

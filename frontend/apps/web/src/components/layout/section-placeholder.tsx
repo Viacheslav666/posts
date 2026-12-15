@@ -11,7 +11,7 @@ export function SectionPlaceholder({ title }: SectionPlaceholderProps) {
       <h1 className="text-2xl font-semibold text-foreground">{title}</h1>
       <EmptyState
         icon={<Construction aria-hidden />}
-        title="Раздел в разработке"
+        title="В разработке"
         description="Этот раздел скоро появится. Данных здесь пока нет."
       />
     </div>

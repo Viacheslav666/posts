@@ -37,7 +37,7 @@ describe('BillingPage (FE-10b)', () => {
   it('shows forbidden state without billing.view', async () => {
     canMap['billing.view'] = false;
     renderWithProviders(<BillingPage workspaceId={PERSONAL_WORKSPACE_ID} />);
-    expect(await screen.findByText('Нет доступа к биллингу')).toBeInTheDocument();
+    expect(await screen.findByText('Нет доступа к тарифам')).toBeInTheDocument();
   });
 
   it('renders balance, low-balance warning, top-up and history for owner', async () => {
