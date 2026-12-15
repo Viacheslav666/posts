@@ -4,8 +4,8 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import ru.posts.grabber.fetch.SourceCandidate;
 import ru.posts.grabber.read.GrabberReadException;
@@ -16,7 +16,7 @@ import ru.posts.messaging.topology.IngestTopology;
 
 /** Asks the ingest worker to read VK. This process does not call VK. */
 @Component
-@ConditionalOnBean(RabbitTemplate.class)
+@Profile("!openapi")
 @ConditionalOnProperty(prefix = "posts.grabber.read", name = "transport", havingValue = "rabbit", matchIfMissing = true)
 public class RabbitGrabberReadGateway implements GrabberReadGateway {
 
