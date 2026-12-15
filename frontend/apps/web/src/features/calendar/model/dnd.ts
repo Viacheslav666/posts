@@ -7,6 +7,7 @@ export type PendingMove = {
   toScheduledAt: string;
   version: number;
   recurrence?: boolean;
+  groupCount?: number;
 };
 
 export type MoveConfirmChoice = 'this_only' | 'all_following' | 'cancel';
@@ -23,6 +24,7 @@ export function createPendingMove(params: {
   const { item } = params;
   return {
     postId: item.id!,
+    groupCount: item.channelIds?.length,
     title: item.title,
     fromScheduledAt: item.scheduledAt,
     toScheduledAt: params.toScheduledAt,

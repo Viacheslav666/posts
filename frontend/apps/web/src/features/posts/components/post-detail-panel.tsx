@@ -1,5 +1,7 @@
 'use client';
 
+import { useEffect, useState } from 'react';
+import { AdLabel } from './ad-label';
 import type { Post, Publication } from '@posts/api-client';
 import {
   AdMarkingSlot,
@@ -45,6 +47,8 @@ export function PostDetailPanel({ workspaceId, postId }: PostDetailPanelProps) {
   const queryClient = useQueryClient();
   const canRetry = useCan('posts.retry_publish', workspaceId);
   const { channels } = useWorkspaceChannels(workspaceId);
+  const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
+  useEffect(() => setSelectedGroup(new URLSearchParams(window.location.search).get('channelId')), [postId]);
   const channelName = (channelId?: string) =>
     channels.find((channel) => channel.id === channelId)?.name ?? channelId ?? '';
 
@@ -107,6 +111,7 @@ export function PostDetailPanel({ workspaceId, postId }: PostDetailPanelProps) {
           <h2 className="text-xl font-semibold tracking-tight">
             {post.title || t('untitled')}
           </h2>
+          <AdLabel ad={post.ad} />
           <PostStatusBadge
             status={post.status ?? 'draft'}
             label={t(`status.${post.status ?? 'draft'}`)}
@@ -151,7 +156,7 @@ export function PostDetailPanel({ workspaceId, postId }: PostDetailPanelProps) {
                   retry: t('detail.retry'),
                   openRemote: t('detail.openRemote'),
                   error: pub.errorMessage,
-                  channel: channelName(pub.channelId),
+                  channel: (pub.channelId === selectedGroup ? 'Выбранная группа · ' : '') + channelName(pub.channelId),
                   recommendation: pub.recommendation,
                   providerMethod: pub.providerMethod,
                 }}

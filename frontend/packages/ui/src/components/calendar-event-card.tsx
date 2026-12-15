@@ -56,6 +56,7 @@ export type CalendarEventCardProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   status?: string;
   contentKind?: 'post' | 'story';
   selected?: boolean;
+  badge?: React.ReactNode;
 };
 
 export const CalendarEventCard = forwardRef<HTMLButtonElement, CalendarEventCardProps>(
@@ -67,6 +68,7 @@ export const CalendarEventCard = forwardRef<HTMLButtonElement, CalendarEventCard
       status = 'draft',
       contentKind = 'post',
       selected = false,
+      badge,
       className,
       type = 'button',
       ...props
@@ -121,6 +123,7 @@ export const CalendarEventCard = forwardRef<HTMLButtonElement, CalendarEventCard
             </span>
           ) : null}
         </span>
+        {badge}
         <span className="line-clamp-2 font-medium leading-snug text-foreground">{title}</span>
       </button>
     );

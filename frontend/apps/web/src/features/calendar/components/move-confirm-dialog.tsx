@@ -50,6 +50,9 @@ export function MoveConfirmDialog({
         <DialogHeader>
           <DialogTitle>{t('move.title')}</DialogTitle>
           <DialogDescription>
+            {pending?.groupCount && pending.groupCount > 1 ? (
+              <strong className="block">Перенос затронет все группы ({pending.groupCount}).</strong>
+            ) : null}
             {pending
               ? t('move.description', {
                   title: pending.title ?? t('untitled'),
