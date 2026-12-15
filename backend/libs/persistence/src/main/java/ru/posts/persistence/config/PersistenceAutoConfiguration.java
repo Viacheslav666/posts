@@ -79,8 +79,11 @@ public class PersistenceAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(AutomationRuleClaimJdbc.class)
-    AutomationRuleClaimJdbc automationRuleClaimJdbc(DataSource dataSource) {
-        return new AutomationRuleClaimJdbc(JdbcClient.create(dataSource));
+    AutomationRuleClaimJdbc automationRuleClaimJdbc(
+            DataSource dataSource,
+            @org.springframework.beans.factory.annotation.Value("${posts.grabber.multi-target-enabled:false}")
+                    boolean multi) {
+        return new AutomationRuleClaimJdbc(JdbcClient.create(dataSource), multi);
     }
 
     @Bean

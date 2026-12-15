@@ -4627,6 +4627,7 @@ export interface components {
             sourcePermalink?: string;
             /** @enum {string} */
             status?: "discovered" | "filtered_out" | "suppressed_dedup" | "pending_moderation" | "rejected" | "approved" | "scheduled" | "published" | "publish_failed" | "failed_validation" | "failed_ingest" | "awaiting_limit" | "channel_reconnect";
+            targetChannelIds?: string[];
             /** Format: uuid */
             workspaceId?: string;
         };
@@ -4658,6 +4659,7 @@ export interface components {
             maxSources?: number;
             /** @description One row per target mode. Interval interaction is in intervalDisables. */
             modes?: components["schemas"]["GrabberModeRow"][];
+            multiTargetEnabled?: boolean;
             /** Format: int32 */
             postponedHorizonDays?: number;
         };
@@ -4697,6 +4699,7 @@ export interface components {
             status?: "draft" | "active" | "paused" | "auto_paused" | "archived";
             /** Format: uuid */
             targetChannelId?: string;
+            targetChannelIds?: string[];
             /** @enum {string} */
             type?: "grabber" | "rss" | "website";
             /** Format: date-time */
@@ -4715,7 +4718,8 @@ export interface components {
             config?: components["schemas"]["GrabberConfig"];
             name: string;
             /** Format: uuid */
-            targetChannelId: string;
+            targetChannelId?: string;
+            targetChannelIds?: string[];
             /** @enum {string} */
             type: "grabber" | "rss" | "website";
             userResponsibilityAccepted: boolean;
@@ -4730,6 +4734,7 @@ export interface components {
             name?: string;
             /** Format: uuid */
             targetChannelId?: string;
+            targetChannelIds?: string[];
             /** Format: int32 */
             version: number;
         };

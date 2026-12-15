@@ -11,6 +11,7 @@ export type GrabberModeCaps = {
 };
 
 export type GrabberModeMatrix = {
+  multiTargetEnabled?: boolean;
   modes: Array<GrabberModeCaps & { id: string; postponed: boolean; repost: boolean; available?: boolean }>;
   intervalDisables: string[];
   postponedHorizonDays: number;

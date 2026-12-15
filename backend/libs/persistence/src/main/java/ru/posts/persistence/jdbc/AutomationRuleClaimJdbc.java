@@ -19,6 +19,7 @@ public class AutomationRuleClaimJdbc {
               SELECT id
               FROM automation_rules
               WHERE status = 'active'
+                AND (:multi OR coalesce(cardinality(target_channel_ids), 1) <= 1)
                 AND type IN ('grabber', 'rss')
                 AND next_run_at IS NOT NULL
                 AND next_run_at <= :now
@@ -42,7 +43,10 @@ public class AutomationRuleClaimJdbc {
 
     private final JdbcClient jdbcClient;
 
-    public AutomationRuleClaimJdbc(JdbcClient jdbcClient) {
+    private final boolean multi;
+
+    public AutomationRuleClaimJdbc(JdbcClient jdbcClient, boolean multi) {
+        this.multi = multi;
         this.jdbcClient = jdbcClient;
     }
 
@@ -50,6 +54,7 @@ public class AutomationRuleClaimJdbc {
     public List<DueAutomationRule> claimDue(int batchSize, Instant now, Instant leaseUntil) {
         return jdbcClient
                 .sql(CLAIM_DUE)
+                .param("multi", multi)
                 .param("now", Timestamp.from(now))
                 .param("batchSize", batchSize)
                 .param("leaseUntil", Timestamp.from(leaseUntil))

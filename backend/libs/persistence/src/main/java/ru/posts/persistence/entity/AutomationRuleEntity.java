@@ -202,4 +202,19 @@ public class AutomationRuleEntity extends BaseUuidEntity {
     public void setVersion(int version) {
         this.version = version;
     }
+
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "target_channel_ids", columnDefinition = "uuid[]")
+    private UUID[] targetChannelIds;
+
+    public java.util.List<UUID> getTargetChannelIds() {
+        return targetChannelIds == null
+                ? (targetChannelId == null ? java.util.List.of() : java.util.List.of(targetChannelId))
+                : java.util.List.of(targetChannelIds);
+    }
+
+    public void setTargetChannelIds(java.util.List<UUID> ids) {
+        this.targetChannelIds = ids.toArray(UUID[]::new);
+        this.targetChannelId = ids.getFirst();
+    }
 }

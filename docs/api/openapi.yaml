@@ -18338,6 +18338,11 @@ components:
           - failed_ingest
           - awaiting_limit
           - channel_reconnect
+        targetChannelIds:
+          type: array
+          items:
+            type: string
+            format: uuid
         workspaceId:
           type: string
           format: uuid
@@ -18399,6 +18404,8 @@ components:
           description: One row per target mode. Interval interaction is in intervalDisables.
           items:
             $ref: "#/components/schemas/GrabberModeRow"
+        multiTargetEnabled:
+          type: boolean
         postponedHorizonDays:
           type: integer
           format: int32
@@ -18468,6 +18475,11 @@ components:
         targetChannelId:
           type: string
           format: uuid
+        targetChannelIds:
+          type: array
+          items:
+            type: string
+            format: uuid
         type:
           type: string
           enum:
@@ -18503,6 +18515,11 @@ components:
         targetChannelId:
           type: string
           format: uuid
+        targetChannelIds:
+          type: array
+          items:
+            type: string
+            format: uuid
         type:
           type: string
           enum:
@@ -18513,7 +18530,6 @@ components:
           type: boolean
       required:
       - name
-      - targetChannelId
       - type
       - userResponsibilityAccepted
     GrabberRulePage:
@@ -18539,6 +18555,11 @@ components:
         targetChannelId:
           type: string
           format: uuid
+        targetChannelIds:
+          type: array
+          items:
+            type: string
+            format: uuid
         version:
           type: integer
           format: int32

@@ -2,19 +2,12 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { Channel, GrabberRule, Project } from '@posts/api-client';
-import {
-  Button,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  toast,
-} from '@posts/ui';
+import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast } from '@posts/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
+import { GroupPicker } from '@/features/channels/components/group-picker';
 import { Controller, useForm } from 'react-hook-form';
 
 import { FormField } from '@/features/auth/components/form-field';
@@ -28,12 +21,7 @@ import {
   isPlanLimitExceeded,
 } from '@/shared/lib/errors';
 
-import {
-  createIngestRule,
-  listIngestRules,
-  patchIngestRule,
-  previewIngestSource,
-} from '../api/grabber-api';
+import { createIngestRule, listIngestRules, patchIngestRule, previewIngestSource } from '../api/grabber-api';
 import {
   applyClonedConfigToForm,
   buildGrabberConfig,
@@ -70,6 +58,9 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
   const router = useRouter();
   const queryClient = useQueryClient();
   const websiteEnabled = isWebsiteSourceEnabled();
+  const [targets, setTargets] = useState<string[]>(
+    () => rule?.targetChannelIds ?? (rule?.targetChannelId ? [rule.targetChannelId] : []),
+  );
   const [previewLines, setPreviewLines] = useState<string[]>([]);
   const [showPaywall, setShowPaywall] = useState(false);
 
@@ -106,6 +97,9 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
   );
 
   const { caps, matrix } = useGrabberModeCapabilities(targetMode, minIntervalMinutes || 0);
+  useEffect(() => {
+    if (matrix?.multiTargetEnabled && !rule) setValue('targetChannelId', '');
+  }, [matrix?.multiTargetEnabled, rule, setValue]);
 
   useEffect(() => {
     if (!caps.interval && minIntervalMinutes > 0) {
@@ -124,11 +118,16 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
 
   const saveMutation = useMutation({
     mutationFn: async (values: GrabberRuleFormValues) => {
+      if (!matrix?.multiTargetEnabled && targets.length > 1) throw new Error('Граббер приостановлен');
+      if (matrix?.multiTargetEnabled && !targets.length) throw new Error('Выберите группы для публикации');
       const config = buildGrabberConfig(values);
+      const recipients = matrix?.multiTargetEnabled
+        ? { targetChannelIds: targets }
+        : { targetChannelId: values.targetChannelId };
       if (rule?.id) {
         return patchIngestRule(rule.id, {
           name: values.name,
-          targetChannelId: values.targetChannelId,
+          ...recipients,
           config,
           version: rule.version ?? 1,
         });
@@ -136,7 +135,7 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
       return createIngestRule(workspaceId, project.id!, {
         type: values.type,
         name: values.name,
-        targetChannelId: values.targetChannelId,
+        ...recipients,
         config,
         userResponsibilityAccepted: values.userResponsibilityAccepted,
         activate: values.activate,
@@ -217,7 +216,23 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
     <form
       className="space-y-6"
       data-testid="grabber-rule-form"
-      onSubmit={handleSubmit((values) => saveMutation.mutate(values))}
+      onSubmit={handleSubmit((values) => {
+        if (targets.length > 1 || (rule?.targetChannelIds?.length ?? 0) > 1) {
+          const removed = rule?.targetChannelIds?.some((id) => !targets.includes(id));
+          const warning = removed
+            ? 'Удалённые группы будут исключены из ожидающих материалов. Запланированные записи сохранят адресатов. '
+            : '';
+          const mode =
+            values.publishMode === 'auto'
+              ? 'Публикация без модерации'
+              : values.publishMode === 'draft'
+                ? 'Черновики'
+                : 'Через модерацию';
+          if (!window.confirm(warning + mode + '. Групп: ' + targets.length + '. Сохранить настройки?'))
+            return;
+        }
+        saveMutation.mutate(values);
+      })}
       noValidate
     >
       {showPaywall ? (
@@ -267,9 +282,7 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
                 <SelectContent>
                   <SelectItem value="grabber">{t('types.grabber')}</SelectItem>
                   <SelectItem value="rss">{t('types.rss')}</SelectItem>
-                  {websiteEnabled ? (
-                    <SelectItem value="website">{t('types.website')}</SelectItem>
-                  ) : null}
+                  {websiteEnabled ? <SelectItem value="website">{t('types.website')}</SelectItem> : null}
                 </SelectContent>
               </Select>
             )}
@@ -277,27 +290,48 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
         </div>
 
         <div className="space-y-1.5">
-          <label className="text-sm font-medium" htmlFor="grabber-channel">
-            {t('channel')}
-          </label>
-          <Controller
-            control={control}
-            name="targetChannelId"
-            render={({ field }) => (
-              <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger id="grabber-channel" data-testid="grabber-rule-channel">
-                  <SelectValue placeholder={t('channelPlaceholder')} />
-                </SelectTrigger>
-                <SelectContent>
-                  {adminCommunities.map((channel) => (
-                    <SelectItem key={channel.id} value={channel.id!}>
-                      {channel.title}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          />
+          {matrix?.multiTargetEnabled ? (
+            <>
+              <GroupPicker
+                multiple
+                groups={adminCommunities.filter((g) => !g.projectId || g.projectId === project.id)}
+                selected={targets}
+                onChange={(ids) => {
+                  setTargets(ids);
+                  setValue('targetChannelId', ids[0] ?? '', { shouldValidate: true, shouldDirty: true });
+                }}
+              />
+              {publishMode === 'auto' && (
+                <p role="status">Новые материалы будут публиковаться без модерации.</p>
+              )}
+            </>
+          ) : targets.length > 1 ? (
+            <p role="status">Многогрупповой граббер приостановлен. Список групп сохранён.</p>
+          ) : (
+            <>
+              <label className="text-sm font-medium" htmlFor="grabber-channel">
+                {t('channel')}
+              </label>
+              <Controller
+                control={control}
+                name="targetChannelId"
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger id="grabber-channel" data-testid="grabber-rule-channel">
+                      <SelectValue placeholder={t('channelPlaceholder')} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {adminCommunities.map((channel) => (
+                        <SelectItem key={channel.id} value={channel.id!}>
+                          {channel.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </>
+          )}
           <p className="text-xs text-muted-foreground">{t('channelHint')}</p>
           {adminCommunities.length === 0 ? (
             <p className="text-xs text-muted-foreground" data-testid="grabber-no-admin-communities">
@@ -383,10 +417,7 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
             control={control}
             name="scanIntervalMinutes"
             render={({ field }) => (
-              <Select
-                value={String(field.value)}
-                onValueChange={(value) => field.onChange(Number(value))}
-              >
+              <Select value={String(field.value)} onValueChange={(value) => field.onChange(Number(value))}>
                 <SelectTrigger data-testid="grabber-interval">
                   <SelectValue />
                 </SelectTrigger>
@@ -477,7 +508,11 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
           {!caps.firstComment ? <li>{t('capabilities.firstComment')}</li> : null}
           {!caps.commentAttachments ? <li>{t('capabilities.commentAttachments')}</li> : null}
           {!caps.scheduledDelete ? <li>{t('capabilities.scheduledDelete')}</li> : null}
-          {caps.interval && caps.actionButton && caps.firstComment && caps.commentAttachments && caps.scheduledDelete ? (
+          {caps.interval &&
+          caps.actionButton &&
+          caps.firstComment &&
+          caps.commentAttachments &&
+          caps.scheduledDelete ? (
             <li>{t('capabilities.allAvailable')}</li>
           ) : null}
         </ul>
@@ -496,7 +531,6 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
         caps={caps}
         intervalError={fieldError('minIntervalMinutes')}
         firstCommentError={fieldError('firstCommentEnabled')}
-
       />
 
       <p

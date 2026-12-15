@@ -158,6 +158,10 @@ public class GrabberRunProcessor {
         Instant now = Instant.now();
         try {
             ensureAttempt(run.getId());
+            if (rule.getTargetChannelIds().size() > 1 && !grabberProperties.isMultiTargetEnabled()) {
+                failRun(rule, run, "multi_disabled", "Граббер приостановлен", now, false);
+                return run;
+            }
             if (!"active".equals(rule.getStatus())) {
                 failRun(rule, run, "rule_inactive", "Правило на паузе или в архиве", now, false);
                 return run;
@@ -169,7 +173,7 @@ public class GrabberRunProcessor {
                 failRun(rule, run, "ingest_source_unreachable", "Целевой канал не найден", now, true);
                 return run;
             }
-            if ("reauth_required".equals(channel.getStatus())) {
+            if (rule.getTargetChannelIds().size() == 1 && "reauth_required".equals(channel.getStatus())) {
                 rule.setStatus("auto_paused");
                 rule.setUpdatedAt(now);
                 saveRule(rule);
@@ -229,9 +233,7 @@ public class GrabberRunProcessor {
                     }
                 }
 
-                if (GrabberConfigSupport.dedupEnabled(rule.getConfig())
-                        && itemRepository.existsByWorkspaceIdAndTargetChannelIdAndContentHashAndStatusNotIn(
-                                rule.getWorkspaceId(), rule.getTargetChannelId(), contentHash, DEDUP_EXCLUDED)) {
+                if (availableTargets(rule, contentHash).isEmpty()) {
                     persistItem(rule, run, candidate, contentHash, simhash, "suppressed_dedup", "content_hash", now);
                     itemsDeduped++;
                     meterRegistry.counter("grabber_deduped").increment();
@@ -296,7 +298,7 @@ public class GrabberRunProcessor {
                             recentSim.subList(0, GrabberConfigSupport.similarityLookback(rule.getConfig())));
                 }
 
-                if (!GrabberConfigSupport.PUBLISH_MODE_AUTO.equals(publishMode)) {
+                if (GrabberConfigSupport.PUBLISH_MODE_MODERATE.equals(publishMode)) {
                     item.setStatus("pending_moderation");
                     itemRepository.save(item);
                     itemsNew++;
@@ -305,7 +307,8 @@ public class GrabberRunProcessor {
                 }
 
                 // auto
-                if (!GrabberChannelAccess.canPublish(tokenProvider, channel, rule.getWorkspaceId())) {
+                if (rule.getTargetChannelIds().size() == 1
+                        && !GrabberChannelAccess.canPublish(tokenProvider, channel, rule.getWorkspaceId())) {
                     item.setStatus(GrabberChannelAccess.RECONNECT_STATUS);
                     item.setSkipReason(GrabberChannelAccess.RECONNECT_REASON);
                     itemRepository.save(item);
@@ -828,14 +831,15 @@ public class GrabberRunProcessor {
                     continue;
                 }
             }
-            if (!GrabberConfigSupport.PUBLISH_MODE_AUTO.equals(publishMode)) {
+            if (GrabberConfigSupport.PUBLISH_MODE_MODERATE.equals(publishMode)) {
                 item.setStatus("pending_moderation");
                 item.setSkipReason(null);
                 item.setUpdatedAt(now);
                 itemRepository.save(item);
                 continue;
             }
-            if (!GrabberChannelAccess.canPublish(tokenProvider, channel, rule.getWorkspaceId())) {
+            if (rule.getTargetChannelIds().size() == 1
+                    && !GrabberChannelAccess.canPublish(tokenProvider, channel, rule.getWorkspaceId())) {
                 item.setStatus(GrabberChannelAccess.RECONNECT_STATUS);
                 item.setSkipReason(GrabberChannelAccess.RECONNECT_REASON);
                 item.setUpdatedAt(now);
@@ -932,6 +936,13 @@ public class GrabberRunProcessor {
         }
     }
 
+    private List<UUID> availableTargets(AutomationRuleEntity rule, String hash) {
+        var claimed = new java.util.HashSet<>(itemRepository.claimedTargets(rule.getWorkspaceId(), hash));
+        return rule.getTargetChannelIds().stream()
+                .filter(id -> !claimed.contains(id))
+                .toList();
+    }
+
     private GrabberItemEntity persistItem(
             AutomationRuleEntity rule,
             GrabberRunEntity run,
@@ -946,7 +957,11 @@ public class GrabberRunProcessor {
         item.setRuleId(rule.getId());
         item.setRunId(run.getId());
         item.setWorkspaceId(rule.getWorkspaceId());
-        item.setTargetChannelId(rule.getTargetChannelId());
+        var targets =
+                DEDUP_EXCLUDED.contains(status) ? rule.getTargetChannelIds() : availableTargets(rule, contentHash);
+        if (targets.isEmpty()) throw new DataIntegrityViolationException("Targets already claimed");
+        item.setTargetChannelIds(targets);
+        item.setTargetConfigVersion(rule.getConfigVersion());
         item.setSourceNetwork(candidate.sourceNetwork());
         item.setSourceId(candidate.sourceId());
         item.setRemotePostId(candidate.remotePostId());

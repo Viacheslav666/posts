@@ -171,7 +171,8 @@ public class IngestServiceImpl implements IngestService {
         WorkspaceMembership membership = access.requirePermission(workspaceId, userId, "automations.manage");
         access.requireVisibleProject(membership, projectId);
         planLimitService.ensureCanCreateGrabberRule(workspaceId);
-        ChannelEntity channel = requireChannel(workspaceId, request.targetChannelId());
+        List<UUID> targets = parseTargets(request.targetChannelId(), request.targetChannelIds());
+        ChannelEntity channel = requireChannel(workspaceId, targets.getFirst());
         requireGrabberCommunity(request.type(), channel);
         Map<String, Object> config = buildConfigOr422(request.type(), request.config());
         validateConfig(request.type(), config);
@@ -186,7 +187,8 @@ public class IngestServiceImpl implements IngestService {
         rule.setProjectId(projectId);
         rule.setType(request.type().name());
         rule.setName(request.name().trim());
-        rule.setTargetChannelId(channel.getId());
+        rule.setTargetChannelIds(targets);
+        validateTargets(rule, config);
         rule.setConfig(config);
         rule.setStatus("draft");
         rule.setCreatedBy(userId);
@@ -249,14 +251,14 @@ public class IngestServiceImpl implements IngestService {
         if (request.name() != null) {
             rule.setName(request.name().trim());
         }
-        if (request.targetChannelId() != null) {
-            ChannelEntity channel = requireChannel(rule.getWorkspaceId(), request.targetChannelId());
-            requireGrabberCommunity(IngestDtos.RuleType.valueOf(rule.getType()), channel);
-            rule.setTargetChannelId(channel.getId());
-        } else if ("grabber".equals(rule.getType())) {
-            channelRepository
-                    .findByIdAndDeletedAtIsNull(rule.getTargetChannelId())
-                    .ifPresent(channel -> requireGrabberCommunity(IngestDtos.RuleType.grabber, channel));
+        if (rule.getTargetChannelIds().size() > 1
+                && request.targetChannelIds() == null
+                && request.targetChannelId() != null) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "Update requires the complete target list");
+        }
+        if (request.targetChannelIds() != null || request.targetChannelId() != null) {
+            rule.setTargetChannelIds(parseTargets(request.targetChannelId(), request.targetChannelIds()));
         }
         if (request.config() != null) {
             Map<String, Object> config =
@@ -268,6 +270,7 @@ public class IngestServiceImpl implements IngestService {
             rule.setConfig(config);
             rule.setConfigVersion(rule.getConfigVersion() + 1);
         }
+        validateTargets(rule, rule.getConfig());
         rule.setUpdatedAt(Instant.now());
         ruleRepository.save(rule);
         auditRecorder.record(
@@ -318,7 +321,7 @@ public class IngestServiceImpl implements IngestService {
                     ProblemCodes.INGEST_ATTRIBUTION_REQUIRED,
                     "Attribution template is required");
         }
-        requireChannel(rule.getWorkspaceId(), rule.getTargetChannelId());
+        validateTargets(rule, rule.getConfig());
         rule.setStatus("active");
         int interval = GrabberConfigSupport.scanIntervalMinutes(rule.getConfig());
         rule.setNextRunAt(now.plus(interval, ChronoUnit.MINUTES));
@@ -360,7 +363,7 @@ public class IngestServiceImpl implements IngestService {
         if (!"paused".equals(rule.getStatus()) && !"auto_paused".equals(rule.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "Only paused rules can be resumed");
         }
-        requireChannel(rule.getWorkspaceId(), rule.getTargetChannelId());
+        validateTargets(rule, rule.getConfig());
         Instant now = Instant.now();
         rule.setStatus("active");
         rule.setConsecutiveFailures(0);
@@ -578,7 +581,12 @@ public class IngestServiceImpl implements IngestService {
         ChannelEntity channel = channelRepository
                 .findByIdAndDeletedAtIsNull(rule.getTargetChannelId())
                 .orElse(null);
-        if (!GrabberChannelAccess.canPublish(tokenProvider, channel, rule.getWorkspaceId())) {
+        if (item.getTargetChannelIds().isEmpty()
+                || (rule.getTargetChannelIds().size() > 1 && !grabberProperties.isMultiTargetEnabled())) {
+            throw new ApiException(HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "No available destinations");
+        }
+        if (rule.getTargetChannelIds().size() == 1
+                && !GrabberChannelAccess.canPublish(tokenProvider, channel, rule.getWorkspaceId())) {
             item.setStatus(GrabberChannelAccess.RECONNECT_STATUS);
             item.setSkipReason(GrabberChannelAccess.RECONNECT_REASON);
             item.setUpdatedAt(now);
@@ -602,7 +610,7 @@ public class IngestServiceImpl implements IngestService {
         GrabberPostFactory.PublishResult published = postFactory.publishItem(rule, item, userId, overrideText, base);
         item.setModeratedBy(userId);
         item.setModeratedAt(now);
-        item.setStatus(published.postId() == null ? item.getStatus() : "scheduled");
+
         item.setUpdatedAt(now);
         itemRepository.save(item);
 
@@ -713,7 +721,8 @@ public class IngestServiceImpl implements IngestService {
                         null,
                         Instant.now(),
                         null,
-                        null))
+                        null,
+                        List.of()))
                 .toList();
         return new IngestDtos.IngestPreviewResponse(items);
     }
@@ -850,6 +859,49 @@ public class IngestServiceImpl implements IngestService {
         }
     }
 
+    private List<UUID> parseTargets(UUID single, List<UUID> many) {
+        if (many == null && single != null) return List.of(single);
+        if (many == null
+                || many.isEmpty()
+                || many.size() > 3000
+                || many.stream().anyMatch(java.util.Objects::isNull)
+                || many.stream().distinct().count() != many.size()
+                || (single != null && !many.equals(List.of(single)))) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.VALIDATION_FAILED, "Invalid targetChannelIds");
+        }
+        return List.copyOf(many);
+    }
+
+    private void validateTargets(AutomationRuleEntity rule, Map<String, Object> config) {
+        List<UUID> ids = rule.getTargetChannelIds();
+        if (ids.size() > 1 && !grabberProperties.isMultiTargetEnabled()) {
+            throw new ApiException(HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "Multi-target grabber disabled");
+        }
+        var channels = channelRepository.findAllById(ids);
+        if (channels.size() != ids.size())
+            throw new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Channel not found");
+        for (ChannelEntity target : channels) {
+            if (!rule.getWorkspaceId().equals(target.getWorkspaceId())
+                    || target.getDeletedAt() != null
+                    || (target.getProjectId() != null && !target.getProjectId().equals(rule.getProjectId()))) {
+                throw new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Channel not found");
+            }
+            if (!"active".equals(target.getStatus()))
+                throw new ApiException(HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "Inactive target");
+            if (ids.size() > 1 || "grabber".equals(rule.getType()))
+                requireGrabberCommunity(IngestDtos.RuleType.grabber, target);
+            if ("grabber".equals(rule.getType())
+                    && GrabberConfigSupport.sourceIds(config).stream().anyMatch(id -> id.replaceFirst("^-", "")
+                            .equals(target.getExternalId().replaceFirst("^-", "")))) {
+                throw new ApiException(
+                        HttpStatus.UNPROCESSABLE_ENTITY,
+                        ProblemCodes.VALIDATION_FAILED,
+                        "Source cannot be a destination");
+            }
+        }
+    }
+
     private void requireGrabberCommunity(IngestDtos.RuleType type, ChannelEntity channel) {
         if (type != IngestDtos.RuleType.grabber || channel == null) {
             return;
@@ -902,7 +954,8 @@ public class IngestServiceImpl implements IngestService {
                 rule.getProjectId(),
                 IngestDtos.RuleType.valueOf(rule.getType()),
                 rule.getName(),
-                rule.getTargetChannelId(),
+                rule.getTargetChannelIds().size() == 1 ? rule.getTargetChannelId() : null,
+                rule.getTargetChannelIds(),
                 IngestDtos.RuleStatus.valueOf(rule.getStatus()),
                 toConfigDto(rule.getConfig()),
                 rule.getConfigVersion(),
@@ -1107,6 +1160,7 @@ public class IngestServiceImpl implements IngestService {
                 item.getPostId(),
                 item.getDetectedAt(),
                 item.getModeratedAt(),
-                item.getModeratedBy());
+                item.getModeratedBy(),
+                item.getTargetChannelIds());
     }
 }

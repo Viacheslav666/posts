@@ -15,6 +15,12 @@ import ru.posts.persistence.entity.GrabberItemEntity;
 
 public interface GrabberItemRepository extends JpaRepository<GrabberItemEntity, UUID> {
 
+    @Query(
+            value =
+                    "select target_channel_id from grabber_item_targets where workspace_id = :workspace and content_hash = :hash",
+            nativeQuery = true)
+    List<UUID> claimedTargets(@Param("workspace") UUID workspace, @Param("hash") String hash);
+
     Optional<GrabberItemEntity> findByIdAndWorkspaceId(UUID id, UUID workspaceId);
 
     /** Row lock for approve/retry so two concurrent publishes cannot both insert a post. */

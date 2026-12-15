@@ -1,10 +1,12 @@
 'use client';
 
+import Link from 'next/link';
 import type { GrabberItem } from '@posts/api-client';
 import { Badge, Button, cn } from '@posts/ui';
 import { useTranslations } from 'next-intl';
 
 type ItemCardProps = {
+  names: ReadonlyMap<string | undefined, string | undefined>;
   item: GrabberItem;
   selected: boolean;
   canModerate: boolean;
@@ -16,6 +18,7 @@ type ItemCardProps = {
 };
 
 export function ItemCard({
+  names,
   item,
   selected,
   canModerate,
@@ -28,16 +31,14 @@ export function ItemCard({
   const t = useTranslations('grabber.queue');
   const id = item.id!;
   const pending = item.status === 'pending_moderation';
+  const noTargets = item.targetChannelIds?.length === 0;
   const failed = item.status === 'publish_failed';
   const failureCode = failed ? failureReasonCode(item.skipReason) : null;
 
   return (
     <article
       data-testid={`grabber-item-${id}`}
-      className={cn(
-        'space-y-3 border-b border-border py-4 last:border-b-0',
-        selected && 'bg-muted/40',
-      )}
+      className={cn('space-y-3 border-b border-border py-4 last:border-b-0', selected && 'bg-muted/40')}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
@@ -56,9 +57,7 @@ export function ItemCard({
               <Badge variant={failed ? 'failed' : pending ? 'scheduled' : 'published'}>
                 {t(`itemStatus.${item.status ?? 'pending_moderation'}`)}
               </Badge>
-              <span className="text-xs text-muted-foreground">
-                {item.sourceName ?? item.sourceNetwork}
-              </span>
+              <span className="text-xs text-muted-foreground">{item.sourceName ?? item.sourceNetwork}</span>
               {item.detectedAt ? (
                 <time className="text-xs text-muted-foreground" dateTime={item.detectedAt}>
                   {new Date(item.detectedAt).toLocaleString('ru-RU')}
@@ -85,10 +84,19 @@ export function ItemCard({
                   {t('original')}
                 </a>
               ) : null}
+              {pending && Boolean(item.targetChannelIds?.length) && (
+                <details>
+                  <summary>Получатели ({item.targetChannelIds?.length})</summary>
+                  <p className="max-h-40 overflow-auto">
+                    {item.targetChannelIds?.map((id) => names.get(id) ?? id).join(', ')}
+                  </p>
+                </details>
+              )}
+              {noTargets && <span role="alert">Все группы исключены из граббера</span>}
               {item.postId ? (
-                <span className="text-muted-foreground">
-                  {t('postId')}: {item.postId}
-                </span>
+                <Link className="underline" href={`/app/${item.workspaceId}/posts/${item.postId}`}>
+                  Результаты по группам
+                </Link>
               ) : null}
             </div>
           </div>
@@ -97,16 +105,18 @@ export function ItemCard({
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
-              disabled={busy}
+              disabled={busy || noTargets}
               onClick={() => onApprove(id)}
               data-testid={`grabber-approve-${id}`}
             >
-              {t('approve')}
+              {item.targetChannelIds && item.targetChannelIds.length > 1
+                ? 'Одобрить для ' + item.targetChannelIds.length + ' групп'
+                : t('approve')}
             </Button>
             <Button
               size="sm"
               variant="outline"
-              disabled={busy}
+              disabled={busy || noTargets}
               onClick={() => onEdit(item)}
               data-testid={`grabber-edit-${id}`}
             >

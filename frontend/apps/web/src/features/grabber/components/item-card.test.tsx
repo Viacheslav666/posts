@@ -18,6 +18,7 @@ const failedItem: GrabberItem = {
 function renderCard(item: GrabberItem, onApprove = vi.fn()) {
   renderWithProviders(
     <ItemCard
+      names={new Map()}
       item={item}
       selected={false}
       canModerate

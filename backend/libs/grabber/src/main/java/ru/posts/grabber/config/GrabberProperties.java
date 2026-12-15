@@ -9,6 +9,16 @@ public class GrabberProperties {
     /** Feature flag for type=website (BE-17b). When false, API returns 404. */
     private boolean websiteEnabled = true;
 
+    private boolean multiTargetEnabled;
+
+    public boolean isMultiTargetEnabled() {
+        return multiTargetEnabled;
+    }
+
+    public void setMultiTargetEnabled(boolean enabled) {
+        multiTargetEnabled = enabled;
+    }
+
     private Media media = new Media();
 
     private Scan scan = new Scan();

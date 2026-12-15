@@ -94,6 +94,7 @@ class GrabberPostFactoryTransactionTest {
         rule = new AutomationRuleEntity();
         rule.setId(UUID.randomUUID());
         rule.setWorkspaceId(UUID.randomUUID());
+        channel.setWorkspaceId(rule.getWorkspaceId());
         rule.setProjectId(UUID.randomUUID());
         rule.setCreatedBy(UUID.randomUUID());
         rule.setTargetChannelId(channel.getId());
@@ -105,7 +106,9 @@ class GrabberPostFactoryTransactionTest {
         org.mockito.Mockito.lenient()
                 .when(aiRewriteService.prepare(any(), any(), any(), any()))
                 .thenReturn(GrabberAiRewriteService.Attempt.unchanged("hello"));
-        when(channelRepository.findByIdAndDeletedAtIsNull(channel.getId())).thenReturn(Optional.of(channel));
+        org.mockito.Mockito.lenient()
+                .when(channelRepository.findByIdAndDeletedAtIsNull(channel.getId()))
+                .thenReturn(Optional.of(channel));
         when(itemRepository.findByIdForUpdate(row.getId())).thenAnswer(invocation -> Optional.of(row));
         when(itemRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(postRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -146,6 +149,40 @@ class GrabberPostFactoryTransactionTest {
         assertThat(second.alreadyPublished()).isTrue();
         assertThat(second.postId()).isEqualTo(first.postId());
         verify(postRepository, times(1)).save(any());
+    }
+
+    @Test
+    void createsOnePostAndThirtyDistinctPublicationsEvenAfterAnApprovalRetry() {
+        grabberProperties.setMultiTargetEnabled(true);
+        var targets = new java.util.ArrayList<ChannelEntity>();
+        for (int i = 0; i < 30; i++) {
+            ChannelEntity target = new ChannelEntity();
+            target.setId(UUID.randomUUID());
+            target.setWorkspaceId(rule.getWorkspaceId());
+            target.setNetwork("vk");
+            target.setStatus(i < 28 ? "active" : "reauth_required");
+            targets.add(target);
+        }
+        var ids = targets.stream().map(ChannelEntity::getId).toList();
+        rule.setTargetChannelIds(ids);
+        row.setTargetChannelIds(ids);
+        when(channelRepository.findAllById(ids)).thenReturn(targets);
+        when(mediaResolver.resolve(any(), any(), any(), any()))
+                .thenReturn(GrabberMediaResolver.Resolution.ok(List.of(), false));
+        var first = factory.publishItem(rule, detachedItem(), rule.getCreatedBy(), null, Instant.now());
+        var retry = factory.publishItem(rule, detachedItem(), rule.getCreatedBy(), null, Instant.now());
+        assertThat(retry.postId()).isEqualTo(first.postId());
+        assertThat(first.publicationIds()).hasSize(30).doesNotHaveDuplicates();
+        verify(postRepository).save(any());
+        verify(postVariantRepository, times(30)).save(any());
+        var captor = org.mockito.ArgumentCaptor.forClass(ru.posts.persistence.entity.PublicationEntity.class);
+        verify(publicationRepository, times(30)).save(captor.capture());
+        assertThat(captor.getAllValues())
+                .filteredOn(pub -> "failed_permanent".equals(pub.getState()))
+                .hasSize(2);
+        assertThat(captor.getAllValues())
+                .extracting(pub -> pub.getIdempotencyKey())
+                .doesNotHaveDuplicates();
     }
 
     private GrabberItemEntity detachedItem() {
