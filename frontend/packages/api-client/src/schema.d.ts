@@ -4755,6 +4755,7 @@ export interface components {
             sourcesScanned?: number;
             /** Format: date-time */
             startedAt?: string;
+            /** @description queued, running, succeeded, succeeded_partial, failed */
             status?: string;
             traceId?: string;
             trigger?: string;

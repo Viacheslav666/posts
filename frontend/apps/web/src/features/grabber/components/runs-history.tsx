@@ -63,7 +63,12 @@ export function RunsHistory({ workspaceId, ruleId }: RunsHistoryProps) {
                       : t('emptyCell')}
                   </td>
                   <td className="px-2 py-2">{triggerLabel(run.trigger, t)}</td>
-                  <td className="px-2 py-2">{statusLabel(run.status, t)}</td>
+                  <td className="px-2 py-2">
+                    <div>{statusLabel(run.status, t)}</div>
+                    {run.errorMessage ? (
+                      <div className="mt-1 text-xs text-muted-foreground">{run.errorMessage}</div>
+                    ) : null}
+                  </td>
                   <td className="px-2 py-2">{run.itemsNew ?? 0}</td>
                   <td className="px-2 py-2">{run.itemsDeduped ?? 0}</td>
                 </tr>
@@ -91,6 +96,8 @@ function statusLabel(
   t: ReturnType<typeof useTranslations<'grabber.runs'>>,
 ): string {
   switch (status) {
+    case 'queued':
+      return t('statusQueued');
     case 'running':
       return t('statusRunning');
     case 'succeeded':

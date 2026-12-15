@@ -12,9 +12,10 @@ public final class GrabberSourceStatus {
     public static final String MALFORMED = "malformed";
     public static final String LAGGING = "lagging";
     public static final String TRANSIENT = "transient";
+    public static final String ANCHORED = "anchored";
 
-    public static final String TOKEN_MISSING_REASON =
-            "Нет ключа VK для чтения источников. Подключите сервисный ключ или переподключите канал.";
+    public static final String TOKEN_MISSING_REASON = "Ключ чтения VK не настроен";
+    public static final String ANCHOR_SAVED_REASON = "Начальная точка сохранена";
 
     private GrabberSourceStatus() {}
 
@@ -32,6 +33,7 @@ public final class GrabberSourceStatus {
             case MALFORMED -> "VK вернул некорректный ответ";
             case LAGGING -> "Проверка не успела догнать стену";
             case TRANSIENT -> "VK временно недоступен";
+            case ANCHORED -> ANCHOR_SAVED_REASON;
             default -> "Источник не проверен";
         };
     }

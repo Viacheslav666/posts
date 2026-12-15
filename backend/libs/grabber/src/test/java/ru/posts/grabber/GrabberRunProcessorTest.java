@@ -223,7 +223,8 @@ class GrabberRunProcessorTest {
                 settings,
                 checkpoints,
                 runSources,
-                properties);
+                properties,
+                (runId, attempt) -> true);
     }
 
     @Test
@@ -238,6 +239,9 @@ class GrabberRunProcessorTest {
         assertThat(first.getStatus()).isEqualTo("succeeded");
         assertThat(storedItems).isEmpty();
         assertThat(storedCheckpoints.get("-123").getHeadPostId()).isEqualTo(20L);
+        assertThat(storedCheckpoints.get("-123").isAnchored()).isTrue();
+        assertThat(storedSources.getFirst().getStatus()).isEqualTo(GrabberSourceStatus.ANCHORED);
+        assertThat(storedSources.getFirst().getReason()).isEqualTo(GrabberSourceStatus.ANCHOR_SAVED_REASON);
         verify(posts, never()).publishItem(any(), any(), any(), any(), any(), anyInt());
 
         wallBySource.put("-123", postsBetween(1, 45));
@@ -352,12 +356,13 @@ class GrabberRunProcessorTest {
 
         assertThat(run.getStatus()).isEqualTo("failed");
         assertThat(run.getErrorCode()).isEqualTo("grabber_token_missing");
-        assertThat(run.getErrorMessage()).contains("Нет ключа VK для чтения источников");
+        assertThat(run.getErrorMessage()).isEqualTo(GrabberSourceStatus.TOKEN_MISSING_REASON);
         assertThat(rule.getConsecutiveFailures()).isZero();
         assertThat(rule.getStatus()).isEqualTo("active");
         assertThat(storedItems).isEmpty();
         assertThat(storedSources).allMatch(source -> GrabberSourceStatus.NOT_CHECKED.equals(source.getStatus()));
-        assertThat(storedSources.getFirst().getReason()).contains("Нет ключа VK");
+        assertThat(storedSources.getFirst().getReason()).isEqualTo(GrabberSourceStatus.TOKEN_MISSING_REASON);
+        verify(walls, never()).fetchPageWithRetry(any(), any(), anyInt(), anyInt());
     }
 
     @Test

@@ -143,11 +143,14 @@ posts:
 
   grabber:
     website-enabled: true
+    read:
+      transport: rabbit
     postponed-repost:
       enabled: false
     vk:
       base-url: ${POSTS_VK_API_BASE_URL:https://api.vk.com}
       api-version: "5.199"
+      account-token-fallback: false
     ssrf:
       connect-timeout-ms: 3000
       read-timeout-ms: 10000

@@ -14,6 +14,7 @@ public class SchedulerProperties {
     private long reaperIntervalMs = 30_000;
     private long outboxRelayIntervalMs = 1000;
     private int outboxRelayBatchSize = 200;
+    private int grabberOutboxMaxAttempts = 5;
 
     public int batchSize() {
         return batchSize;
@@ -77,5 +78,13 @@ public class SchedulerProperties {
 
     public void setOutboxRelayBatchSize(int outboxRelayBatchSize) {
         this.outboxRelayBatchSize = outboxRelayBatchSize;
+    }
+
+    public int grabberOutboxMaxAttempts() {
+        return grabberOutboxMaxAttempts;
+    }
+
+    public void setGrabberOutboxMaxAttempts(int grabberOutboxMaxAttempts) {
+        this.grabberOutboxMaxAttempts = grabberOutboxMaxAttempts;
     }
 }

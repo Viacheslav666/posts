@@ -18,6 +18,7 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import ru.posts.grabber.log.GrabberLogRedactor;
 import ru.posts.grabber.ssrf.SafeHttpFetcher;
 import ru.posts.grabber.ssrf.SsrfBlockedException;
 import ru.posts.grabber.ssrf.SsrfGuard;
@@ -64,9 +65,10 @@ public class VkMediaClient {
             return fetcher.fetch(url, Set.of(), ssrfProperties.getAllowedHosts(), maxBytes)
                     .body();
         } catch (SafeHttpFetcher.ResponseTooLargeException ex) {
-            throw new MediaException("too_large", ex.getMessage(), ex);
+            throw new MediaException("too_large", GrabberLogRedactor.redact(ex.getMessage()), ex);
         } catch (RuntimeException ex) {
-            throw new MediaException("download_failed", UrlRedactor.stripQuery(ex.getMessage()), ex);
+            throw new MediaException(
+                    "download_failed", GrabberLogRedactor.redact(UrlRedactor.stripQuery(ex.getMessage())), ex);
         }
     }
 
@@ -152,7 +154,9 @@ public class VkMediaClient {
                     .body(JsonNode.class);
         } catch (RestClientException ex) {
             throw new MediaException(
-                    "vk_unavailable", "VK " + method + " failed: " + UrlRedactor.stripQuery(ex.getMessage()), ex);
+                    "vk_unavailable",
+                    "VK " + method + " failed: " + GrabberLogRedactor.redact(UrlRedactor.stripQuery(ex.getMessage())),
+                    ex);
         }
         if (body == null) {
             throw new MediaException("vk_error", "VK " + method + " returned empty response");
@@ -193,7 +197,9 @@ public class VkMediaClient {
                     .body(String.class);
         } catch (RestClientException ex) {
             throw new MediaException(
-                    "upload_failed", "VK upload failed: " + UrlRedactor.stripQuery(ex.getMessage()), ex);
+                    "upload_failed",
+                    "VK upload failed: " + GrabberLogRedactor.redact(UrlRedactor.stripQuery(ex.getMessage())),
+                    ex);
         }
         if (raw == null || raw.isBlank()) {
             return null;

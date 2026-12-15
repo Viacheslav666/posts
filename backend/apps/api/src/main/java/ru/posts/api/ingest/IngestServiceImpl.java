@@ -9,8 +9,6 @@ import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -28,19 +26,20 @@ import ru.posts.api.workspace.AuditRecorder;
 import ru.posts.api.workspace.WorkspaceAccessService;
 import ru.posts.api.workspace.WorkspaceMembership;
 import ru.posts.common.uuid.UuidV7;
-import ru.posts.grabber.GrabberRunProcessor;
 import ru.posts.grabber.config.GrabberConfigSupport;
 import ru.posts.grabber.config.GrabberProperties;
 import ru.posts.grabber.config.SourceIdNormalizer;
 import ru.posts.grabber.export.GrabberHistoryExporter;
 import ru.posts.grabber.fetch.RssFetcher;
 import ru.posts.grabber.fetch.SourceCandidate;
-import ru.posts.grabber.fetch.VkWallFetcher;
 import ru.posts.grabber.fetch.WebsiteFetcher;
 import ru.posts.grabber.hash.ContentHasher;
+import ru.posts.grabber.log.GrabberLogRedactor;
 import ru.posts.grabber.media.UserAttachmentsSpec;
 import ru.posts.grabber.publish.GrabberChannelAccess;
 import ru.posts.grabber.publish.GrabberPostFactory;
+import ru.posts.grabber.read.GrabberReadException;
+import ru.posts.grabber.read.GrabberReadGateway;
 import ru.posts.grabber.ssrf.SsrfBlockedException;
 import ru.posts.grabber.ssrf.SsrfGuard;
 import ru.posts.grabber.ssrf.SsrfProperties;
@@ -48,13 +47,12 @@ import ru.posts.grabber.target.GrabberModeRestrictions;
 import ru.posts.grabber.target.GrabberPublishSchedule;
 import ru.posts.grabber.target.GrabberTargetGuard;
 import ru.posts.grabber.token.GrabberTokenProvider;
-import ru.posts.messaging.ingest.GrabberRunCommand;
-import ru.posts.messaging.topology.IngestTopology;
 import ru.posts.persistence.entity.AutomationRuleEntity;
 import ru.posts.persistence.entity.ChannelEntity;
 import ru.posts.persistence.entity.GrabberItemEntity;
 import ru.posts.persistence.entity.GrabberRunEntity;
 import ru.posts.persistence.entity.GrabberRunSourceEntity;
+import ru.posts.persistence.jdbc.GrabberRunQueueJdbc;
 import ru.posts.persistence.repository.AutomationRuleRepository;
 import ru.posts.persistence.repository.ChannelRepository;
 import ru.posts.persistence.repository.GrabberItemRepository;
@@ -81,16 +79,14 @@ public class IngestServiceImpl implements IngestService {
     private final AuditRecorder auditRecorder;
     private final IdempotencyService idempotencyService;
     private final PlanLimitService planLimitService;
-    private final GrabberRunProcessor runProcessor;
     private final GrabberPostFactory postFactory;
     private final RssFetcher rssFetcher;
     private final WebsiteFetcher websiteFetcher;
-    private final VkWallFetcher vkWallFetcher;
+    private final GrabberReadGateway readGateway;
     private final GrabberTokenProvider tokenProvider;
-    private final ObjectProvider<RabbitTemplate> rabbitTemplate;
+    private final GrabberRunQueueJdbc runQueue;
     private final SsrfProperties ssrfProperties;
     private final GrabberProperties grabberProperties;
-    private final boolean inlineRuns;
 
     public IngestServiceImpl(
             AutomationRuleRepository ruleRepository,
@@ -102,17 +98,14 @@ public class IngestServiceImpl implements IngestService {
             AuditRecorder auditRecorder,
             IdempotencyService idempotencyService,
             PlanLimitService planLimitService,
-            GrabberRunProcessor runProcessor,
             GrabberPostFactory postFactory,
             RssFetcher rssFetcher,
             WebsiteFetcher websiteFetcher,
-            VkWallFetcher vkWallFetcher,
+            GrabberReadGateway readGateway,
             GrabberTokenProvider tokenProvider,
-            ObjectProvider<RabbitTemplate> rabbitTemplate,
+            GrabberRunQueueJdbc runQueue,
             SsrfProperties ssrfProperties,
-            GrabberProperties grabberProperties,
-            @org.springframework.beans.factory.annotation.Value("${posts.grabber.inline-runs:true}")
-                    boolean inlineRuns) {
+            GrabberProperties grabberProperties) {
         this.ruleRepository = ruleRepository;
         this.runRepository = runRepository;
         this.runSourceRepository = runSourceRepository;
@@ -122,16 +115,14 @@ public class IngestServiceImpl implements IngestService {
         this.auditRecorder = auditRecorder;
         this.idempotencyService = idempotencyService;
         this.planLimitService = planLimitService;
-        this.runProcessor = runProcessor;
         this.postFactory = postFactory;
         this.rssFetcher = rssFetcher;
         this.websiteFetcher = websiteFetcher;
-        this.vkWallFetcher = vkWallFetcher;
+        this.readGateway = readGateway;
         this.tokenProvider = tokenProvider;
-        this.rabbitTemplate = rabbitTemplate;
+        this.runQueue = runQueue;
         this.ssrfProperties = ssrfProperties;
         this.grabberProperties = grabberProperties;
-        this.inlineRuns = inlineRuns;
     }
 
     @Override
@@ -439,26 +430,9 @@ public class IngestServiceImpl implements IngestService {
                     "Manual run rate limit: at most once per 5 minutes");
         }
 
-        GrabberRunEntity run = new GrabberRunEntity();
-        run.setId(UuidV7.generate());
-        run.setRuleId(rule.getId());
-        run.setWorkspaceId(rule.getWorkspaceId());
-        run.setTrigger("manual");
-        run.setStatus("running");
-        run.setStartedAt(Instant.now());
-        run.setTraceId(UuidV7.generate().toString());
-        runRepository.save(run);
-
-        if (inlineRuns || rabbitTemplate.getIfAvailable() == null) {
-            run = runProcessor.process(rule.getId(), run.getId(), "manual", run.getTraceId());
-        } else {
-            rabbitTemplate
-                    .getObject()
-                    .convertAndSend(
-                            IngestTopology.INGEST_EXCHANGE,
-                            IngestTopology.GRABBER_ROUTING_KEY,
-                            new GrabberRunCommand(rule.getId(), run.getId(), "manual", run.getTraceId()));
-        }
+        GrabberRunQueueJdbc.QueuedRun queued =
+                runQueue.enqueue(rule.getId(), rule.getWorkspaceId(), "manual", Instant.now());
+        GrabberRunEntity run = runRepository.findById(queued.runId()).orElseThrow();
         auditRecorder.record(
                 rule.getWorkspaceId(),
                 userId,
@@ -704,17 +678,10 @@ public class IngestServiceImpl implements IngestService {
                 candidates = websiteFetcher.fetch(request.websiteUrls(), request.websiteSelector());
             } else {
                 List<String> ids = SourceIdNormalizer.requireValid(request.sourceIds(), 50);
-                String token = tokenProvider
-                        .resolveVkToken(workspaceId, null)
-                        .orElseThrow(() -> new ApiException(
-                                HttpStatus.UNPROCESSABLE_ENTITY,
-                                ProblemCodes.INGEST_SOURCE_UNREACHABLE,
-                                "No VK token"));
-                candidates = new ArrayList<>();
-                for (String id : ids) {
-                    candidates.addAll(vkWallFetcher.fetch(id, token, limit));
-                }
+                candidates = new ArrayList<>(readGateway.preview(workspaceId, null, ids, limit));
             }
+        } catch (GrabberReadException ex) {
+            throw readFailure(ex);
         } catch (SsrfBlockedException ex) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.INGEST_SSRF_BLOCKED, ex.getMessage());
         } catch (IllegalArgumentException ex) {
@@ -725,7 +692,7 @@ public class IngestServiceImpl implements IngestService {
             throw new ApiException(
                     HttpStatus.UNPROCESSABLE_ENTITY,
                     ProblemCodes.INGEST_SOURCE_UNREACHABLE,
-                    ex.getMessage() == null ? "Source unreachable" : ex.getMessage());
+                    ex.getMessage() == null ? "Source unreachable" : GrabberLogRedactor.redact(ex.getMessage()));
         }
         List<IngestDtos.GrabberItem> items = candidates.stream()
                 .limit(limit)
@@ -1103,30 +1070,23 @@ public class IngestServiceImpl implements IngestService {
         if (!needsLookup) {
             return;
         }
-        String token = tokenProvider.resolveVkToken(workspaceId, channelId).orElse("");
-        if (token.isBlank()) {
-            throw new ApiException(
-                    HttpStatus.UNPROCESSABLE_ENTITY,
-                    ProblemCodes.VALIDATION_FAILED,
-                    "Нет ключа VK, чтобы проверить источник");
-        }
         try {
-            List<String> resolved = new ArrayList<>();
-            for (String id : ids) {
-                String owner;
-                if (id != null && id.matches("-?\\d+")) {
-                    owner = id.startsWith("-") ? id : "-" + id;
-                } else {
-                    owner = vkWallFetcher.resolveCommunityOwnerId(id, token);
-                }
-                if (!resolved.contains(owner)) {
-                    resolved.add(owner);
-                }
-            }
-            config.put("source_ids", resolved);
+            config.put("source_ids", readGateway.resolve(workspaceId, channelId, ids));
+        } catch (GrabberReadException ex) {
+            throw readFailure(ex);
         } catch (IllegalArgumentException ex) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.VALIDATION_FAILED, ex.getMessage());
         }
+    }
+
+    private static ApiException readFailure(GrabberReadException ex) {
+        String code = "grabber_token_missing".equals(ex.code())
+                ? ProblemCodes.VALIDATION_FAILED
+                : ProblemCodes.INGEST_SOURCE_UNREACHABLE;
+        if ("grabber_read_unavailable".equals(ex.code())) {
+            return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, ex.code(), ex.getMessage());
+        }
+        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, code, ex.getMessage());
     }
 
     private IngestDtos.GrabberItem toItemDto(GrabberItemEntity item) {

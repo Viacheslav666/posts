@@ -1599,6 +1599,7 @@
       "deduped": "Дедуп",
       "sources": "Источники",
       "statusRunning": "Выполняется",
+      "statusQueued": "В очереди",
       "statusSucceeded": "Успешно",
       "statusPartial": "Частично",
       "statusFailed": "Ошибка",

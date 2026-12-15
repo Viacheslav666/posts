@@ -90,7 +90,6 @@ class GrabberQa12IntegrationTest {
     @DynamicPropertySource
     static void grabberProps(DynamicPropertyRegistry registry) {
         registry.add("posts.grabber.vk.base-url", wireMock::baseUrl);
-        registry.add("posts.grabber.inline-runs", () -> "true");
         registry.add("posts.grabber.vk.access-token", () -> "test-token");
         registry.add("posts.grabber.ssrf.allowed-hosts", () -> "localhost,127.0.0.1");
     }
@@ -133,6 +132,9 @@ class GrabberQa12IntegrationTest {
 
     @Autowired
     GrabberRunProcessor runProcessor;
+
+    @Autowired
+    GrabberQueuedRunDrainer drainer;
 
     @Autowired
     PlanRepository planRepository;
@@ -190,7 +192,7 @@ class GrabberQa12IntegrationTest {
                         .header("Authorization", bearer(fx.token))
                         .header("Idempotency-Key", "run-" + UUID.randomUUID()))
                 .andExpect(status().isAccepted())
-                .andExpect(jsonPath("$.itemsNew").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+                .andExpect(jsonPath("$.status").value("queued"));
 
         mockMvc.perform(post("/api/v1/ingest/rules/" + ruleId + "/runs")
                         .with(csrf())
@@ -198,6 +200,7 @@ class GrabberQa12IntegrationTest {
                         .header("Idempotency-Key", "run-" + UUID.randomUUID()))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("ingest_rate_limited"));
+        drainer.drain();
 
         GrabberRunEntity second = runProcessor.process(ruleId, null, "scheduled", "trace-dedup");
         assertThat(second.getItemsNew()).isZero();

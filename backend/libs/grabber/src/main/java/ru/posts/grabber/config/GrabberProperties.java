@@ -1,5 +1,6 @@
 package ru.posts.grabber.config;
 
+import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "posts.grabber")
@@ -14,6 +15,9 @@ public class GrabberProperties {
 
     /** Rewrite provider. Disabled until {@code posts.grabber.ai.enabled=true}. No API keys live here. */
     private final Ai ai = new Ai();
+
+    /** How long a worker may hold a scan before another worker may resume it. */
+    private Duration runLease = Duration.ofMinutes(15);
 
     /**
      * wall.post {@code action_button} is not a documented parameter we can verify from CI. Off until
@@ -53,6 +57,14 @@ public class GrabberProperties {
 
     public Ai getAi() {
         return ai;
+    }
+
+    public Duration getRunLease() {
+        return runLease == null ? Duration.ofMinutes(15) : runLease;
+    }
+
+    public void setRunLease(Duration runLease) {
+        this.runLease = runLease == null ? Duration.ofMinutes(15) : runLease;
     }
 
     public ActionButton getActionButton() {

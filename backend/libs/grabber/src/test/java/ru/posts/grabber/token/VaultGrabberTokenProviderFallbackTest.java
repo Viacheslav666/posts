@@ -27,12 +27,20 @@ class VaultGrabberTokenProviderFallbackTest {
     }
 
     @Test
-    void missingServiceKeyFallsBackToChannelTokenForReading() {
+    void missingServiceKeyDoesNotReadWithTheChannelToken() {
         Fixture fixture = fixture("", "user-token");
 
         assertThat(fixture.provider.resolveVkToken(fixture.workspaceId, fixture.channelId))
-                .contains("user-token");
+                .isEmpty();
         assertThat(fixture.provider.resolveTargetUploadToken(fixture.workspaceId, fixture.channelId))
+                .contains("user-token");
+    }
+
+    @Test
+    void explicitAccountFallbackStillReadsWithTheChannelToken() {
+        Fixture fixture = fixture("", "user-token", true);
+
+        assertThat(fixture.provider.resolveVkToken(fixture.workspaceId, fixture.channelId))
                 .contains("user-token");
     }
 
@@ -47,6 +55,10 @@ class VaultGrabberTokenProviderFallbackTest {
     }
 
     private static Fixture fixture(String serviceKey, String userToken) {
+        return fixture(serviceKey, userToken, false);
+    }
+
+    private static Fixture fixture(String serviceKey, String userToken, boolean accountTokenFallback) {
         UUID channelId = UUID.randomUUID();
         UUID accountId = UUID.randomUUID();
         UUID workspaceId = UUID.randomUUID();
@@ -66,7 +78,8 @@ class VaultGrabberTokenProviderFallbackTest {
                 accounts,
                 mock(WorkspaceDataKeyRepository.class),
                 mock(TokenCryptoService.class),
-                refresher);
+                refresher,
+                accountTokenFallback);
         return new Fixture(provider, workspaceId, channelId);
     }
 
