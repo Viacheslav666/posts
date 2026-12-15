@@ -101,16 +101,18 @@ public class RemoteActionProcessor {
             return true;
         }
 
-        RateLimitDecision decision = rateLimiter.tryAcquire(
-                claim.network(),
-                claim.channelId() == null ? null : claim.channelId().toString(),
-                claim.externalChannelId());
-        if (!decision.allowed()) {
-            Instant next = Instant.now().plus(decision.waitTime());
-            transactionTemplate.executeWithoutResult(status ->
-                    lifecycleJdbc.markFailedRetryable(claim.id(), claim.runAt(), next, "rate_limited", "waiting"));
-            metrics.recordRemoteAction(claim.network(), claim.kind(), "rate_limited");
-            return true;
+        if (!"vk".equals(claim.network())) {
+            RateLimitDecision decision = rateLimiter.tryAcquire(
+                    claim.network(),
+                    claim.channelId() == null ? null : claim.channelId().toString(),
+                    claim.externalChannelId());
+            if (!decision.allowed()) {
+                Instant next = Instant.now().plus(decision.waitTime());
+                transactionTemplate.executeWithoutResult(status ->
+                        lifecycleJdbc.markFailedRetryable(claim.id(), claim.runAt(), next, "rate_limited", "waiting"));
+                metrics.recordRemoteAction(claim.network(), claim.kind(), "rate_limited");
+                return true;
+            }
         }
 
         ModerationTarget target = parseTarget(claim.targetJson());
@@ -381,10 +383,14 @@ public class RemoteActionProcessor {
         if (errorClass == ErrorClass.RATE_LIMITED) {
             Duration wait = retryAfter == null ? Duration.ofSeconds(5) : retryAfter;
             if (wait.compareTo(Duration.ofSeconds(30)) >= 0) {
+                String limitKey = "vk".equals(claim.network())
+                        ? channelAccessResolver.rateLimitKey(claim.channelId())
+                        : (claim.channelId() == null ? null : claim.channelId().toString());
+                String chatKey = "vk".equals(claim.network()) ? null : claim.externalChannelId();
                 rateLimiter.penalize(
                         claim.network(),
-                        claim.channelId() == null ? null : claim.channelId().toString(),
-                        claim.externalChannelId(),
+                        limitKey,
+                        chatKey,
                         wait.compareTo(Duration.ofHours(1)) > 0 ? Duration.ofHours(1) : wait);
             }
             Instant next = Instant.now().plus(wait);

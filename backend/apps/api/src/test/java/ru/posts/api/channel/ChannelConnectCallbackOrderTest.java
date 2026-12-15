@@ -51,7 +51,8 @@ class ChannelConnectCallbackOrderTest {
                 new ChannelProperties(),
                 mock(VkSocialAccountTokenRefreshService.class),
                 mock(AuditRecorder.class),
-                mock(OutboxRepository.class));
+                mock(OutboxRepository.class),
+                mock(ru.posts.persistence.repository.PublicationRepository.class));
     }
 
     @Test

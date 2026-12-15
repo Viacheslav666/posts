@@ -10,13 +10,24 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
+import ru.posts.api.error.ApiException;
+import ru.posts.api.error.ProblemCodes;
+import ru.posts.social.api.ApiCallThrottle;
+import ru.posts.social.api.ChannelContext;
+import ru.posts.social.api.ErrorClass;
+import ru.posts.social.api.Network;
+import ru.posts.social.api.SocialApiException;
 
 /** HTTP client for OAuth / permission checks against social APIs or the QA emulator. */
 @Component
@@ -27,9 +38,22 @@ public class SocialConnectClient {
     private final RestClient socialClient;
     private final RestClient vkApiClient;
     private final ChannelProperties properties;
+    private final ApiCallThrottle vkThrottle;
 
     public SocialConnectClient(ChannelProperties properties) {
+        this(properties, ApiCallThrottle.NONE);
+    }
+
+    @Autowired
+    public SocialConnectClient(ChannelProperties properties, ObjectProvider<ApiCallThrottle> vkThrottle) {
+        this(
+                properties,
+                vkThrottle == null ? ApiCallThrottle.NONE : vkThrottle.getIfAvailable(() -> ApiCallThrottle.NONE));
+    }
+
+    SocialConnectClient(ChannelProperties properties, ApiCallThrottle vkThrottle) {
         this.properties = properties;
+        this.vkThrottle = vkThrottle == null ? ApiCallThrottle.NONE : vkThrottle;
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
         factory.setReadTimeout(Duration.ofSeconds(15));
         this.socialClient = RestClient.builder()
@@ -87,7 +111,7 @@ public class SocialConnectClient {
         }
         OAuthToken token = parseOAuth(body, "vk");
         if (token.displayName() == null || token.displayName().startsWith("vk-user-")) {
-            String name = fetchVkUserDisplayName(token.accessToken());
+            String name = fetchVkUserDisplayName(token.accessToken(), vkUserKey(token.externalUserId()));
             if (name != null) {
                 return new OAuthToken(
                         token.accessToken(),
@@ -123,23 +147,53 @@ public class SocialConnectClient {
     }
 
     public List<RemoteChannel> listVkAdminTargets(String accessToken) {
-        JsonNode body = properties.vkIdMode()
-                ? vkApiForm("/method/groups.get", vkGroupsParams(accessToken))
-                : socialClient
-                        .get()
-                        .uri(uriBuilder -> uriBuilder
-                                .path("/method/groups.get")
-                                .queryParam("access_token", accessToken)
-                                .queryParam("extended", "1")
-                                .queryParam("filter", "admin")
-                                .build())
-                        .retrieve()
-                        .body(JsonNode.class);
-        List<RemoteChannel> channels = parseVkGroups(body);
+        return listVkAdminTargets(accessToken, null);
+    }
+
+    public List<RemoteChannel> listVkAdminTargets(String accessToken, String rateLimitKey) {
+        List<RemoteChannel> channels = new ArrayList<>();
+        int offset = 0;
+        int reportedTotal = Integer.MAX_VALUE;
+        while (channels.size() < ChannelTechnicalLimit.MAX && offset < reportedTotal) {
+            final int pageOffset = offset;
+            acquireVk(rateLimitKey, "groups.get");
+            JsonNode body = properties.vkIdMode()
+                    ? vkApiForm("/method/groups.get", vkGroupsPageParams(accessToken, pageOffset))
+                    : socialClient
+                            .get()
+                            .uri(uriBuilder -> uriBuilder
+                                    .path("/method/groups.get")
+                                    .queryParam("access_token", accessToken)
+                                    .queryParam("extended", "1")
+                                    .queryParam("filter", "admin")
+                                    .queryParam("count", "1000")
+                                    .queryParam("offset", Integer.toString(pageOffset))
+                                    .build())
+                            .retrieve()
+                            .body(JsonNode.class);
+            int count = body == null ? 0 : body.path("response").path("count").asInt(0);
+            if (count > 0) {
+                reportedTotal = count;
+            }
+            List<RemoteChannel> page = parseVkGroups(body);
+            if (page.isEmpty()) {
+                break;
+            }
+            for (RemoteChannel channel : page) {
+                if (channels.size() >= ChannelTechnicalLimit.MAX) {
+                    break;
+                }
+                channels.add(channel);
+            }
+            offset += page.size();
+            if (page.size() < 1000) {
+                break;
+            }
+        }
         if (properties.vkIdMode() && channels.stream().noneMatch(c -> "profile".equals(c.type()))) {
-            String profileName = fetchVkUserDisplayName(accessToken);
+            String profileName = fetchVkUserDisplayName(accessToken, rateLimitKey);
             if (profileName != null) {
-                String userId = fetchVkUserId(accessToken);
+                String userId = fetchVkUserId(accessToken, rateLimitKey);
                 if (userId != null) {
                     channels.add(new RemoteChannel(userId, "profile", profileName, null, null, true, null));
                 }
@@ -268,11 +322,54 @@ public class SocialConnectClient {
         }
     }
 
+    public record VkCallResult(boolean ok, Integer errorCode, String errorMsg) {}
+
+    public VkCallResult callVk(String method, Map<String, String> params) {
+        return callVk(method, params, null);
+    }
+
+    public VkCallResult callVk(String method, Map<String, String> params, String rateLimitKey) {
+        acquireVk(rateLimitKey, method);
+        try {
+            JsonNode body = properties.vkIdMode()
+                    ? vkApiForm("/method/" + method, params)
+                    : socialClient
+                            .get()
+                            .uri(uriBuilder -> {
+                                var builder = uriBuilder.path("/method/" + method);
+                                params.forEach(builder::queryParam);
+                                return builder.build();
+                            })
+                            .retrieve()
+                            .body(JsonNode.class);
+            if (body == null) {
+                return new VkCallResult(false, null, "пустой ответ");
+            }
+            if (body.has("error")) {
+                JsonNode error = body.get("error");
+                int code = error.path("error_code").asInt(0);
+                return new VkCallResult(
+                        false, code == 0 ? null : code, error.path("error_msg").asText(""));
+            }
+            return new VkCallResult(true, null, null);
+        } catch (ApiException ex) {
+            throw ex;
+        } catch (RestClientResponseException ex) {
+            return new VkCallResult(
+                    false,
+                    ex.getStatusCode().value() == 401 ? 5 : null,
+                    "http " + ex.getStatusCode().value());
+        } catch (RuntimeException ex) {
+            return new VkCallResult(false, null, "сеть");
+        }
+    }
+
     public boolean probeToken(String network, String accessToken, String externalId) {
         try {
             return switch (network) {
                 case "vk" -> {
                     boolean profile = isVkProfile(externalId);
+                    acquireVk(externalId, profile ? "users.get" : "groups.getById");
                     JsonNode body = properties.vkIdMode()
                             ? vkApiForm(
                                     profile ? "/method/users.get" : "/method/groups.getById",
@@ -328,7 +425,10 @@ public class SocialConnectClient {
                 case "max" -> checkMax(accessToken, externalId).ok();
                 default -> false;
             };
+        } catch (ApiException ex) {
+            throw ex;
         } catch (RuntimeException ex) {
+            log.warn("Permission probe failed for {}: {}", network, ex.toString());
             return false;
         }
     }
@@ -362,16 +462,15 @@ public class SocialConnectClient {
                 + enc("VALUABLE_ACCESS;LONG_ACCESS_TOKEN;GROUP_CONTENT");
     }
 
-    private Map<String, String> vkGroupsParams(String accessToken) {
-        return Map.of(
-                "access_token",
-                accessToken,
-                "v",
-                properties.vkApiVersion(),
-                "extended",
-                "1",
-                "filter",
-                properties.vkIdMode() ? "admin,editor" : "admin");
+    private Map<String, String> vkGroupsPageParams(String accessToken, int offset) {
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("access_token", accessToken);
+        params.put("v", properties.vkApiVersion());
+        params.put("extended", "1");
+        params.put("filter", properties.vkIdMode() ? "admin,editor" : "admin");
+        params.put("count", "1000");
+        params.put("offset", Integer.toString(offset));
+        return params;
     }
 
     private JsonNode vkApiForm(String path, Map<String, String> fields) {
@@ -437,8 +536,9 @@ public class SocialConnectClient {
         }
     }
 
-    private String fetchVkUserDisplayName(String accessToken) {
+    private String fetchVkUserDisplayName(String accessToken, String rateLimitKey) {
         try {
+            acquireVk(rateLimitKey, "users.get");
             JsonNode body = vkApiForm(
                     "/method/users.get",
                     Map.of("access_token", accessToken, "v", properties.vkApiVersion(), "fields", "photo_100"));
@@ -464,13 +564,16 @@ public class SocialConnectClient {
                 return first;
             }
             return first + " " + last;
+        } catch (ApiException ex) {
+            throw ex;
         } catch (RuntimeException ex) {
             return null;
         }
     }
 
-    private String fetchVkUserId(String accessToken) {
+    private String fetchVkUserId(String accessToken, String rateLimitKey) {
         try {
+            acquireVk(rateLimitKey, "users.get");
             JsonNode body =
                     vkApiForm("/method/users.get", Map.of("access_token", accessToken, "v", properties.vkApiVersion()));
             if (body == null || body.has("error") || !body.path("response").isArray()) {
@@ -479,9 +582,46 @@ public class SocialConnectClient {
             JsonNode user =
                     body.path("response").size() > 0 ? body.path("response").get(0) : null;
             return user == null ? null : user.path("id").asText(null);
+        } catch (ApiException ex) {
+            throw ex;
         } catch (RuntimeException ex) {
             return null;
         }
+    }
+
+    private void acquireVk(String rateLimitKey, String method) {
+        ChannelContext ctx = vkThrottleContext(rateLimitKey);
+        try {
+            vkThrottle.beforeMethod(ctx, method);
+        } catch (SocialApiException ex) {
+            if (ex.errorClass() != ErrorClass.RATE_LIMITED) {
+                throw ex;
+            }
+            throw new ApiException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    ProblemCodes.RATE_LIMITED,
+                    "Слишком много запросов к VK. Повторите через несколько секунд.");
+        }
+    }
+
+    private static ChannelContext vkThrottleContext(String rateLimitKey) {
+        if (rateLimitKey == null || rateLimitKey.isBlank()) {
+            return new ChannelContext(null, null, null, null, Network.VK);
+        }
+        try {
+            UUID accountId = UUID.fromString(rateLimitKey);
+            return new ChannelContext(
+                    null, null, null, null, Network.VK, null, null, null, accountId, java.util.Set.of());
+        } catch (IllegalArgumentException ex) {
+            return new ChannelContext(null, null, rateLimitKey, null, Network.VK);
+        }
+    }
+
+    static String vkUserKey(String externalUserId) {
+        if (externalUserId == null || externalUserId.isBlank()) {
+            return null;
+        }
+        return "vk-user:" + externalUserId;
     }
 
     private OAuthToken parseOAuth(JsonNode body, String network) {

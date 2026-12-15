@@ -4684,6 +4684,7 @@ paths:
           - pending_approval
           - approved
           - scheduled
+          - queued
           - publishing
           - published
           - partially_published
@@ -5784,6 +5785,63 @@ paths:
                 $ref: "#/components/schemas/ProblemDetail"
           description: Stub — not implemented yet (BE-3)
       summary: Re-check channel token and permissions (US-3.5)
+      tags:
+      - Channels
+  /api/v1/channels/{channelId}/diagnostics:
+    get:
+      operationId: channelsDiagnosticsGet
+      parameters:
+      - in: path
+        name: channelId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Channel connection diagnostics from stored data
       tags:
       - Channels
   /api/v1/channels/{channelId}/event-subscription:
@@ -10199,6 +10257,7 @@ paths:
           - pending_approval
           - approved
           - scheduled
+          - queued
           - publishing
           - published
           - partially_published
@@ -17170,6 +17229,7 @@ components:
           - pending_approval
           - approved
           - scheduled
+          - queued
           - publishing
           - published
           - partially_published
@@ -17278,6 +17338,8 @@ components:
         checkedAt:
           type: string
           format: date-time
+        diagnostics:
+          $ref: "#/components/schemas/ChannelDiagnostics"
         status:
           type: string
           description: Channel connection status
@@ -17366,6 +17428,28 @@ components:
           description: Bot deep-link for tg/max when applicable
         state:
           type: string
+    ChannelDiagnostics:
+      type: object
+      properties:
+        connectionStatus:
+          type: string
+        lastError:
+          type: string
+        lastSuccessfulPublicationAt:
+          type: string
+          format: date-time
+        permissions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChannelPermissionCheck"
+        photoProbeRan:
+          type: boolean
+        publishingAvailability:
+          type: string
+        reauthRecommended:
+          type: boolean
+        verifiedSummary:
+          type: string
     ChannelPage:
       type: object
       properties:
@@ -17377,10 +17461,24 @@ components:
             $ref: "#/components/schemas/Channel"
         nextCursor:
           type: string
+        notice:
+          type: string
+          description: Notice when bulk connect stopped at the tariff limit
         workspaceId:
           type: string
           format: uuid
           description: Workspace context after channel connect (static VK callback)
+    ChannelPermissionCheck:
+      type: object
+      properties:
+        granted:
+          type: boolean
+        note:
+          type: string
+        requiredForText:
+          type: boolean
+        scope:
+          type: string
     ChannelPreference:
       type: object
       properties:
@@ -18856,6 +18954,7 @@ components:
           - pending_approval
           - approved
           - scheduled
+          - queued
           - publishing
           - published
           - partially_published
@@ -19657,6 +19756,7 @@ components:
           - pending_approval
           - approved
           - scheduled
+          - queued
           - publishing
           - published
           - partially_published
@@ -20089,9 +20189,14 @@ components:
         postId:
           type: string
           format: uuid
+        providerMethod:
+          type: string
+          description: "VK method that failed, when known"
         publishedAt:
           type: string
           format: date-time
+        recommendation:
+          type: string
         remotePostId:
           type: string
         remoteUrl:

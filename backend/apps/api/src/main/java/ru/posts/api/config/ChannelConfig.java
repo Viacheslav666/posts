@@ -3,6 +3,7 @@ package ru.posts.api.config;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -12,7 +13,10 @@ import ru.posts.api.channel.ChannelProperties;
 import ru.posts.api.channel.IngestPublisher;
 import ru.posts.api.channel.LoggingIngestPublisher;
 import ru.posts.api.channel.RabbitIngestPublisher;
+import ru.posts.ratelimit.SocialRateLimiter;
 import ru.posts.security.crypto.TokenCryptoService;
+import ru.posts.social.api.ApiCallThrottle;
+import ru.posts.social.vk.VkApiCallThrottle;
 
 @Configuration
 @EnableConfigurationProperties(ChannelProperties.class)
@@ -45,5 +49,13 @@ public class ChannelConfig {
     @ConditionalOnMissingBean(IngestPublisher.class)
     IngestPublisher openApiLoggingIngestPublisher() {
         return new LoggingIngestPublisher();
+    }
+
+    /** Same per-account VK method budget the publisher uses (3 req/s). */
+    @Bean
+    @ConditionalOnBean(SocialRateLimiter.class)
+    @ConditionalOnMissingBean(ApiCallThrottle.class)
+    ApiCallThrottle vkApiCallThrottle(SocialRateLimiter rateLimiter) {
+        return new VkApiCallThrottle(rateLimiter);
     }
 }

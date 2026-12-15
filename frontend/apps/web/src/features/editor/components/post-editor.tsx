@@ -29,7 +29,29 @@ import { isValidInn } from '@/shared/lib/inn';
 import { isBillingFrozen, isPlanLimitExceeded } from '@/shared/lib/errors';
 import { useCan } from '@/shared/hooks/use-can';
 
+import { postStatusLabelRu } from '@/features/posts/model/status-labels';
+import { getPost } from '@/features/posts/api/posts-api';
 import { createPost, registerPostOrd } from '../api/posts-api';
+
+async function pollPublicationStatus(postId: string, onTerminal: (status: string) => void) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    try {
+      const fresh = await getPost(postId);
+      if (
+        fresh.status === 'published' ||
+        fresh.status === 'partially_published' ||
+        fresh.status === 'failed'
+      ) {
+        onTerminal(fresh.status);
+        return;
+      }
+    } catch {
+      return;
+    }
+  }
+}
+
 import { toTextCapabilities, useNetworkCapabilities } from '../hooks/use-network-capabilities';
 import { useDraftAutosave } from '../hooks/use-draft-autosave';
 import { shouldClearDeleteAfterOnAdAutoOff } from '../lib/ad-delete-after-manual';
@@ -453,9 +475,19 @@ export function PostEditor({ workspaceId, draftId = 'new' }: PostEditorProps) {
       const body = buildCreateRequest(draft, channels, mode);
       const post = await createPost(body);
       toast({
-        title: mode === 'draft' ? t('actions.draftSaved') : t('actions.scheduled'),
+        title:
+          mode === 'draft'
+            ? t('actions.draftSaved')
+            : mode === 'now'
+              ? t('actions.sent')
+              : t('actions.scheduled'),
         description: post.title ?? post.id,
       });
+      if (mode === 'now' && post.id) {
+        void pollPublicationStatus(post.id, (status) => {
+          toast({ title: postStatusLabelRu(status) });
+        });
+      }
     } catch (error) {
       if (isPlanLimitExceeded(error) || isBillingFrozen(error)) {
         setShowPaywall(true);

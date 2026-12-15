@@ -162,11 +162,13 @@ export function OauthCallbackPage({ workspaceId, network }: OauthCallbackPagePro
     );
   }
 
+  const notice = mutation.data?.notice;
+
   return (
     <EmptyState
       icon={<CheckCircle2 className="h-6 w-6" aria-hidden />}
       title={t('callback.successTitle')}
-      description={t('callback.successBody')}
+      description={notice || t('callback.successBody')}
       action={
         <Button
           type="button"

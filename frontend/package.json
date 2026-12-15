@@ -13,6 +13,9 @@
     "build-storybook": "pnpm --filter @posts/ui build-storybook"
   },
   "pnpm": {
+    "overrides": {
+      "cross-spawn": "7.1.0"
+    },
     "onlyBuiltDependencies": [
       "esbuild",
       "sharp",

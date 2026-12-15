@@ -20,6 +20,7 @@ import ru.posts.api.workspace.AuditRecorder;
 import ru.posts.api.workspace.WorkspaceAccessService;
 import ru.posts.persistence.entity.PublicationAttemptEntity;
 import ru.posts.persistence.entity.PublicationEntity;
+import ru.posts.persistence.jdbc.PublicationLifecycleJdbc;
 import ru.posts.persistence.repository.PublicationAttemptRepository;
 import ru.posts.persistence.repository.PublicationRepository;
 
@@ -32,16 +33,19 @@ public class PublicationServiceImpl implements PublicationService {
     private final PublicationAttemptRepository publicationAttemptRepository;
     private final WorkspaceAccessService access;
     private final AuditRecorder auditRecorder;
+    private final PublicationLifecycleJdbc publicationLifecycleJdbc;
 
     public PublicationServiceImpl(
             PublicationRepository publicationRepository,
             PublicationAttemptRepository publicationAttemptRepository,
             WorkspaceAccessService access,
-            AuditRecorder auditRecorder) {
+            AuditRecorder auditRecorder,
+            PublicationLifecycleJdbc publicationLifecycleJdbc) {
         this.publicationRepository = publicationRepository;
         this.publicationAttemptRepository = publicationAttemptRepository;
         this.access = access;
         this.auditRecorder = auditRecorder;
+        this.publicationLifecycleJdbc = publicationLifecycleJdbc;
     }
 
     @Override
@@ -92,6 +96,7 @@ public class PublicationServiceImpl implements PublicationService {
         pub.setErrorCode(null);
         pub.setErrorMessage(null);
         publicationRepository.save(pub);
+        publicationLifecycleJdbc.markPostFailedIfAllPublicationsPermanent(pub.getId(), pub.getRunAt());
         auditRecorder.record(
                 pub.getWorkspaceId(),
                 userId,
@@ -137,7 +142,9 @@ public class PublicationServiceImpl implements PublicationService {
                 pub.getErrorCode(),
                 pub.getErrorMessage(),
                 pub.getPublishedAt(),
-                pub.getCreatedAt());
+                pub.getCreatedAt(),
+                PublicationMeta.recommendation(pub.getMeta()),
+                PublicationMeta.providerMethod(pub.getMeta()));
     }
 
     private PostDtos.PublicationAttempt toAttemptDto(PublicationAttemptEntity attempt) {

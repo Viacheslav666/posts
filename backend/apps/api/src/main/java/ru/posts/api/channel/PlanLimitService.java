@@ -81,7 +81,7 @@ public class PlanLimitService {
     public void ensureCanAddChannels(UUID workspaceId, int additional) {
         ensureNotFrozen(workspaceId);
         WorkspaceEntity workspace = requireWorkspace(workspaceId);
-        int limit = channelLimit(workspace);
+        int limit = effectiveChannelLimit(workspace);
         long current = channelRepository.countActiveByWorkspaceId(workspaceId);
         if (current + additional > limit) {
             throw new ApiException(
@@ -185,8 +185,22 @@ public class PlanLimitService {
         return channelLimit(requireWorkspace(workspaceId));
     }
 
+    /** Plan limit, never above the technical cap of {@link ChannelTechnicalLimit#MAX}. */
+    public int effectiveChannelLimit(UUID workspaceId) {
+        return effectiveChannelLimit(requireWorkspace(workspaceId));
+    }
+
+    public int remainingChannelSlots(UUID workspaceId) {
+        long current = channelRepository.countActiveByWorkspaceId(workspaceId);
+        return (int) Math.max(0, effectiveChannelLimit(workspaceId) - current);
+    }
+
     private int channelLimit(WorkspaceEntity workspace) {
         return intLimit(workspace, "channels", 3);
+    }
+
+    private int effectiveChannelLimit(WorkspaceEntity workspace) {
+        return Math.min(channelLimit(workspace), ChannelTechnicalLimit.MAX);
     }
 
     /** Enforces {@code plans.limits.posts_month} when set (null = unlimited). */

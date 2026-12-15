@@ -41,6 +41,8 @@ public interface ChannelService {
 
     ChannelDtos.ChannelCheckResponse check(UUID userId, UUID channelId, ClientRequestContext ctx);
 
+    ChannelDtos.ChannelDiagnostics diagnostics(UUID userId, UUID channelId);
+
     ChannelDtos.StoryConnection getStoryConnection(UUID userId, UUID channelId);
 
     ChannelDtos.StoryConnection startStoryConnection(

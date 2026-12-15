@@ -11,7 +11,9 @@ import {
 describe('status labels (RU)', () => {
   it('maps core post statuses to Russian', () => {
     expect(postStatusLabelRu('scheduled')).toBe('Запланирован');
-    expect(postStatusLabelRu('failed')).toBe('Ошибка');
+    expect(postStatusLabelRu('failed')).toBe('Ошибка публикации');
+    expect(postStatusLabelRu('queued')).toBe('В очереди');
+    expect(postStatusLabelRu('partially_published')).toBe('Частично опубликован');
     expect(postStatusLabelRu('published')).toBe('Опубликован');
     expect(postStatusLabelRu('draft')).toBe('Черновик');
   });

@@ -158,6 +158,12 @@ public class ChannelController {
                 SecurityAuthSupport.requirePrincipal().userId(), channelId, ClientRequestContexts.from(httpRequest));
     }
 
+    @GetMapping("/channels/{channelId}/diagnostics")
+    @Operation(operationId = "channelsDiagnosticsGet", summary = "Channel connection diagnostics from stored data")
+    public ChannelDtos.ChannelDiagnostics diagnostics(@PathVariable UUID channelId) {
+        return channelService.diagnostics(SecurityAuthSupport.requirePrincipal().userId(), channelId);
+    }
+
     @GetMapping("/channels/{channelId}/story-connection")
     @Operation(
             operationId = "channelsStoryConnectionGet",

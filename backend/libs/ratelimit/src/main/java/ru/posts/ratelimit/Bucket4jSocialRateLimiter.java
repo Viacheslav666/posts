@@ -18,7 +18,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Multi-level token buckets: {@code rl:{network}:global}, {@code rl:{network}:token:{id}}, {@code
- * rl:{network}:chat:{externalId}}. Falls back to a local Resilience4j limiter when Redis is down.
+ * rl:{network}:chat:{externalId}}. When Redis is down, falls back to a local Resilience4j limiter
+ * keyed by account (token budget), not one shared bucket per network.
  * AIMD: {@link #penalize} temporarily blocks keys after 429/flood.
  */
 public class Bucket4jSocialRateLimiter implements SocialRateLimiter {
@@ -77,7 +78,7 @@ public class Bucket4jSocialRateLimiter implements SocialRateLimiter {
                         .counter("posts_ratelimit_redis_degraded_total", "network", network)
                         .increment();
             }
-            return localFallback(network, config);
+            return localFallback(network, socialAccountId, config);
         }
     }
 
@@ -159,12 +160,14 @@ public class Bucket4jSocialRateLimiter implements SocialRateLimiter {
         return RateLimitDecision.deny(Duration.ofNanos(nanos));
     }
 
-    private RateLimitDecision localFallback(String network, NetworkLimitConfig config) {
-        RateLimiter limiter = localFallback.computeIfAbsent(network, n -> {
-            int permits = Math.max(1, (int) config.globalPerSecond().capacity());
+    private RateLimitDecision localFallback(String network, String socialAccountId, NetworkLimitConfig config) {
+        String account = socialAccountId == null || socialAccountId.isBlank() ? "unscoped" : socialAccountId;
+        String fallbackKey = network + ":" + account;
+        RateLimiter limiter = localFallback.computeIfAbsent(fallbackKey, n -> {
+            int permits = Math.max(1, (int) config.tokenPerSecond().capacity());
             RateLimiterConfig cfg = RateLimiterConfig.custom()
                     .limitForPeriod(permits)
-                    .limitRefreshPeriod(Duration.ofSeconds(1))
+                    .limitRefreshPeriod(config.tokenPerSecond().refillPeriod())
                     .timeoutDuration(Duration.ZERO)
                     .build();
             return RateLimiter.of("local-" + n, cfg);
