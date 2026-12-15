@@ -1,5 +1,6 @@
 'use client';
 
+import { AdLabel } from '@/features/posts/components/ad-label';
 import {
   DndContext,
   DragOverlay,
@@ -112,6 +113,7 @@ function DraggableEvent({
       ref={setNodeRef}
       style={style}
       time={formatEventTime(item.scheduledAt)}
+      badge={<AdLabel ad={item.ad} />}
       title={item.title ?? '—'}
       networks={item.networks}
       status={item.status}
@@ -462,6 +464,7 @@ export function CalendarBoard({
         {activeItem ? (
           <CalendarEventCard
             time={formatEventTime(activeItem.scheduledAt)}
+            badge={<AdLabel ad={activeItem.ad} />}
             title={activeItem.title ?? '—'}
             networks={activeItem.networks}
             status={activeItem.status}

@@ -14,7 +14,7 @@ import {
   TabsTrigger,
   toast,
 } from '@posts/ui';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, ChevronLeft, ChevronRight, ShieldOff } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -22,6 +22,8 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 
+import { listChannels } from '@/features/channels/api/channels-api';
+import { GroupPicker } from '@/features/channels/components/group-picker';
 import { getPost } from '@/features/posts/api/posts-api';
 import { POST_STATUS_OPTIONS } from '@/features/posts/model/filters';
 import { queryKeys } from '@/shared/api-client';
@@ -29,22 +31,9 @@ import { useCan } from '@/shared/hooks/use-can';
 
 import { moveCalendarItem } from '../api/calendar-api';
 import { useCalendarItems } from '../hooks/use-calendar-items';
-import {
-  formatRangeLabel,
-  rangeForView,
-  shiftAnchor,
-  type CalendarViewMode,
-} from '../model/date-range';
-import {
-  resolveMoveChoice,
-  type MoveConfirmChoice,
-  type PendingMove,
-} from '../model/dnd';
-import {
-  applyClientSearch,
-  emptyCalendarFilters,
-  type CalendarFiltersState,
-} from '../model/filters';
+import { formatRangeLabel, rangeForView, shiftAnchor, type CalendarViewMode } from '../model/date-range';
+import { resolveMoveChoice, type MoveConfirmChoice, type PendingMove } from '../model/dnd';
+import { applyClientSearch, emptyCalendarFilters, type CalendarFiltersState } from '../model/filters';
 import { MoveConfirmDialog } from './move-confirm-dialog';
 
 const CalendarBoard = dynamic(
@@ -98,6 +87,43 @@ export function CalendarPage({ workspaceId }: CalendarPageProps) {
 
   const range = useMemo(() => rangeForView(anchor, viewMode), [anchor, viewMode]);
 
+  const groupsQuery = useQuery({
+    queryKey: queryKeys.channels.list(workspaceId),
+    queryFn: () => listChannels({ workspaceId }),
+    enabled: canView,
+  });
+  const groups = useMemo(
+    () =>
+      (groupsQuery.data?.items ?? []).filter(
+        (group) =>
+          group.id &&
+          group.type !== 'profile' &&
+          (!filters.network || filters.network === group.network) &&
+          (!filters.projectId || filters.projectId === group.projectId),
+      ),
+    [groupsQuery.data, filters.network, filters.projectId],
+  );
+  const [restored, setRestored] = useState('');
+  useEffect(() => {
+    const restore = () => {
+      const channelId = new URLSearchParams(window.location.search).get('channelId') || undefined;
+      setFilters({ channelId });
+      setRestored(workspaceId);
+    };
+    restore();
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, [workspaceId]);
+
+  function selectGroup(id?: string) {
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set('channelId', id);
+    else url.searchParams.delete('channelId');
+    window.history.replaceState(null, '', url);
+    setFilters((current) => ({ ...current, channelId: id }));
+  }
+
+  const unavailable = Boolean(filters.channelId && !groups.some((g) => g.id === filters.channelId));
   const itemsQuery = useCalendarItems({
     workspaceId,
     from: range.from,
@@ -108,7 +134,7 @@ export function CalendarPage({ workspaceId }: CalendarPageProps) {
     network: filters.network,
     status: filters.status,
     contentKind: filters.contentKind,
-    enabled: canView,
+    enabled: canView && restored === workspaceId && !unavailable,
   });
 
   const items = useMemo(
@@ -199,10 +225,7 @@ export function CalendarPage({ workspaceId }: CalendarPageProps) {
       </header>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Tabs
-          value={viewMode}
-          onValueChange={(value: string) => setMode(value as CalendarViewMode)}
-        >
+        <Tabs value={viewMode} onValueChange={(value: string) => setMode(value as CalendarViewMode)}>
           <TabsList>
             <TabsTrigger value="month">{t('views.month')}</TabsTrigger>
             <TabsTrigger value="week">{t('views.week')}</TabsTrigger>
@@ -220,12 +243,7 @@ export function CalendarPage({ workspaceId }: CalendarPageProps) {
           >
             <ChevronLeft aria-hidden />
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setAnchor(new Date())}
-          >
+          <Button type="button" variant="outline" size="sm" onClick={() => setAnchor(new Date())}>
             {t('nav.today')}
           </Button>
           <Button
@@ -239,9 +257,7 @@ export function CalendarPage({ workspaceId }: CalendarPageProps) {
           </Button>
         </div>
 
-        <p className="min-w-[10rem] text-sm font-medium capitalize">
-          {formatRangeLabel(anchor, viewMode)}
-        </p>
+        <p className="min-w-[10rem] text-sm font-medium capitalize">{formatRangeLabel(anchor, viewMode)}</p>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <Select
@@ -266,14 +282,25 @@ export function CalendarPage({ workspaceId }: CalendarPageProps) {
             </SelectContent>
           </Select>
 
+          <GroupPicker
+            groups={groups}
+            selected={filters.channelId ? [filters.channelId] : []}
+            onChange={([id]) => selectGroup(id)}
+          />
           <Select
             value={filters.network ?? 'all'}
-            onValueChange={(value: string) =>
-              setFilters((current) => ({
-                ...current,
-                network: value === 'all' ? undefined : value,
-              }))
-            }
+            onValueChange={(value: string) => {
+              const network = value === 'all' ? undefined : value;
+              if (
+                filters.channelId &&
+                network &&
+                !groups.some((g) => g.id === filters.channelId && g.network === network)
+              ) {
+                selectGroup();
+                toast({ title: 'Выбрана другая сеть. Фильтр группы сброшен' });
+              }
+              setFilters((current) => ({ ...current, network }));
+            }}
           >
             <SelectTrigger className="w-[140px]" aria-label={t('filters.network')}>
               <SelectValue placeholder={t('filters.network')} />
@@ -293,8 +320,7 @@ export function CalendarPage({ workspaceId }: CalendarPageProps) {
             onValueChange={(value: string) =>
               setFilters((current) => ({
                 ...current,
-                contentKind:
-                  value === 'all' ? undefined : (value as 'post' | 'story'),
+                contentKind: value === 'all' ? undefined : (value as 'post' | 'story'),
               }))
             }
           >
@@ -314,7 +340,17 @@ export function CalendarPage({ workspaceId }: CalendarPageProps) {
         </div>
       </div>
 
-      {itemsQuery.isLoading ? (
+      {groupsQuery.isError && (
+        <Button variant="outline" onClick={() => groupsQuery.refetch()}>
+          Не удалось загрузить группы. Повторить
+        </Button>
+      )}
+      {unavailable && !groupsQuery.isLoading ? (
+        <EmptyState
+          title="Группа недоступна"
+          action={<Button onClick={() => selectGroup()}>Сбросить фильтр</Button>}
+        />
+      ) : itemsQuery.isLoading || restored !== workspaceId || unavailable ? (
         <div className="space-y-2" data-testid="calendar-loading">
           <Skeleton className="h-8 w-48" />
           <Skeleton className="h-96 w-full" />
@@ -329,6 +365,11 @@ export function CalendarPage({ workspaceId }: CalendarPageProps) {
             </Button>
           }
         />
+      ) : filters.channelId && !items.length ? (
+        <EmptyState
+          title="В этой группе нет публикаций за выбранный период"
+          action={<Button onClick={() => selectGroup()}>Показать все группы</Button>}
+        />
       ) : (
         <CalendarBoard
           items={items}
@@ -338,7 +379,8 @@ export function CalendarPage({ workspaceId }: CalendarPageProps) {
           onMoveRequest={handleMoveRequest}
           onEventClick={(id) => {
             setSelectedId(id);
-            router.push(`/app/${workspaceId}/posts/${id}`);
+            const query = filters.channelId ? '?channelId=' + encodeURIComponent(filters.channelId) : '';
+            router.push(`/app/${workspaceId}/posts/${id}${query}`);
           }}
           selectedId={selectedId}
         />

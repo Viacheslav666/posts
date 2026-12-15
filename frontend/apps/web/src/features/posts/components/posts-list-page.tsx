@@ -1,5 +1,6 @@
 'use client';
 
+import { AdLabel } from './ad-label';
 import type { Post } from '@posts/api-client';
 import {
   Button,
@@ -542,6 +543,7 @@ function PostListRow({
               : '—'}
           </div>
         </div>
+        <AdLabel ad={post.ad} />
         <PostStatusBadge status={post.status ?? 'draft'} label={statusLabel} />
       </button>
     </div>
