@@ -589,7 +589,8 @@ public class ChannelServiceImpl implements ChannelService {
         planLimitService.lockChannelQuota(workspaceId);
         java.util.Set<String> alreadyConnected =
                 channelRepository.findByWorkspaceIdAndDeletedAtIsNull(workspaceId).stream()
-                        .filter(channel -> network.equals(channel.getNetwork()) && !"disabled".equals(channel.getStatus()))
+                        .filter(channel ->
+                                network.equals(channel.getNetwork()) && !"disabled".equals(channel.getStatus()))
                         .map(ChannelEntity::getExternalId)
                         .collect(java.util.stream.Collectors.toSet());
         int planLimit = planLimitService.effectiveChannelLimit(workspaceId);

@@ -39,10 +39,10 @@ import ru.posts.persistence.entity.UserEntity;
 import ru.posts.persistence.entity.WorkspaceEntity;
 import ru.posts.persistence.jdbc.WalletLedgerJdbc;
 import ru.posts.persistence.repository.AutopaySettingsRepository;
+import ru.posts.persistence.repository.ChannelRepository;
 import ru.posts.persistence.repository.InvoiceRepository;
 import ru.posts.persistence.repository.LedgerEntryRepository;
 import ru.posts.persistence.repository.PaymentRepository;
-import ru.posts.persistence.repository.ChannelRepository;
 import ru.posts.persistence.repository.PlanRepository;
 import ru.posts.persistence.repository.PromoCodeRepository;
 import ru.posts.persistence.repository.PromoRedemptionRepository;
@@ -728,7 +728,8 @@ public class BillingServiceImpl implements BillingService {
     @Transactional
     public BillingDtos.Subscription changePlan(UUID userId, BillingDtos.ChangePlanRequest request) {
         access.requirePermission(request.workspaceId(), userId, "billing.manage");
-        WorkspaceEntity workspace = workspaceRepository.findByIdForUpdate(request.workspaceId()).orElseThrow();
+        WorkspaceEntity workspace =
+                workspaceRepository.findByIdForUpdate(request.workspaceId()).orElseThrow();
         PlanEntity plan = planRepository
                 .findByCode(request.planCode())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Plan not found"));
@@ -743,12 +744,21 @@ public class BillingServiceImpl implements BillingService {
         }
         if (!plan.getId().equals(workspace.getPlanId())) {
             Object cap = plan.getLimits().get("channels");
-            if (cap instanceof Number n && channelRepository.countActiveByWorkspaceId(workspace.getId()) > n.longValue()) {
-                throw new ApiException(HttpStatus.CONFLICT, ProblemCodes.PLAN_LIMIT_EXCEEDED, "Too many connected groups for this plan");
+            if (cap instanceof Number n
+                    && channelRepository.countActiveByWorkspaceId(workspace.getId()) > n.longValue()) {
+                throw new ApiException(
+                        HttpStatus.CONFLICT,
+                        ProblemCodes.PLAN_LIMIT_EXCEEDED,
+                        "Too many connected groups for this plan");
             }
-            if (isBalanceWorkspace(workspace) && plan.getPriceDayKopecks() > 0
-                    && walletLedgerService.getOrCreate(workspace.getId()).balanceKopecks() < plan.getPriceDayKopecks()) {
-                throw new ApiException(HttpStatus.PAYMENT_REQUIRED, ProblemCodes.VALIDATION_FAILED, "Insufficient balance for one day");
+            if (isBalanceWorkspace(workspace)
+                    && plan.getPriceDayKopecks() > 0
+                    && walletLedgerService.getOrCreate(workspace.getId()).balanceKopecks()
+                            < plan.getPriceDayKopecks()) {
+                throw new ApiException(
+                        HttpStatus.PAYMENT_REQUIRED,
+                        ProblemCodes.VALIDATION_FAILED,
+                        "Insufficient balance for one day");
             }
         }
         workspace.setPlanId(plan.getId());
