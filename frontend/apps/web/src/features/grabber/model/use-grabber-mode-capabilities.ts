@@ -10,7 +10,8 @@ export function useGrabberModeCapabilities(mode: string, intervalMinutes: number
   const query = useQuery({
     queryKey: ['ingest', 'mode-matrix'],
     queryFn: getGrabberModeMatrix,
-    staleTime: 60 * 60 * 1000,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
   });
   const caps: GrabberModeCaps = capabilitiesFor(mode, intervalMinutes || 0, query.data);
   return {

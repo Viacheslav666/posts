@@ -96,7 +96,7 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
     [channels],
   );
 
-  const { caps, matrix } = useGrabberModeCapabilities(targetMode, minIntervalMinutes || 0);
+  const { caps, matrix, isLoading: loadingModes, isError: modesError } = useGrabberModeCapabilities(targetMode, minIntervalMinutes || 0);
   useEffect(() => {
     if (matrix?.multiTargetEnabled && !rule) setValue('targetChannelId', '');
   }, [matrix?.multiTargetEnabled, rule, setValue]);
@@ -290,7 +290,9 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
         </div>
 
         <div className="space-y-1.5">
-          {matrix?.multiTargetEnabled ? (
+          {loadingModes ? (
+            <p role="status">{t('matrixLoading')}</p>
+          ) : matrix?.multiTargetEnabled ? (
             <>
               <GroupPicker
                 multiple
@@ -332,7 +334,11 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
               />
             </>
           )}
-          <p className="text-xs text-muted-foreground">{t('channelHint')}</p>
+          {!loadingModes && (
+            <p className="text-xs text-muted-foreground">
+              {matrix?.multiTargetEnabled ? t('multipleHint') : modesError ? t('matrixError') : t('singleHint')}
+            </p>
+          )}
           {adminCommunities.length === 0 ? (
             <p className="text-xs text-muted-foreground" data-testid="grabber-no-admin-communities">
               {t('channelEmpty')}
@@ -597,7 +603,7 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={saveMutation.isPending} data-testid="grabber-rule-submit">
+        <Button type="submit" disabled={saveMutation.isPending || loadingModes || (!matrix?.multiTargetEnabled && targets.length > 1)} data-testid="grabber-rule-submit">
           {rule ? t('save') : t('create')}
         </Button>
         <Button

@@ -30,6 +30,7 @@ export function PlanLimitBanner({
         <p className="text-sm font-medium text-foreground">
           {t('planLimit.usage', { used, limit })}
         </p>
+        <p className="text-sm text-muted-foreground">{t('planLimit.scope')}</p>
         {atLimit || showUpgrade ? (
           <p className="text-sm text-muted-foreground">{t('planLimit.body')}</p>
         ) : null}

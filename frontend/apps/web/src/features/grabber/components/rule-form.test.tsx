@@ -1,4 +1,6 @@
-import { screen, waitFor } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { server } from '@/mocks/server';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -83,6 +85,49 @@ describe('RuleForm (FE-14)', () => {
       }).length;
       expect(after).toBeGreaterThan(before);
     });
+  });
+
+  it('submits one grabber with 30 groups and three sources when enabled', async () => {
+    const requests: unknown[] = [];
+    server.use(
+      http.get('*/api/v1/ingest/mode-matrix', () =>
+        HttpResponse.json({ multiTargetEnabled: true, modes: [], intervalDisables: [] }),
+      ),
+      http.post('*/api/v1/workspaces/:workspace/projects/:project/ingest/rules', async ({ request }) => {
+        requests.push(await request.json());
+        return HttpResponse.json({ id: 'saved' }, { status: 201 });
+      }),
+    );
+    const groups = Array.from({ length: 30 }, (_, index) => ({
+      ...channels[0]!,
+      id: '019a0000-0001-7000-8000-' + String(index).padStart(12, '0'),
+      title: 'Группа ' + index,
+    }));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    try {
+      renderWithProviders(
+        <RuleForm
+          workspaceId={PERSONAL_WORKSPACE_ID}
+          project={{ id: DEFAULT_PROJECT_ID, workspaceId: PERSONAL_WORKSPACE_ID, name: 'Основной' }}
+          channels={groups}
+        />,
+      );
+      fireEvent.click(await screen.findByText(/Группы для публикации/));
+      fireEvent.click(screen.getByText('Выбрать все найденные (30)'));
+      expect(screen.getByText(/Выбрано 30/)).toBeInTheDocument();
+      fireEvent.change(screen.getByTestId('grabber-rule-name'), { target: { value: 'Новости' } });
+      fireEvent.change(screen.getByTestId('grabber-source-ids'), { target: { value: '-123456, -123457, -123458' } });
+      fireEvent.click(screen.getByTestId('grabber-responsibility'));
+      fireEvent.click(screen.getByTestId('grabber-rule-submit'));
+      await waitFor(() => expect(requests).toHaveLength(1));
+      expect(requests[0]).toMatchObject({
+        targetChannelIds: groups.map((group) => group.id),
+        config: { sourceIds: ['-123456', '-123457', '-123458'] },
+      });
+      expect(requests[0]).not.toHaveProperty('targetChannelId');
+    } finally {
+      confirm.mockRestore();
+    }
   });
 
   it('renders auto-publish warning component when visible', () => {
