@@ -40,7 +40,7 @@ describe('ChannelsPage', () => {
       expect(screen.getByTestId('channels-page')).toBeInTheDocument();
     });
 
-    expect(screen.getByRole('heading', { name: 'Каналы' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Группы' })).toBeInTheDocument();
     expect(screen.getByTestId('plan-limit-banner')).toBeInTheDocument();
     expect(screen.getAllByText('Активен').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Переподключить').length).toBeGreaterThan(0);

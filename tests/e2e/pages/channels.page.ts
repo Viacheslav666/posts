@@ -11,7 +11,7 @@ export class ChannelsPage {
   }
 
   async expectLoaded(): Promise<void> {
-    await expect(this.page.getByRole('heading', { name: 'Каналы' })).toBeVisible();
+    await expect(this.page.getByRole('heading', { name: 'Группы' })).toBeVisible();
   }
 
   async openTelegramWizard(): Promise<void> {
@@ -32,7 +32,7 @@ export class ChannelsPage {
   }
 
   async expectNoHorizontalOverflow(): Promise<void> {
-    const heading = this.page.getByRole('heading', { name: 'Каналы' });
+    const heading = this.page.getByRole('heading', { name: 'Группы' });
     await expect(heading).toBeVisible();
     const box = await heading.boundingBox();
     const viewport = this.page.viewportSize();

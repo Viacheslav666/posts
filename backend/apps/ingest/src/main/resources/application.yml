@@ -47,6 +47,7 @@ posts:
     vk-authorization-uri: ${POSTS_CHANNELS_VK_AUTHORIZATION_URI:}
     vk-token-uri: ${POSTS_CHANNELS_VK_TOKEN_URI:}
   grabber:
+    multi-target-enabled: ${POSTS_GRABBER_MULTI_TARGET_ENABLED:true}
     read:
       transport: local
     vk:

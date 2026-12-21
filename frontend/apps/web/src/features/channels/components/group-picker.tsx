@@ -29,7 +29,7 @@ export function GroupPicker({ groups, selected, onChange, multiple = false }: Pr
 
   return (
     <details className="relative min-w-44">
-      <summary className="max-w-64 cursor-pointer truncate rounded-md border bg-background px-3 py-2 text-sm">
+      <summary className="max-w-full cursor-pointer break-words rounded-md border bg-background px-3 py-2 text-sm">
         {label}:{' '}
         {multiple
           ? 'Выбрано ' + selected.length

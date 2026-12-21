@@ -53,6 +53,8 @@ management:
         enabled: true
 
 posts:
+  grabber:
+    multi-target-enabled: ${POSTS_GRABBER_MULTI_TARGET_ENABLED:true}
   social:
     vk:
       base-url: ${POSTS_SOCIAL_VK_BASE_URL:${POSTS_VK_API_BASE_URL:${POSTS_SOCIAL_BASE_URL:https://api.vk.com}}}

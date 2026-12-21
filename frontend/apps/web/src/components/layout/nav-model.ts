@@ -562,14 +562,14 @@ export function buildNav(workspaceId: string): NavItem[] {
     },
     {
       id: 'channels',
-      label: 'Каналы',
+      label: 'Группы',
       href: path(workspaceId, '/channels'),
       priority: 'p1',
       icon: 'channels',
       permission: 'channels.view',
-      synonyms: ['подключения', 'channels'],
+      synonyms: ['каналы', 'подключения', 'channels'],
       children: [
-        { id: 'channels-list', label: 'Список каналов', href: path(workspaceId, '/channels'), permission: 'channels.view' },
+        { id: 'channels-list', label: 'Список групп', href: path(workspaceId, '/channels'), permission: 'channels.view' },
         {
           id: 'channels-connect',
           label: 'Подключения',

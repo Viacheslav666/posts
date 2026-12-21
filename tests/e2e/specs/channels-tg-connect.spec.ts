@@ -20,7 +20,7 @@ test.describe('Channels TG connect (FE-6 stub)', () => {
     await channels.goto(demoWorkspace);
 
     // Either the Channels UI or auth gate — both are valid for the stub.
-    const heading = page.getByRole('heading', { name: /Каналы|Вход/ });
+    const heading = page.getByRole('heading', { name: /Группы|Вход/ });
     await heading.first().waitFor({ state: 'visible' });
   });
 
@@ -35,7 +35,7 @@ test.describe('Channels TG connect (FE-6 stub)', () => {
     const channels = new ChannelsPage(page);
     await channels.goto(demoWorkspace);
 
-    const channelsHeading = page.getByRole('heading', { name: 'Каналы' });
+    const channelsHeading = page.getByRole('heading', { name: 'Группы' });
     const loginHeading = page.getByRole('heading', { name: 'Вход' });
     await channelsHeading.or(loginHeading).first().waitFor({ state: 'visible' });
 

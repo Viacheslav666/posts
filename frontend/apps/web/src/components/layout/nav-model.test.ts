@@ -41,6 +41,16 @@ const VIEWER: PermissionAction[] = [
 ];
 
 describe('filterNav', () => {
+  it('shows Groups in navigation while keeping the old search term', () => {
+    const items = filterNav(buildNav(WORKSPACE), access(['channels.view']));
+    const groups = items.find((item) => item.id === 'channels');
+    expect(groups?.label).toBe('Группы');
+    expect(groups?.children?.[0]?.label).toBe('Список групп');
+    for (const query of ['группы', 'каналы']) {
+      expect(searchNav(items, query).some((hit) => hit.id === 'channels')).toBe(true);
+    }
+  });
+
   it('hides billing and create actions a viewer cannot use', () => {
     const visible = filterNav(buildNav(WORKSPACE), access(VIEWER));
     const ids = visible.map((item) => item.id);
