@@ -103,36 +103,33 @@ class SocialConnectClientTest {
     }
 
     @Test
-    void vkIdRefreshRotatesTokens() {
-        socialServer
-                .expect(requestTo(VK_ID_TOKEN))
-                .andExpect(method(HttpMethod.POST))
-                .andExpect(request -> {
-                    String body = request.getBody().toString();
-                    assertThat(body).contains("grant_type=refresh_token");
-                    assertThat(body).contains("state=state-32-chars-aaaaaaaaaaaa");
-                    assertThat(body).contains("device_id=device-1");
-                    assertThat(body).doesNotContain("client_secret");
-                })
-                .andRespond(withSuccess(
-                        """
-                        {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"user_id":"42","state":"state-32-chars-aaaaaaaaaaaa"}
-                        """,
-                        MediaType.APPLICATION_JSON));
-
-        SocialConnectClient.OAuthToken token = client.refreshVk("old-rt", "device-1", "state-32-chars-aaaaaaaaaaaa");
-        assertThat(token.accessToken()).isEqualTo("new-at");
-        assertThat(token.refreshToken()).isEqualTo("new-rt");
-        assertThat(token.scopes()).isNull();
-    }
-
-    @Test
-    void authorizeUrlSendsTheConfiguredScopes() {
+    void authorizeUrlSendsTheConfiguredScopesAndConsentInVkIdMode() {
         String url = client.buildVkAuthorizeUrl("state-1", "challenge", "https://socialposts.ru/cb");
 
         assertThat(url).contains("scope=groups+wall");
         assertThat(url).contains("client_id=54917886");
+        assertThat(url).contains("state=state-1");
+        assertThat(url).contains("code_challenge=challenge");
+        assertThat(url).contains("code_challenge_method=S256");
+        assertThat(url).contains("prompt=consent");
         assertThat(url).doesNotContain("client_secret");
+    }
+
+    @Test
+    void authorizeUrlOmitsConsentOutsideVkIdMode() {
+        ChannelProperties emulatorProps = new ChannelProperties();
+        emulatorProps.setSocialBaseUrl("http://emulator:8090");
+        emulatorProps.setVkAuthorizationUri("http://emulator:8090/oauth/vk/authorize");
+        emulatorProps.setVkTokenUri("http://emulator:8090/oauth/vk/token");
+        SocialConnectClient emulatorClient = new SocialConnectClient(emulatorProps);
+
+        String url = emulatorClient.buildVkAuthorizeUrl("state-1", "challenge", "https://socialposts.ru/cb");
+
+        assertThat(url).contains("scope=groups+wall+offline");
+        assertThat(url).contains("state=state-1");
+        assertThat(url).contains("code_challenge=challenge");
+        assertThat(url).contains("code_challenge_method=S256");
+        assertThat(url).doesNotContain("prompt=");
     }
 
     @Test
@@ -176,86 +173,62 @@ class SocialConnectClientTest {
     }
 
     @Test
-    void http200And403WithBodyAnd403WithoutBodyStayDistinct() {
-        socialServer
-                .expect(requestTo(VK_ID_TOKEN))
-                .andRespond(withSuccess(
-                        """
-                        {"access_token":"at","refresh_token":"rt","expires_in":3600,"user_id":"42","state":"state-32-chars-aaaaaaaaaaaa"}
-                        """,
-                        MediaType.APPLICATION_JSON));
-        SocialConnectClient.OAuthToken token = client.refreshVk("old-rt", "device-1", "state-32-chars-aaaaaaaaaaaa");
-        assertThat(token.accessToken()).isEqualTo("at");
-
-        socialServer.reset();
-        socialServer
-                .expect(requestTo(VK_ID_TOKEN))
-                .andRespond(
-                        withStatus(HttpStatus.FORBIDDEN)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .body(
-                                        "{\"error\":\"invalid_grant\",\"error_description\":\"LEAKED_REFRESH_PLAIN vk2.a.LEAKEDACCESS\"}"));
-        org.assertj.core.api.Assertions.assertThatThrownBy(
-                        () -> client.refreshVk("old-rt", "device-1", "state-32-chars-aaaaaaaaaaaa"))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("OAuth token exchange rejected for vk")
-                .hasMessageNotContaining("LEAKED_REFRESH_PLAIN")
-                .hasMessageNotContaining("vk2.a.LEAKEDACCESS")
-                .hasMessageNotContaining("old-rt");
-
-        socialServer.reset();
-        socialServer.expect(requestTo(VK_ID_TOKEN)).andRespond(withStatus(HttpStatus.FORBIDDEN));
-        org.assertj.core.api.Assertions.assertThatThrownBy(
-                        () -> client.refreshVk("old-rt", "device-1", "state-32-chars-aaaaaaaaaaaa"))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("OAuth token exchange failed for vk without a provider error");
-    }
-
-    @Test
-    void oauthErrorsDoNotLogTokensOrKek() {
+    void vkAppPermissionsReadsTheMaskAndDoesNotThrowOrLogTheToken() {
         Logger logger = (Logger) LoggerFactory.getLogger(SocialConnectClient.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
         logger.addAppender(appender);
         logger.setLevel(Level.DEBUG);
         try {
-            socialServer
-                    .expect(requestTo(VK_ID_TOKEN))
-                    .andRespond(
-                            withStatus(HttpStatus.FORBIDDEN)
-                                    .contentType(MediaType.APPLICATION_JSON)
-                                    .body(
-                                            "{\"error\":\"invalid_grant\",\"refresh_token\":\"old-rt\",\"kek\":\"vk-refresh-test\","
-                                                    + "\"access_token\":\"vk2.a.LEAKEDACCESS\",\"error_description\":\"LEAKED_REFRESH_PLAIN\"}"));
+            vkApiServer
+                    .expect(requestTo(VK_API + "/method/account.getAppPermissions"))
+                    .andExpect(method(HttpMethod.POST))
+                    .andExpect(request -> {
+                        String body = request.getBody().toString();
+                        assertThat(body).contains("access_token=vk2.a.LEAKEDACCESS");
+                        assertThat(body).contains("v=");
+                    })
+                    .andRespond(withSuccess("{\"response\":8192}", MediaType.APPLICATION_JSON));
 
-            org.assertj.core.api.Assertions.assertThatThrownBy(
-                            () -> client.refreshVk("old-rt", "device-1", "state-32-chars-aaaaaaaaaaaa"))
-                    .isInstanceOf(IllegalStateException.class);
+            assertThat(client.vkAppPermissions("vk2.a.LEAKEDACCESS", "vk-user:42")
+                            .orElse(-1))
+                    .isEqualTo(8192);
+
+            vkApiServer.reset();
+            vkApiServer
+                    .expect(requestTo(VK_API + "/method/account.getAppPermissions"))
+                    .andRespond(withSuccess("{\"response\":0}", MediaType.APPLICATION_JSON));
+            assertThat(client.vkAppPermissions("vk2.a.LEAKEDACCESS", "vk-user:42")
+                            .orElse(-1))
+                    .isZero();
+
+            vkApiServer.reset();
+            vkApiServer
+                    .expect(requestTo(VK_API + "/method/account.getAppPermissions"))
+                    .andRespond(withSuccess(
+                            "{\"error\":{\"error_code\":15,\"error_msg\":\"vk2.a.LEAKEDACCESS\"}}",
+                            MediaType.APPLICATION_JSON));
+            assertThat(client.vkAppPermissions("vk2.a.LEAKEDACCESS", "vk-user:42")
+                            .isEmpty())
+                    .isTrue();
+
+            vkApiServer.reset();
+            vkApiServer
+                    .expect(requestTo(VK_API + "/method/account.getAppPermissions"))
+                    .andRespond(withStatus(HttpStatus.BAD_GATEWAY));
+            assertThat(client.vkAppPermissions("vk2.a.LEAKEDACCESS", "vk-user:42")
+                            .isEmpty())
+                    .isTrue();
 
             String logs = appender.list.stream()
                     .map(ILoggingEvent::getFormattedMessage)
                     .reduce("", (left, right) -> left + "\n" + right);
-            assertThat(logs).contains("rejected");
-            assertThat(logs).doesNotContain("LEAKED_REFRESH_PLAIN");
+            assertThat(logs).contains("unavailable");
             assertThat(logs).doesNotContain("vk2.a.LEAKEDACCESS");
-            assertThat(logs).doesNotContain("old-rt");
-            assertThat(logs).doesNotContain("vk-refresh-test");
+            assertThat(logs).doesNotContain("LEAKED");
         } finally {
             logger.detachAppender(appender);
         }
-    }
-
-    @Test
-    void vkIdRefreshRejectsEchoedStateMismatch() {
-        socialServer
-                .expect(requestTo(VK_ID_TOKEN))
-                .andRespond(withSuccess(
-                        "{\"access_token\":\"new-at\",\"refresh_token\":\"new-rt\",\"expires_in\":3600,\"state\":\"other\"}",
-                        MediaType.APPLICATION_JSON));
-
-        org.assertj.core.api.Assertions.assertThatThrownBy(
-                        () -> client.refreshVk("old-rt", "device-1", "state-32-chars-aaaaaaaaaaaa"))
-                .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
@@ -325,29 +298,18 @@ class SocialConnectClientTest {
     }
 
     @Test
-    void vkMethodCallsUseTheAccountKeyAndTokenRefreshDoesNot() {
+    void vkMethodCallsUseTheAccountKey() {
         List<String> seen = new ArrayList<>();
         ApiCallThrottle throttle = (ctx, method) -> {
             String key = ctx.socialAccountId() != null ? ctx.socialAccountId().toString() : ctx.externalId();
             seen.add(method + ":" + key);
         };
         RestClient.Builder socialBuilder = RestClient.builder().baseUrl("http://emulator:8090");
-        MockRestServiceServer social =
-                MockRestServiceServer.bindTo(socialBuilder).build();
+        MockRestServiceServer.bindTo(socialBuilder).build();
         RestClient.Builder vkBuilder = RestClient.builder().baseUrl(VK_API);
         MockRestServiceServer vk = MockRestServiceServer.bindTo(vkBuilder).build();
         SocialConnectClient throttled =
                 new SocialConnectClientForTest(properties, socialBuilder.build(), vkBuilder.build(), throttle);
-
-        social.expect(requestTo(VK_ID_TOKEN))
-                .andExpect(method(HttpMethod.POST))
-                .andRespond(withSuccess(
-                        """
-                        {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"user_id":"42","state":"state-32-chars-aaaaaaaaaaaa"}
-                        """,
-                        MediaType.APPLICATION_JSON));
-        throttled.refreshVk("old-rt", "device-1", "state-32-chars-aaaaaaaaaaaa");
-        assertThat(seen).isEmpty();
 
         vk.expect(requestTo(VK_API + "/method/groups.get"))
                 .andRespond(withSuccess("{\"response\":{\"count\":0,\"items\":[]}}", MediaType.APPLICATION_JSON));

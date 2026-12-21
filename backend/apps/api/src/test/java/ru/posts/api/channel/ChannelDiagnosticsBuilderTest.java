@@ -55,6 +55,30 @@ class ChannelDiagnosticsBuilderTest {
         assertThat(permission(diagnostics, "groups").note())
                 .contains("Запрошено при подключении. Провайдер его не вернул.");
         assertThat(diagnostics.verifiedSummary()).doesNotContain("Права текущего токена не подтверждены.");
+        assertThat(diagnostics.verifiedSummary()).doesNotContain("Право wall не выдано");
+    }
+
+    @Test
+    void missingWallScopeIsNamedWithoutRewritingTheProbeSummary() {
+        ChannelDtos.ChannelDiagnostics diagnostics = ChannelDiagnosticsBuilder.build(
+                "no_permissions",
+                Set.of("groups"),
+                null,
+                null,
+                true,
+                true,
+                null,
+                false,
+                null,
+                null,
+                false,
+                Set.of("groups", "wall"));
+
+        assertThat(diagnostics.verifiedSummary()).contains("Вызван groups.getById");
+        assertThat(diagnostics.verifiedSummary()).contains("Права текущего токена не подтверждены.");
+        assertThat(diagnostics.verifiedSummary()).contains("Право wall не выдано: публикация на стену недоступна.");
+        assertThat(diagnostics.verifiedSummary()).doesNotContain("—");
+        assertThat(diagnostics.reauthRecommended()).isFalse();
     }
 
     @Test

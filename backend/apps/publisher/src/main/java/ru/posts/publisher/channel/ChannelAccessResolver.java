@@ -71,25 +71,31 @@ public class ChannelAccessResolver {
     public ChannelContext context(
             UUID workspaceId, UUID channelId, String externalId, Network network, AccessTokenKind kind) {
         AccessRow row = load(channelId);
-        String token = unsealPreferring(row, kind == null ? AccessTokenKind.BOT : kind);
+        ResolvedToken resolved = unsealPreferring(row, kind == null ? AccessTokenKind.BOT : kind);
         String threadId =
                 row == null || row.threadId() == null || row.threadId().isBlank() ? null : row.threadId();
         String resolvedExternal = externalId;
         if ((resolvedExternal == null || resolvedExternal.isBlank()) && row != null) {
             resolvedExternal = row.externalId();
         }
+        Set<String> scopes = row == null ? Set.of() : row.grantedScopes();
+        Integer tokenVersion = row == null ? null : row.tokenVersion();
+        if (resolved.rotated()) {
+            scopes = resolved.scopes();
+            tokenVersion = resolved.tokenVersion();
+        }
         return new ChannelContext(
                 workspaceId,
                 channelId,
                 resolvedExternal,
-                token,
+                resolved.token(),
                 network,
                 threadId,
                 row == null ? null : row.channelType(),
                 row == null ? null : row.channelStatus(),
                 row == null ? null : row.socialAccountId(),
-                row == null ? Set.of() : row.grantedScopes(),
-                row == null ? null : row.tokenVersion());
+                scopes,
+                tokenVersion);
     }
 
     /**
@@ -165,41 +171,59 @@ public class ChannelAccessResolver {
                 .orElse(null);
     }
 
-    private String unsealPreferring(AccessRow row, AccessTokenKind kind) {
+    private ResolvedToken unsealPreferring(AccessRow row, AccessTokenKind kind) {
         if (row == null) {
-            return fallbackToken;
+            return ResolvedToken.kept(fallbackToken);
         }
         if (kind == AccessTokenKind.USER) {
-            String account = accountToken(row);
-            if (account != null && !account.isBlank()) {
+            ResolvedToken account = accountToken(row);
+            if (account.token() != null && !account.token().isBlank()) {
                 return account;
             }
             String bot = unseal(row.dekEnc(), row.botTokenEnc());
             if (bot != null && !bot.isBlank()) {
-                return bot;
+                return ResolvedToken.kept(bot);
             }
-            return fallbackToken;
+            return ResolvedToken.kept(fallbackToken);
         }
         // COMMUNITY / BOT — prefer channel bot token
         String custom = unseal(row.dekEnc(), row.botTokenEnc());
         if (custom != null && !custom.isBlank()) {
-            return custom;
+            return ResolvedToken.kept(custom);
         }
-        String account = accountToken(row);
-        if (account != null && !account.isBlank()) {
+        ResolvedToken account = accountToken(row);
+        if (account.token() != null && !account.token().isBlank()) {
             return account;
         }
-        return fallbackToken;
+        return ResolvedToken.kept(fallbackToken);
     }
 
-    private String accountToken(AccessRow row) {
+    private ResolvedToken accountToken(AccessRow row) {
         if (vkTokenRefresher != null && row.socialAccountId() != null) {
-            Optional<String> refreshed = vkTokenRefresher.refreshedAccessToken(row.socialAccountId());
+            Optional<VkIdUserTokenRefresher.RefreshedAccess> refreshed =
+                    vkTokenRefresher.refreshedAccess(row.socialAccountId());
             if (refreshed.isPresent()) {
-                return refreshed.get();
+                VkIdUserTokenRefresher.RefreshedAccess access = refreshed.get();
+                if (access.rotated()) {
+                    return ResolvedToken.rotated(access.accessToken(), access.scopes(), access.tokenVersion());
+                }
+                return ResolvedToken.kept(access.accessToken());
             }
         }
-        return unseal(row.dekEnc(), row.accessTokenEnc());
+        return ResolvedToken.kept(unseal(row.dekEnc(), row.accessTokenEnc()));
+    }
+
+    /**
+     * Token chosen for the call. Scopes and token version replace the pre-refresh row only when a refresh ran.
+     */
+    private record ResolvedToken(String token, boolean rotated, Set<String> scopes, Integer tokenVersion) {
+        private static ResolvedToken kept(String token) {
+            return new ResolvedToken(token, false, Set.of(), null);
+        }
+
+        private static ResolvedToken rotated(String token, Set<String> scopes, int tokenVersion) {
+            return new ResolvedToken(token, true, scopes == null ? Set.of() : Set.copyOf(scopes), tokenVersion);
+        }
     }
 
     private String unseal(byte[] dekEnc, byte[] blob) {

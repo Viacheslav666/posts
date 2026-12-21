@@ -15,6 +15,8 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
@@ -25,6 +27,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -176,6 +179,164 @@ class VkSocialAccountTokenRefreshServiceTest {
     }
 
     @Test
+    void refreshFormSendsConfirmedScopesThatIncludeWall() {
+        assertThat(captureRefreshScope()).isEqualTo("wall groups vkid.personal_info");
+    }
+
+    @Test
+    void refreshFormSendsConfiguredScopesWhenOnlyPersonalInfoIsStored() {
+        account.setScopes(new String[] {"vkid.personal_info"});
+        account.setScopesConfirmed(true);
+        account.setRequestedScopes(new String[0]);
+
+        assertThat(captureRefreshScope()).isEqualTo("groups wall");
+    }
+
+    @Test
+    void refreshFormUnitesUnconfirmedScopesWithRequestedScopes() {
+        account.setScopes(new String[] {"vkid.personal_info"});
+        account.setScopesConfirmed(false);
+        account.setRequestedScopes(new String[] {"groups", "wall"});
+
+        assertThat(captureRefreshScope()).isEqualTo("groups wall vkid.personal_info");
+    }
+
+    @Test
+    void explicitPersonalInfoScopeReplacesStoredScopes() {
+        respondWith(
+                """
+                {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"scope":"vkid.personal_info","state":"%s"}
+                """);
+
+        SocialAccountEntity fresh = refresher.ensureFresh(accountId);
+
+        assertThat(fresh.getScopes()).containsExactly("vkid.personal_info");
+        assertThat(fresh.isScopesConfirmed()).isTrue();
+        assertThat(fresh.getTokenVersion()).isEqualTo(4);
+    }
+
+    @Test
+    void invalidScopeRetriesOnceWithoutScope() {
+        Logger logger = (Logger) LoggerFactory.getLogger(VkIdUserTokenRefresher.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        logger.setLevel(Level.DEBUG);
+        try {
+            server.expect(requestTo(TOKEN_URI))
+                    .andExpect(
+                            request -> assertThat(request.getBody().toString()).contains("scope="))
+                    .andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .body("{\"error\":\"invalid_scope\",\"error_description\":\"old-rt vk2.a.LEAKEDACCESS\"}"));
+            server.expect(requestTo(TOKEN_URI))
+                    .andExpect(
+                            request -> assertThat(request.getBody().toString()).doesNotContain("scope="))
+                    .andRespond(request -> {
+                        String state = formField(request.getBody().toString(), "state");
+                        return withSuccess(
+                                        """
+                                        {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"scope":"wall","state":"%s"}
+                                        """
+                                                .formatted(state),
+                                        MediaType.APPLICATION_JSON)
+                                .createResponse(request);
+                    });
+
+            SocialAccountEntity fresh = refresher.ensureFresh(accountId);
+
+            server.verify();
+            assertThat(fresh.getScopes()).containsExactly("wall");
+            assertThat(fresh.isScopesConfirmed()).isTrue();
+            String logs = logsOf(appender);
+            assertThat(logs).contains("invalid_scope");
+            assertThat(logs).contains(accountId.toString());
+            assertThat(logs).doesNotContain("old-rt");
+            assertThat(logs).doesNotContain("vk2.a.LEAKEDACCESS");
+            assertThat(logs).doesNotContain("new-at");
+            assertThat(logs).doesNotContain("new-rt");
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    void invalidScopeInJsonBodyRetriesOnceWithoutScope() {
+        server.expect(requestTo(TOKEN_URI))
+                .andRespond(withSuccess("{\"error\":\"invalid_scope\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(TOKEN_URI))
+                .andExpect(request -> assertThat(request.getBody().toString()).doesNotContain("scope="))
+                .andRespond(request -> {
+                    String state = formField(request.getBody().toString(), "state");
+                    return withSuccess(
+                                    """
+                                    {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"state":"%s"}
+                                    """
+                                            .formatted(state),
+                                    MediaType.APPLICATION_JSON)
+                            .createResponse(request);
+                });
+
+        SocialAccountEntity fresh = refresher.ensureFresh(accountId);
+
+        server.verify();
+        assertThat(fresh.isScopesConfirmed()).isFalse();
+        assertThat(fresh.getTokenVersion()).isEqualTo(4);
+    }
+
+    @Test
+    void otherRefreshErrorDoesNotRetry() {
+        server.expect(requestTo(TOKEN_URI))
+                .andRespond(withStatus(HttpStatus.FORBIDDEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":\"invalid_grant\"}"));
+
+        assertThatThrownBy(() -> refresher.ensureFresh(accountId))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("OAuth token exchange rejected for vk");
+        server.verify();
+        assertThat(account.getTokenVersion()).isEqualTo(3);
+
+        account.setTokenExpiresAt(Instant.now().minus(1, ChronoUnit.MINUTES));
+        server.reset();
+        server.expect(requestTo(TOKEN_URI))
+                .andRespond(withSuccess("{\"error\":\"server_error\"}", MediaType.APPLICATION_JSON));
+        assertThatThrownBy(() -> refresher.ensureFresh(accountId))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("OAuth token exchange failed for vk");
+        server.verify();
+        assertThat(account.getTokenVersion()).isEqualTo(3);
+    }
+
+    @Test
+    void refreshLogNamesScopesAndOmitsTokens() {
+        Logger logger = (Logger) LoggerFactory.getLogger(VkIdUserTokenRefresher.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        logger.setLevel(Level.DEBUG);
+        try {
+            respondWith(
+                    """
+                    {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"scope":"wall groups","state":"%s"}
+                    """);
+            refresher.ensureFresh(accountId);
+            String logs = logsOf(appender);
+            assertThat(logs).contains("VK ID refresh: socialAccountId=" + accountId);
+            assertThat(logs).contains("requestedScope=wall groups vkid.personal_info");
+            assertThat(logs).contains("returnedScope=wall groups");
+            assertThat(logs).contains("scopesConfirmed=true");
+            assertThat(logs).doesNotContain("old-rt");
+            assertThat(logs).doesNotContain("old-at");
+            assertThat(logs).doesNotContain("new-at");
+            assertThat(logs).doesNotContain("new-rt");
+            assertThat(logs).doesNotContain("device-9");
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
     void http200And403WithBodyAnd403WithoutBodyStayDistinct() {
         respondWith(
                 """
@@ -195,7 +356,7 @@ class VkSocialAccountTokenRefreshServiceTest {
 
         assertThatThrownBy(() -> refresher.ensureFresh(accountId))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("rejected")
+                .hasMessage("OAuth token exchange rejected for vk")
                 .hasMessageNotContaining("LEAKED_REFRESH_PLAIN")
                 .hasMessageNotContaining("vk2.a.LEAKEDACCESS")
                 .hasMessageNotContaining("vk-refresh-test")
@@ -210,7 +371,7 @@ class VkSocialAccountTokenRefreshServiceTest {
         server.expect(requestTo(TOKEN_URI)).andRespond(withStatus(HttpStatus.FORBIDDEN));
         assertThatThrownBy(() -> refresher.ensureFresh(accountId))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("without a provider error");
+                .hasMessage("OAuth token exchange failed for vk without a provider error");
         assertThat(crypto.unseal(dek, account.getAccessTokenEnc())).isEqualTo("new-at");
     }
 
@@ -318,6 +479,47 @@ class VkSocialAccountTokenRefreshServiceTest {
                 rowLock.unlock();
             }
         }
+    }
+
+    private String captureRefreshScope() {
+        AtomicReference<String> body = new AtomicReference<>();
+        server.expect(requestTo(TOKEN_URI))
+                .andExpect(request -> body.set(request.getBody().toString()))
+                .andRespond(request -> {
+                    String state = formField(request.getBody().toString(), "state");
+                    return withSuccess(
+                                    """
+                                    {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"state":"%s"}
+                                    """
+                                            .formatted(state),
+                                    MediaType.APPLICATION_JSON)
+                            .createResponse(request);
+                });
+        refresher.ensureFresh(accountId);
+        return formField(body.get(), "scope");
+    }
+
+    private static String logsOf(ListAppender<ILoggingEvent> appender) {
+        return appender.list.stream()
+                .map(ILoggingEvent::getFormattedMessage)
+                .reduce("", (left, right) -> left + "\n" + right);
+    }
+
+    private static String formField(String body, String name) {
+        if (body == null) {
+            return null;
+        }
+        for (String part : body.split("&")) {
+            int eq = part.indexOf('=');
+            if (eq < 0) {
+                continue;
+            }
+            String key = URLDecoder.decode(part.substring(0, eq), StandardCharsets.UTF_8);
+            if (name.equals(key)) {
+                return URLDecoder.decode(part.substring(eq + 1), StandardCharsets.UTF_8);
+            }
+        }
+        return null;
     }
 
     private void respondWith(String template) {

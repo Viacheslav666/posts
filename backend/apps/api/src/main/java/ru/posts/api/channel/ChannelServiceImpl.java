@@ -6,7 +6,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -41,6 +44,14 @@ import ru.posts.social.vk.VkWallPostGate;
 @Service
 @Profile("!openapi")
 public class ChannelServiceImpl implements ChannelService {
+
+    private static final Logger log = LoggerFactory.getLogger(ChannelServiceImpl.class);
+
+    /** VK {@code account.getAppPermissions} bit for {@code wall}. */
+    static final int VK_WALL_PERMISSION_BIT = 8192;
+
+    static final String WALL_SCOPE_MISSING_REASON =
+            "VK не выдал приложению право wall: публикация на стену сообщества недоступна. После одобрения прав со стороны VK переподключите канал.";
 
     private final WorkspaceAccessService access;
     private final ChannelRepository channelRepository;
@@ -379,6 +390,9 @@ public class ChannelServiceImpl implements ChannelService {
         Boolean photoProbeOk = null;
         String photoDetail = null;
         boolean authFailure = token == null || token.isBlank();
+        String rateKey = channel.getSocialAccountId() != null
+                ? channel.getSocialAccountId().toString()
+                : channel.getId().toString();
         if (!authFailure && "vk".equals(channel.getNetwork())) {
             boolean profile =
                     channel.getExternalId() != null && !channel.getExternalId().startsWith("-");
@@ -391,9 +405,6 @@ public class ChannelServiceImpl implements ChannelService {
             } else {
                 params.put("group_id", channel.getExternalId().replace("-", ""));
             }
-            String rateKey = channel.getSocialAccountId() != null
-                    ? channel.getSocialAccountId().toString()
-                    : channel.getId().toString();
             SocialConnectClient.VkCallResult identity = connectClient.callVk(method, params, rateKey);
             identityOk = identity.ok();
             identityCode = identity.errorCode();
@@ -412,7 +423,15 @@ public class ChannelServiceImpl implements ChannelService {
             identityOk = connectClient.probeToken(channel.getNetwork(), token, channel.getExternalId());
             authFailure = !identityOk;
         }
-        if (identityOk) {
+        boolean wallDenied =
+                !authFailure && vkCommunityInIdMode(channel) && wallPermissionDenied(token, rateKey, scopes);
+        if (wallDenied) {
+            channel.setStatus("no_permissions");
+            channel.setStatusReason(WALL_SCOPE_MISSING_REASON);
+        } else if (identityOk && VkWallPostGate.cannotPost(token, channel.getExternalId(), channel.getType())) {
+            channel.setStatus("no_permissions");
+            channel.setStatusReason(VkWallPostGate.BLOCK_MESSAGE);
+        } else if (identityOk) {
             channel.setStatus("active");
             channel.setStatusReason(null);
         } else if (authFailure) {
@@ -568,6 +587,12 @@ public class ChannelServiceImpl implements ChannelService {
         } catch (IllegalStateException ex) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, ProblemCodes.UNAUTHORIZED, "OAuth token exchange failed");
         }
+        if ("vk".equals(network) && properties.vkIdMode()) {
+            log.info(
+                    "VK ID code exchange: socialAccount={} scope={}",
+                    token.externalUserId() == null ? "absent" : token.externalUserId(),
+                    token.scopes() == null ? "absent" : String.join(" ", token.scopes()));
+        }
         connectStateRepository.delete(state);
 
         List<SocialConnectClient.RemoteChannel> remotes = network.equals("vk")
@@ -615,10 +640,9 @@ public class ChannelServiceImpl implements ChannelService {
                     null,
                     remote.groupToken() == null ? null : tokenVault.seal(workspaceId, remote.groupToken()));
             if (VkWallPostGate.cannotPost(token.accessToken(), remote.externalId(), remote.type())) {
-                channel.setStatus("no_permissions");
-                channel.setStatusReason(VkWallPostGate.BLOCK_MESSAGE);
-                channel.setUpdatedAt(Instant.now());
-                channel = channelRepository.save(channel);
+                channel = markNoPermissions(channel, VkWallPostGate.BLOCK_MESSAGE);
+            } else if (communityWallNotGranted(network, token, remote)) {
+                channel = markNoPermissions(channel, WALL_SCOPE_MISSING_REASON);
             }
             created.add(toDto(channel));
             auditRecorder.record(
@@ -838,9 +862,53 @@ public class ChannelServiceImpl implements ChannelService {
                 .toArray(String[]::new);
     }
 
-    /** Code 5 asks to reconnect. Code 15, including 1133, does not. */
+    /** Code 5 asks to reconnect. Code 15, including 1133, does not. A missing {@code wall} scope does not. */
     static boolean probeRequiresReauth(Integer vkErrorCode) {
         return vkErrorCode != null && vkErrorCode == 5;
+    }
+
+    private ChannelEntity markNoPermissions(ChannelEntity channel, String reason) {
+        channel.setStatus("no_permissions");
+        channel.setStatusReason(reason);
+        channel.setUpdatedAt(Instant.now());
+        return channelRepository.save(channel);
+    }
+
+    /**
+     * VK ID community connect where the token response listed scopes and {@code wall} is not among them.
+     * A missing {@code scope} field is not a denial. Personal profiles stay on {@link VkWallPostGate}.
+     */
+    private boolean communityWallNotGranted(
+            String network, SocialConnectClient.OAuthToken token, SocialConnectClient.RemoteChannel remote) {
+        if (!"vk".equals(network) || !properties.vkIdMode() || token == null || token.scopes() == null) {
+            return false;
+        }
+        if (remote == null || VkWallPostGate.isPersonalProfile(remote.externalId(), remote.type())) {
+            return false;
+        }
+        return !VkErrorPolicy.hasScope(scopeSet(token.scopes()), "wall");
+    }
+
+    private boolean vkCommunityInIdMode(ChannelEntity channel) {
+        return channel != null
+                && "vk".equals(channel.getNetwork())
+                && properties.vkIdMode()
+                && !VkWallPostGate.isPersonalProfile(channel.getExternalId(), channel.getType());
+    }
+
+    /**
+     * Live bitmask wins when {@code account.getAppPermissions} answers. A missing wall bit, or confirmed stored
+     * scopes without {@code wall}, keeps the channel off {@code active}. When the method is unavailable, only
+     * confirmed scopes without {@code wall} deny; anything else keeps the previous check result.
+     */
+    private boolean wallPermissionDenied(String token, String rateKey, ScopeView scopes) {
+        OptionalInt mask = connectClient.vkAppPermissions(token, rateKey);
+        if (mask.isEmpty()) {
+            return scopes.confirmed() && !VkErrorPolicy.hasScope(scopes.granted(), "wall");
+        }
+        boolean hasWallBit = (mask.getAsInt() & VK_WALL_PERMISSION_BIT) != 0;
+        boolean confirmedWithoutWall = scopes.confirmed() && !VkErrorPolicy.hasScope(scopes.granted(), "wall");
+        return !hasWallBit || confirmedWithoutWall;
     }
 
     private ChannelEntity upsertChannel(

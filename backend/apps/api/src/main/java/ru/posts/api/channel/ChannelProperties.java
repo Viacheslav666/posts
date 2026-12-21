@@ -2,6 +2,7 @@ package ru.posts.api.channel;
 
 import java.util.UUID;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import ru.posts.security.oauth.VkChannelConnectProperties;
 
 @ConfigurationProperties(prefix = "posts.channels")
 public class ChannelProperties {
@@ -110,10 +111,7 @@ public class ChannelProperties {
     }
 
     public String vkScopes() {
-        if (vkScopes != null && !vkScopes.isBlank()) {
-            return vkScopes.trim();
-        }
-        return vkIdMode() ? "groups wall" : "groups wall offline";
+        return VkChannelConnectProperties.resolveVkScopes(vkScopes, vkIdMode());
     }
 
     public void setVkScopes(String vkScopes) {

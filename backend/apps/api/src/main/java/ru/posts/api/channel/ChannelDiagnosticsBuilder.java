@@ -113,6 +113,9 @@ public final class ChannelDiagnosticsBuilder {
         if (!scopesConfirmed) {
             summary = summary + " Права текущего токена не подтверждены.";
         }
+        if (!VkErrorPolicy.hasScope(grantedScopes, "wall")) {
+            summary = summary + " Право wall не выдано: публикация на стену недоступна.";
+        }
         return new ChannelDtos.ChannelDiagnostics(
                 channelStatus == null ? "unknown" : channelStatus,
                 permissions,
