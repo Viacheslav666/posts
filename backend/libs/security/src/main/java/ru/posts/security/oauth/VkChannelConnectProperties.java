@@ -12,6 +12,7 @@ public class VkChannelConnectProperties {
     private String vkAuthorizationUri;
     private String vkTokenUri;
     private String vkClientId = "local-vk-channels";
+    private String vkScopes;
 
     public String socialBaseUrl() {
         return socialBaseUrl;
@@ -45,6 +46,25 @@ public class VkChannelConnectProperties {
 
     public void setVkClientId(String vkClientId) {
         this.vkClientId = vkClientId;
+    }
+
+    /**
+     * Channel scopes sent on connect and on VK ID refresh. Blank means the historical default:
+     * {@code groups wall} in VK ID mode and {@code groups wall offline} otherwise.
+     */
+    public String vkScopes() {
+        return resolveVkScopes(vkScopes, vkIdMode());
+    }
+
+    public void setVkScopes(String vkScopes) {
+        this.vkScopes = vkScopes;
+    }
+
+    public static String resolveVkScopes(String configured, boolean vkIdMode) {
+        if (configured != null && !configured.isBlank()) {
+            return configured.trim();
+        }
+        return vkIdMode ? "groups wall" : "groups wall offline";
     }
 
     public boolean vkIdMode() {

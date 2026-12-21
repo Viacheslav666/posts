@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -124,27 +125,6 @@ public class SocialConnectClient {
             }
         }
         return token;
-    }
-
-    public OAuthToken refreshVk(String refreshToken, String deviceId, String state) {
-        Map<String, String> fields = new LinkedHashMap<>();
-        fields.put("grant_type", "refresh_token");
-        fields.put("refresh_token", refreshToken);
-        fields.put("client_id", properties.vkClientId());
-        if (properties.vkIdMode()) {
-            if (state == null || state.isBlank()) {
-                throw new IllegalArgumentException("state is required for VK ID refresh");
-            }
-            fields.put("device_id", deviceId == null ? "" : deviceId);
-            fields.put("state", state);
-        } else {
-            fields.put("client_secret", properties.vkClientSecret());
-        }
-        JsonNode body = postForm("vk", resolveTokenUri(), fields);
-        if (properties.vkIdMode()) {
-            requireEchoedState(body, state);
-        }
-        return parseOAuth(body, "vk");
     }
 
     public List<RemoteChannel> listVkAdminTargets(String accessToken) {
@@ -365,6 +345,40 @@ public class SocialConnectClient {
         }
     }
 
+    /**
+     * Bitmask from {@code account.getAppPermissions}. Empty when VK returns an error or the network call fails.
+     * The failure is logged without the token and is not thrown: a missing mask is not a reconnect.
+     */
+    public OptionalInt vkAppPermissions(String accessToken, String rateLimitKey) {
+        try {
+            acquireVk(rateLimitKey, "account.getAppPermissions");
+            Map<String, String> params = new LinkedHashMap<>();
+            params.put("access_token", accessToken);
+            params.put("v", properties.vkApiVersion());
+            JsonNode body = properties.vkIdMode()
+                    ? vkApiForm("/method/account.getAppPermissions", params)
+                    : socialClient
+                            .get()
+                            .uri(uriBuilder -> uriBuilder
+                                    .path("/method/account.getAppPermissions")
+                                    .queryParam("access_token", accessToken)
+                                    .queryParam("v", properties.vkApiVersion())
+                                    .build())
+                            .retrieve()
+                            .body(JsonNode.class);
+            if (body == null || body.has("error") || !body.path("response").isNumber()) {
+                log.warn("VK account.getAppPermissions unavailable: {}", permissionFailure(body));
+                return OptionalInt.empty();
+            }
+            return OptionalInt.of(body.path("response").asInt());
+        } catch (RuntimeException ex) {
+            log.warn(
+                    "VK account.getAppPermissions unavailable: {}",
+                    ex.getClass().getSimpleName());
+            return OptionalInt.empty();
+        }
+    }
+
     public boolean probeToken(String network, String accessToken, String externalId) {
         try {
             return switch (network) {
@@ -447,7 +461,8 @@ public class SocialConnectClient {
                 + enc(codeChallenge)
                 + "&code_challenge_method=S256"
                 + "&scope="
-                + enc(properties.vkScopes());
+                + enc(properties.vkScopes())
+                + (properties.vkIdMode() ? "&prompt=consent" : "");
     }
 
     public String buildOkAuthorizeUrl(String state, String redirectUri) {
@@ -551,11 +566,16 @@ public class SocialConnectClient {
         }
     }
 
-    private void requireEchoedState(JsonNode body, String expectedState) {
-        String returned = body == null ? null : text(body, "state");
-        if (returned == null || !returned.equals(expectedState)) {
-            throw new IllegalStateException("OAuth state mismatch for vk");
+    private static String permissionFailure(JsonNode body) {
+        if (body == null) {
+            return "empty";
         }
+        if (body.has("error") && body.get("error").isObject()) {
+            int code = body.get("error").path("error_code").asInt(0);
+            return code == 0 ? "error" : "error_code=" + code;
+        }
+        String code = text(body, "error");
+        return code == null ? "no_mask" : SecretRedactor.redact(code);
     }
 
     private String fetchVkUserDisplayName(String accessToken, String rateLimitKey) {

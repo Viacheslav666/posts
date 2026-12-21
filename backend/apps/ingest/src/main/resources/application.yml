@@ -46,6 +46,7 @@ posts:
     vk-client-id: ${POSTS_CHANNELS_VK_CLIENT_ID:${POSTS_OAUTH_VK_CLIENT_ID:local-vk-channels}}
     vk-authorization-uri: ${POSTS_CHANNELS_VK_AUTHORIZATION_URI:}
     vk-token-uri: ${POSTS_CHANNELS_VK_TOKEN_URI:}
+    vk-scopes: ${POSTS_CHANNELS_VK_SCOPES:}
   grabber:
     read:
       transport: local
