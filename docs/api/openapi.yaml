@@ -5798,6 +5798,12 @@ paths:
           type: string
           format: uuid
       responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelDiagnostics"
+          description: Channel diagnostics
         "400":
           content:
             application/problem+json:
@@ -15606,6 +15612,200 @@ paths:
       summary: Create suggest settings for a VK channel
       tags:
       - Suggest
+  /api/v1/workspaces/{workspaceId}/vk-connection:
+    get:
+      operationId: vkConnectionGet
+      parameters:
+      - in: path
+        name: workspaceId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VkConnectionDiagnostics"
+          description: VK connection diagnostics
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: VK account connection summary and permission table for the Groups page
+      tags:
+      - Channels
+  /api/v1/workspaces/{workspaceId}/vk-connection/check:
+    post:
+      operationId: vkConnectionCheck
+      parameters:
+      - in: path
+        name: workspaceId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VkConnectionDiagnostics"
+          description: Updated VK connection diagnostics
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Refresh VK connection diagnostics with a live access check
+      tags:
+      - Channels
+  /api/v1/workspaces/{workspaceId}/vk-connection/resume-publications:
+    post:
+      operationId: vkConnectionResumePublications
+      parameters:
+      - in: path
+        name: workspaceId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResumeVkPublicationsRequest"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeVkPublicationsResponse"
+          description: Resume result
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Resume publications parked in waiting_permissions after VK rights return
+      tags:
+      - Channels
   /hooks/max/{channelId}:
     post:
       operationId: hooksMax
@@ -17436,13 +17636,30 @@ components:
     ChannelDiagnostics:
       type: object
       properties:
+        canResumePublications:
+          type: boolean
+        connectionState:
+          type: string
+        connectionStateLabel:
+          type: string
         connectionStatus:
+          type: string
+        errorExplanation:
           type: string
         lastError:
           type: string
+        lastRefreshAt:
+          type: string
+          format: date-time
         lastSuccessfulPublicationAt:
           type: string
           format: date-time
+        linkedGroupCount:
+          type: integer
+          format: int32
+        overdueWaitingCount:
+          type: integer
+          format: int32
         permissions:
           type: array
           items:
@@ -17453,8 +17670,14 @@ components:
           type: string
         reauthRecommended:
           type: boolean
+        tokenExpiresAt:
+          type: string
+          format: date-time
         verifiedSummary:
           type: string
+        waitingPermissionsCount:
+          type: integer
+          format: int32
     ChannelPage:
       type: object
       properties:
@@ -17488,6 +17711,13 @@ components:
           type: boolean
         scope:
           type: string
+        status:
+          type: string
+          description: "granted, lost_after_refresh, not_requested, unconfirmed or\
+            \ missing"
+        statusLabel:
+          type: string
+          description: Human-readable Russian status for the permissions table
     ChannelPreference:
       type: object
       properties:
@@ -20463,6 +20693,30 @@ components:
       - amountKopecks
       - buyer
       - workspaceId
+    ResumeVkPublicationsRequest:
+      type: object
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        confirmOverdue:
+          type: boolean
+          description: Must be true when overdue waiting publications exist
+    ResumeVkPublicationsResponse:
+      type: object
+      properties:
+        confirmationRequired:
+          type: boolean
+        diagnostics:
+          $ref: "#/components/schemas/VkConnectionDiagnostics"
+        message:
+          type: string
+        overdueCount:
+          type: integer
+          format: int32
+        resumedCount:
+          type: integer
+          format: int32
     SchedulePostRequest:
       type: object
       properties:
@@ -21456,6 +21710,59 @@ components:
           type: number
         vatRate:
           type: string
+    VkAccountConnection:
+      type: object
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        canResumePublications:
+          type: boolean
+        connectionState:
+          type: string
+        connectionStateLabel:
+          type: string
+        displayName:
+          type: string
+        errorExplanation:
+          type: string
+        lastError:
+          type: string
+        lastRefreshAt:
+          type: string
+          format: date-time
+        linkedGroupCount:
+          type: integer
+          format: int32
+        overdueWaitingCount:
+          type: integer
+          format: int32
+        permissions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChannelPermissionCheck"
+        publishingPaused:
+          type: boolean
+        reauthRecommended:
+          type: boolean
+        scopesConfirmed:
+          type: boolean
+        tokenExpiresAt:
+          type: string
+          format: date-time
+        waitingPermissionsCount:
+          type: integer
+          format: int32
+    VkConnectionDiagnostics:
+      type: object
+      properties:
+        accounts:
+          type: array
+          items:
+            $ref: "#/components/schemas/VkAccountConnection"
+        workspaceId:
+          type: string
+          format: uuid
     Wallet:
       type: object
       properties:

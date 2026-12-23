@@ -50,3 +50,5 @@ POSTS_VK_DIAG_STRATEGY=SDK_COMPATIBLE \
 ## Откат стратегии на проде
 
 Вернуть `POSTS_VK_REFRESH_STRATEGY=LEGACY` и перезапустить api, publisher и ingest. Менять код и откатывать миграцию `V43` для этого не нужно. Колонка `oauth_redirect_uri` на `LEGACY` не влияет.
+
+Полный порядок выкладки, переключения на `SDK_COMPATIBLE` и мониторинга метрик: [vk-id-refresh-rollout.md](./vk-id-refresh-rollout.md).

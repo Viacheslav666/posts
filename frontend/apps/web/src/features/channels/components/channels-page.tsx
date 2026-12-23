@@ -30,6 +30,7 @@ import { ChannelSetsPanel } from './channel-sets-panel';
 import { ConnectFirstChannel } from './connect-first-channel';
 import { ConnectWizardDialog } from './connect-wizard-dialog';
 import { PlanLimitBanner } from './plan-limit-banner';
+import { VkConnectionPanel } from './vk-connection-panel';
 
 type ChannelsPageProps = {
   workspaceId: string;
@@ -150,6 +151,12 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
         workspaceId={workspaceId}
         showUpgrade={showPlanLimit}
       />}
+
+      <VkConnectionPanel
+        workspaceId={workspaceId}
+        canManage={canManage}
+        onReconnect={() => setWizardNetwork('vk')}
+      />
 
       {channels.length === 0 ? (
         canManage ? (

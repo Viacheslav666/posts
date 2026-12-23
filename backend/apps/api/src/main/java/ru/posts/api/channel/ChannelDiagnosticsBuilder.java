@@ -56,16 +56,59 @@ public final class ChannelDiagnosticsBuilder {
             String photoProbeDetail,
             boolean scopesConfirmed,
             Set<String> requestedScopes) {
+        return build(
+                channelStatus,
+                grantedScopes,
+                lastSuccessAt,
+                lastError,
+                liveProbe,
+                identityOk,
+                identityErrorCode,
+                photosScope,
+                photoProbeOk,
+                photoProbeDetail,
+                scopesConfirmed,
+                requestedScopes,
+                java.util.Set.of());
+    }
+
+    public static ChannelDtos.ChannelDiagnostics build(
+            String channelStatus,
+            Set<String> grantedScopes,
+            Instant lastSuccessAt,
+            String lastError,
+            boolean liveProbe,
+            boolean identityOk,
+            Integer identityErrorCode,
+            boolean photosScope,
+            Boolean photoProbeOk,
+            String photoProbeDetail,
+            boolean scopesConfirmed,
+            Set<String> requestedScopes,
+            Set<String> lostScopes) {
         List<ChannelDtos.ChannelPermissionCheck> permissions = new ArrayList<>();
         permissions.add(scopeRow(
-                "wall", true, grantedScopes, requestedScopes, scopesConfirmed, "Нужно для публикации текста."));
+                "wall",
+                true,
+                grantedScopes,
+                requestedScopes,
+                lostScopes,
+                scopesConfirmed,
+                "Нужно для публикации текста."));
         permissions.add(scopeRow(
-                "groups", true, grantedScopes, requestedScopes, scopesConfirmed, "Нужно, чтобы видеть сообщества."));
+                "groups",
+                true,
+                grantedScopes,
+                requestedScopes,
+                lostScopes,
+                scopesConfirmed,
+                "Нужно, чтобы видеть сообщества."));
         permissions.add(scopeRow(
                 "photos",
                 false,
                 grantedScopes,
                 requestedScopes,
+                lostScopes,
                 scopesConfirmed,
                 mediaNote("Нужно для фото.", requestedScopes, "photos")));
         permissions.add(scopeRow(
@@ -73,6 +116,7 @@ public final class ChannelDiagnosticsBuilder {
                 false,
                 grantedScopes,
                 requestedScopes,
+                lostScopes,
                 scopesConfirmed,
                 mediaNote("Нужно для видео.", requestedScopes, "video")));
         permissions.add(scopeRow(
@@ -80,10 +124,11 @@ public final class ChannelDiagnosticsBuilder {
                 false,
                 grantedScopes,
                 requestedScopes,
+                lostScopes,
                 scopesConfirmed,
                 mediaNote("Нужно для файлов.", requestedScopes, "docs")));
-        permissions.add(
-                scopeRow("stories", false, grantedScopes, requestedScopes, scopesConfirmed, "Нужно для историй."));
+        permissions.add(scopeRow(
+                "stories", false, grantedScopes, requestedScopes, lostScopes, scopesConfirmed, "Нужно для историй."));
 
         boolean tokenInvalid = identityErrorCode != null && identityErrorCode == 5;
         boolean reauth = "reauth_required".equals(channelStatus) || tokenInvalid;
@@ -116,15 +161,55 @@ public final class ChannelDiagnosticsBuilder {
         if (!VkErrorPolicy.hasScope(grantedScopes, "wall")) {
             summary = summary + " Право wall не выдано: публикация на стену недоступна.";
         }
+        String safeError = VkConnectionLabels.sanitize(lastError);
         return new ChannelDtos.ChannelDiagnostics(
                 channelStatus == null ? "unknown" : channelStatus,
                 permissions,
                 publishing,
                 lastSuccessAt,
-                lastError,
+                safeError,
                 summary,
                 reauth,
-                photoProbeOk != null);
+                photoProbeOk != null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                VkConnectionLabels.errorExplanation(null, null, safeError));
+    }
+
+    public static ChannelDtos.ChannelDiagnostics withAccount(
+            ChannelDtos.ChannelDiagnostics base,
+            String connectionState,
+            java.time.Instant lastRefreshAt,
+            java.time.Instant tokenExpiresAt,
+            int linkedGroupCount,
+            int waitingPermissionsCount,
+            int overdueWaitingCount,
+            boolean canResumePublications,
+            String errorExplanation) {
+        return new ChannelDtos.ChannelDiagnostics(
+                base.connectionStatus(),
+                base.permissions(),
+                base.publishingAvailability(),
+                base.lastSuccessfulPublicationAt(),
+                base.lastError(),
+                base.verifiedSummary(),
+                base.reauthRecommended(),
+                base.photoProbeRan(),
+                connectionState,
+                VkConnectionLabels.connectionStateLabel(connectionState),
+                lastRefreshAt,
+                tokenExpiresAt,
+                linkedGroupCount,
+                waitingPermissionsCount,
+                overdueWaitingCount,
+                canResumePublications,
+                errorExplanation);
     }
 
     private static String mediaNote(String needed, Set<String> requested, String scope) {
@@ -134,15 +219,44 @@ public final class ChannelDiagnosticsBuilder {
         return needed + " Сейчас не запрашивается при подключении.";
     }
 
+    static List<ChannelDtos.ChannelPermissionCheck> permissionRows(
+            Set<String> granted, Set<String> requested, Set<String> lost, boolean confirmed) {
+        List<ChannelDtos.ChannelPermissionCheck> permissions = new ArrayList<>();
+        permissions.add(scopeRow("wall", true, granted, requested, lost, confirmed, "Нужно для публикации текста."));
+        permissions.add(
+                scopeRow("groups", true, granted, requested, lost, confirmed, "Нужно, чтобы видеть сообщества."));
+        permissions.add(scopeRow(
+                "photos",
+                false,
+                granted,
+                requested,
+                lost,
+                confirmed,
+                mediaNote("Нужно для фото.", requested, "photos")));
+        permissions.add(scopeRow(
+                "video",
+                false,
+                granted,
+                requested,
+                lost,
+                confirmed,
+                mediaNote("Нужно для видео.", requested, "video")));
+        permissions.add(scopeRow(
+                "docs", false, granted, requested, lost, confirmed, mediaNote("Нужно для файлов.", requested, "docs")));
+        return permissions;
+    }
+
     private static ChannelDtos.ChannelPermissionCheck scopeRow(
             String scope,
             boolean requiredForText,
             Set<String> granted,
             Set<String> requested,
+            Set<String> lost,
             boolean confirmed,
             String note) {
         boolean has = VkErrorPolicy.hasScope(granted, scope);
         boolean asked = VkErrorPolicy.hasScope(requested, scope);
+        boolean lostAfterRefresh = VkErrorPolicy.hasScope(lost, scope);
         String provenance;
         if (has && confirmed) {
             provenance = " Провайдер вернул это право. Сохранённое право не доказывает, что метод разрешён.";
@@ -153,6 +267,13 @@ public final class ChannelDiagnosticsBuilder {
         } else {
             provenance = " Права нет.";
         }
-        return new ChannelDtos.ChannelPermissionCheck(scope, requiredForText, has, note + provenance);
+        String status = VkConnectionLabels.permissionStatus(has, confirmed, lostAfterRefresh, asked);
+        return new ChannelDtos.ChannelPermissionCheck(
+                scope,
+                requiredForText,
+                has,
+                note + provenance,
+                status,
+                VkConnectionLabels.permissionStatusLabel(status));
     }
 }

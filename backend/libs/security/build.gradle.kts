@@ -22,6 +22,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-web")
     implementation("org.springframework:spring-tx")
     implementation("org.yaml:snakeyaml")
+    implementation("io.micrometer:micrometer-core")
+    implementation("org.springframework:spring-jdbc")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
 }

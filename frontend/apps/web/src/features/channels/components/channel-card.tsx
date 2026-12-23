@@ -238,15 +238,25 @@ export function ChannelCard({
           {diagnosticsQuery.isLoading && !diagnostics ? <p>{t('diagnostics.loading')}</p> : null}
           {diagnostics ? (
             <>
-              <p>{t('diagnostics.connection', { status: diagnostics.connectionStatus ?? '' })}</p>
+              <p>
+                {t('diagnostics.connection', {
+                  status: diagnostics.connectionStateLabel ?? diagnostics.connectionStatus ?? '',
+                })}
+              </p>
               <p>{diagnostics.publishingAvailability}</p>
-              {diagnostics.lastError ? (
-                <p>{t('diagnostics.lastError', { error: diagnostics.lastError })}</p>
+              {diagnostics.errorExplanation || diagnostics.lastError ? (
+                <p>
+                  {t('diagnostics.lastError', {
+                    error: diagnostics.errorExplanation ?? diagnostics.lastError ?? '',
+                  })}
+                </p>
               ) : null}
               <ul>
                 {(diagnostics.permissions ?? []).map((permission) => (
                   <li key={permission.scope}>
-                    {permission.scope}: {permission.granted ? t('diagnostics.granted') : t('diagnostics.missing')}
+                    {permission.scope}:{' '}
+                    {permission.statusLabel ??
+                      (permission.granted ? t('diagnostics.granted') : t('diagnostics.missing'))}
                     {permission.note ? `. ${permission.note}` : ''}
                   </li>
                 ))}

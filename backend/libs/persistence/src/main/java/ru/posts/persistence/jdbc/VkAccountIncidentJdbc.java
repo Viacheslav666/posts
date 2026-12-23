@@ -174,6 +174,79 @@ public class VkAccountIncidentJdbc {
                 .update();
     }
 
+    public int countLinkedChannels(UUID accountId) {
+        if (accountId == null) {
+            return 0;
+        }
+        Integer count = jdbcClient
+                .sql(
+                        """
+                        SELECT count(*) FROM channels
+                        WHERE social_account_id = :accountId
+                          AND deleted_at IS NULL
+                          AND network = 'vk'
+                          AND status <> 'disabled'
+                        """)
+                .param("accountId", accountId)
+                .query(Integer.class)
+                .optional()
+                .orElse(0);
+        return count == null ? 0 : count;
+    }
+
+    public int countWaitingPermissions(UUID accountId) {
+        return countWaiting(accountId);
+    }
+
+    public int countOverdueWaitingPermissions(UUID accountId, Instant now) {
+        if (accountId == null) {
+            return 0;
+        }
+        Instant cutoff = now == null ? Instant.now() : now;
+        Integer count = jdbcClient
+                .sql(
+                        """
+                        SELECT count(*) FROM publications p
+                        JOIN channels c ON c.id = p.channel_id
+                        WHERE c.social_account_id = :accountId
+                          AND p.state = 'waiting_permissions'
+                          AND p.remote_post_id IS NULL
+                          AND p.run_at < :cutoff
+                        """)
+                .param("accountId", accountId)
+                .param("cutoff", Timestamp.from(cutoff))
+                .query(Integer.class)
+                .optional()
+                .orElse(0);
+        return count == null ? 0 : count;
+    }
+
+    public long countAccountsMissingScopes() {
+        Long count = jdbcClient
+                .sql(
+                        """
+                        SELECT count(*) FROM social_accounts
+                        WHERE network = 'vk'
+                          AND (
+                            connection_state IN ('MISSING_REQUIRED_SCOPES', 'PARTIAL_PERMISSIONS')
+                            OR coalesce(cardinality(lost_scopes), 0) > 0
+                          )
+                        """)
+                .query(Long.class)
+                .optional()
+                .orElse(0L);
+        return count == null ? 0L : count;
+    }
+
+    public long countPublicationsWaitingPermissions() {
+        Long count = jdbcClient
+                .sql("SELECT count(*) FROM publications WHERE state = 'waiting_permissions'")
+                .query(Long.class)
+                .optional()
+                .orElse(0L);
+        return count == null ? 0L : count;
+    }
+
     /** Returns parked publications to {@code pending} without creating duplicates. */
     @Transactional
     public int resumeWaitingPermissions(UUID accountId) {
@@ -199,6 +272,63 @@ public class VkAccountIncidentJdbc {
                 .list();
         postIds.stream().distinct().forEach(postId -> PostStatusRefresher.refresh(jdbcClient, postId));
         return postIds.size();
+    }
+
+    /**
+     * Resumes only publications whose post has no media. Used when {@code wall} is present and
+     * {@code photos} is still missing.
+     */
+    @Transactional
+    public int resumeNonMediaWaitingPermissions(UUID accountId) {
+        List<UUID> postIds = jdbcClient
+                .sql(
+                        """
+                        UPDATE publications p
+                        SET state = 'pending',
+                            error_code = NULL,
+                            error_message = NULL,
+                            next_attempt_at = now(),
+                            locked_by = NULL,
+                            locked_until = NULL
+                        FROM channels c, posts po
+                        WHERE p.channel_id = c.id
+                          AND po.id = p.post_id
+                          AND c.social_account_id = :accountId
+                          AND p.state = 'waiting_permissions'
+                          AND p.remote_post_id IS NULL
+                          AND coalesce(po.base_content -> 'mediaIds', '[]'::jsonb) = '[]'::jsonb
+                          AND NOT EXISTS (
+                            SELECT 1 FROM post_variants pv
+                            WHERE pv.id = p.variant_id
+                              AND coalesce(pv.content -> 'mediaIds', '[]'::jsonb) <> '[]'::jsonb
+                          )
+                        RETURNING p.post_id
+                        """)
+                .param("accountId", accountId)
+                .query(UUID.class)
+                .list();
+        postIds.stream().distinct().forEach(postId -> PostStatusRefresher.refresh(jdbcClient, postId));
+        return postIds.size();
+    }
+
+    private int countWaiting(UUID accountId) {
+        if (accountId == null) {
+            return 0;
+        }
+        Integer count = jdbcClient
+                .sql(
+                        """
+                        SELECT count(*) FROM publications p
+                        JOIN channels c ON c.id = p.channel_id
+                        WHERE c.social_account_id = :accountId
+                          AND p.state = 'waiting_permissions'
+                          AND p.remote_post_id IS NULL
+                        """)
+                .param("accountId", accountId)
+                .query(Integer.class)
+                .optional()
+                .orElse(0);
+        return count == null ? 0 : count;
     }
 
     @Transactional

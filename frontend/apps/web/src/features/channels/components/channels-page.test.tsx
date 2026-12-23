@@ -41,6 +41,8 @@ describe('ChannelsPage', () => {
     });
 
     expect(screen.getByRole('heading', { name: 'Группы' })).toBeInTheDocument();
+    expect(await screen.findByTestId('vk-connection-panel')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Подключение ВКонтакте' })).toBeInTheDocument();
     expect(screen.getByTestId('plan-limit-banner')).toBeInTheDocument();
     expect(screen.getAllByText('Активен').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Переподключить').length).toBeGreaterThan(0);

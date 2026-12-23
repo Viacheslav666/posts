@@ -4,12 +4,18 @@ import type {
   ChannelConnectCallbackRequest,
   ChannelConnectConfirmRequest,
   ChannelConnectStartResponse,
+  ChannelDiagnostics,
+  ChannelPermissionCheck,
   ChannelSet,
   CreateChannelSetRequest,
+  ResumeVkPublicationsRequest,
+  ResumeVkPublicationsResponse,
   StartStoryConnectionRequest,
   StoryConnection,
   UpdateChannelRequest,
   UpdateChannelSetRequest,
+  VkAccountConnection,
+  VkConnectionDiagnostics,
 } from '@posts/api-client';
 
 import {
@@ -29,6 +35,7 @@ export const CHANNEL_IDS = {
 } as const;
 
 export const CHANNEL_SET_ID = '019a0000-cset-7000-8000-000000000001';
+export const VK_ACCOUNT_ID = '019a0000-vkac-7000-8000-000000000001';
 
 /** Plan channel quotas used by MSW (mirrors pricing Free/Start/Pro/Agency). */
 export const PLAN_CHANNEL_LIMITS: Record<string, number> = {
@@ -52,13 +59,62 @@ type ChannelStoreState = {
   sets: ChannelSet[];
   pending: PendingConnect[];
   seq: number;
+  vkAccounts: Record<string, VkAccountConnection>;
 };
+
+function permissionRow(
+  scope: string,
+  status: NonNullable<ChannelPermissionCheck['status']>,
+  statusLabel: string,
+  granted: boolean,
+): ChannelPermissionCheck {
+  return {
+    scope,
+    requiredForText: scope === 'wall' || scope === 'groups',
+    granted,
+    status,
+    statusLabel,
+  };
+}
+
+function createVkAccount(workspaceId: string): VkAccountConnection | undefined {
+  if (workspaceId !== PERSONAL_WORKSPACE_ID) {
+    return undefined;
+  }
+  return {
+    accountId: VK_ACCOUNT_ID,
+    displayName: 'Тестовый аккаунт ВКонтакте',
+    connectionState: 'PARTIAL_PERMISSIONS',
+    connectionStateLabel: 'частичные права',
+    lastRefreshAt: '2026-12-23T10:00:00Z',
+    tokenExpiresAt: '2026-12-23T11:00:00Z',
+    linkedGroupCount: 2,
+    waitingPermissionsCount: 2,
+    overdueWaitingCount: 1,
+    scopesConfirmed: true,
+    publishingPaused: false,
+    canResumePublications: true,
+    reauthRecommended: false,
+    errorExplanation:
+      'После обновления токена пропала часть прав. Текстовые публикации могут продолжаться, посты с медиа ждут восстановления доступа.',
+    lastError: undefined,
+    permissions: [
+      permissionRow('wall', 'granted', 'выдано', true),
+      permissionRow('groups', 'granted', 'выдано', true),
+      permissionRow('photos', 'lost_after_refresh', 'потеряно после обновления', false),
+      permissionRow('video', 'unconfirmed', 'не подтверждено', true),
+      permissionRow('docs', 'not_requested', 'не запрашивалось', false),
+    ],
+  };
+}
 
 function createInitialState(): ChannelStoreState {
   const now = new Date().toISOString();
+  const vkAccount = createVkAccount(PERSONAL_WORKSPACE_ID);
   return {
     seq: 10,
     pending: [],
+    vkAccounts: vkAccount ? { [PERSONAL_WORKSPACE_ID]: vkAccount } : {},
     sets: [
       {
         id: CHANNEL_SET_ID,
@@ -528,5 +584,103 @@ export function startStoryConnection(
     authorizationUrl: ready
       ? undefined
       : `/app/${channel.workspaceId}/channels?storyConnect=${channelId}`,
+  };
+}
+
+export function getVkConnection(workspaceId: string): VkConnectionDiagnostics {
+  const account = state.vkAccounts[workspaceId];
+  return {
+    workspaceId,
+    accounts: account ? [account] : [],
+  };
+}
+
+export function checkVkConnection(workspaceId: string): VkConnectionDiagnostics {
+  return getVkConnection(workspaceId);
+}
+
+export function resumeVkPublications(
+  workspaceId: string,
+  body: ResumeVkPublicationsRequest = {},
+): ResumeVkPublicationsResponse | { error: 'conflict'; detail: string } {
+  const account = state.vkAccounts[workspaceId];
+  if (!account) {
+    return {
+      resumedCount: 0,
+      overdueCount: 0,
+      confirmationRequired: false,
+      message: 'Нет публикаций, которые ждут восстановления прав.',
+      diagnostics: getVkConnection(workspaceId),
+    };
+  }
+  if (body.accountId && body.accountId !== account.accountId) {
+    return { error: 'conflict', detail: 'Аккаунт ВКонтакте не найден.' };
+  }
+  const waiting = account.waitingPermissionsCount ?? 0;
+  const overdue = account.overdueWaitingCount ?? 0;
+  if (waiting === 0) {
+    return {
+      resumedCount: 0,
+      overdueCount: 0,
+      confirmationRequired: false,
+      message: 'Нет публикаций, которые ждут восстановления прав.',
+      diagnostics: getVkConnection(workspaceId),
+    };
+  }
+  if (!account.canResumePublications) {
+    return {
+      error: 'conflict',
+      detail: 'Сначала восстановите разрешения ВКонтакте, затем возобновите публикации.',
+    };
+  }
+  if (overdue > 0 && !body.confirmOverdue) {
+    return {
+      error: 'conflict',
+      detail:
+        'Часть публикаций уже просрочена. Подтвердите возобновление: они выйдут сразу после постановки в очередь.',
+    };
+  }
+  const next: VkAccountConnection = {
+    ...account,
+    waitingPermissionsCount: 0,
+    overdueWaitingCount: 0,
+    canResumePublications: false,
+  };
+  state.vkAccounts[workspaceId] = next;
+  return {
+    resumedCount: waiting,
+    overdueCount: overdue,
+    confirmationRequired: false,
+    message:
+      overdue > 0
+        ? 'Публикации возобновлены. Просроченные задачи поставлены в очередь без повторного создания.'
+        : 'Публикации возобновлены без повторного создания.',
+    diagnostics: getVkConnection(workspaceId),
+  };
+}
+
+export function getChannelDiagnostics(channelId: string): ChannelDiagnostics | undefined {
+  const channel = getChannel(channelId);
+  if (!channel || channel.network !== 'vk') {
+    return undefined;
+  }
+  const account = channel.workspaceId ? state.vkAccounts[channel.workspaceId] : undefined;
+  return {
+    connectionStatus: channel.status ?? 'active',
+    connectionState: account?.connectionState,
+    connectionStateLabel: account?.connectionStateLabel,
+    lastRefreshAt: account?.lastRefreshAt,
+    tokenExpiresAt: account?.tokenExpiresAt,
+    linkedGroupCount: account?.linkedGroupCount,
+    waitingPermissionsCount: account?.waitingPermissionsCount,
+    overdueWaitingCount: account?.overdueWaitingCount,
+    canResumePublications: account?.canResumePublications,
+    errorExplanation: account?.errorExplanation,
+    permissions: account?.permissions ?? [],
+    publishingAvailability: 'Публикация не подтверждена. Проверка не создаёт пост.',
+    lastError: account?.lastError,
+    verifiedSummary: 'Это данные из базы. ВКонтакте сейчас не вызывался.',
+    reauthRecommended: account?.reauthRecommended ?? false,
+    photoProbeRan: false,
   };
 }

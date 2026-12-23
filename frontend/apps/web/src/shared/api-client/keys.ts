@@ -45,6 +45,8 @@ export const queryKeys = {
     sets: (workspaceId: string) => [...queryKeys.channels.all(workspaceId), 'sets'] as const,
     eventSubscription: (workspaceId: string, channelId: string) =>
       [...queryKeys.channels.detail(workspaceId, channelId), 'event-subscription'] as const,
+    vkConnection: (workspaceId: string) =>
+      [...queryKeys.channels.all(workspaceId), 'vk-connection'] as const,
   },
 
   posts: {

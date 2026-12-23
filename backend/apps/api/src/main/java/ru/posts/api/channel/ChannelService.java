@@ -43,6 +43,13 @@ public interface ChannelService {
 
     ChannelDtos.ChannelDiagnostics diagnostics(UUID userId, UUID channelId);
 
+    ChannelDtos.VkConnectionDiagnostics vkConnection(UUID userId, UUID workspaceId);
+
+    ChannelDtos.VkConnectionDiagnostics checkVkConnection(UUID userId, UUID workspaceId, ClientRequestContext ctx);
+
+    ChannelDtos.ResumeVkPublicationsResponse resumeVkPublications(
+            UUID userId, UUID workspaceId, ChannelDtos.ResumeVkPublicationsRequest request, ClientRequestContext ctx);
+
     ChannelDtos.StoryConnection getStoryConnection(UUID userId, UUID channelId);
 
     ChannelDtos.StoryConnection startStoryConnection(

@@ -869,20 +869,20 @@ endpoints:
   action: media.view
   query:
     workspaceId: '{workspaceId}'
-- operationId: mediaGetQuota
-  method: GET
-  path: /api/v1/media/quota
-  implementedHint: true
-  rbac: matrix
-  action: media.view
-  query:
-    workspaceId: '{workspaceId}'
 - operationId: mediaImportUrl
   method: POST
   path: /api/v1/media/import-url
   implementedHint: true
   rbac: matrix
   action: media.manage
+  query:
+    workspaceId: '{workspaceId}'
+- operationId: mediaGetQuota
+  method: GET
+  path: /api/v1/media/quota
+  implementedHint: true
+  rbac: matrix
+  action: media.view
   query:
     workspaceId: '{workspaceId}'
 - operationId: mediaCreateUpload
@@ -1637,6 +1637,30 @@ endpoints:
   pathParams:
     workspaceId: '{workspaceId}'
     projectId: '{projectId}'
+- operationId: vkConnectionGet
+  method: GET
+  path: /api/v1/workspaces/{workspaceId}/vk-connection
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: vkConnectionCheck
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/vk-connection/check
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: vkConnectionResumePublications
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/vk-connection/resume-publications
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
 - operationId: hooksMax
   method: POST
   path: /hooks/max/{channelId}

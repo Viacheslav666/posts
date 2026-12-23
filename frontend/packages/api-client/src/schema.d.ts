@@ -3159,6 +3159,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/vk-connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** VK account connection summary and permission table for the Groups page */
+        get: operations["vkConnectionGet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/vk-connection/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh VK connection diagnostics with a live access check */
+        post: operations["vkConnectionCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/vk-connection/resume-publications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume publications parked in waiting_permissions after VK rights return */
+        post: operations["vkConnectionResumePublications"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hooks/max/{channelId}": {
         parameters: {
             query?: never;
@@ -4156,15 +4207,29 @@ export interface components {
             state?: string;
         };
         ChannelDiagnostics: {
+            canResumePublications?: boolean;
+            connectionState?: string;
+            connectionStateLabel?: string;
             connectionStatus?: string;
+            errorExplanation?: string;
             lastError?: string;
             /** Format: date-time */
+            lastRefreshAt?: string;
+            /** Format: date-time */
             lastSuccessfulPublicationAt?: string;
+            /** Format: int32 */
+            linkedGroupCount?: number;
+            /** Format: int32 */
+            overdueWaitingCount?: number;
             permissions?: components["schemas"]["ChannelPermissionCheck"][];
             photoProbeRan?: boolean;
             publishingAvailability?: string;
             reauthRecommended?: boolean;
+            /** Format: date-time */
+            tokenExpiresAt?: string;
             verifiedSummary?: string;
+            /** Format: int32 */
+            waitingPermissionsCount?: number;
         };
         ChannelPage: {
             hasMore?: boolean;
@@ -4184,6 +4249,10 @@ export interface components {
             note?: string;
             requiredForText?: boolean;
             scope?: string;
+            /** @description granted, lost_after_refresh, not_requested, unconfirmed or missing */
+            status?: string;
+            /** @description Human-readable Russian status for the permissions table */
+            statusLabel?: string;
         };
         ChannelPreference: {
             email?: boolean;
@@ -5841,6 +5910,21 @@ export interface components {
             /** Format: uuid */
             workspaceId: string;
         };
+        ResumeVkPublicationsRequest: {
+            /** Format: uuid */
+            accountId?: string;
+            /** @description Must be true when overdue waiting publications exist */
+            confirmOverdue?: boolean;
+        };
+        ResumeVkPublicationsResponse: {
+            confirmationRequired?: boolean;
+            diagnostics?: components["schemas"]["VkConnectionDiagnostics"];
+            message?: string;
+            /** Format: int32 */
+            overdueCount?: number;
+            /** Format: int32 */
+            resumedCount?: number;
+        };
         SchedulePostRequest: {
             recurrence?: components["schemas"]["Recurrence"];
             /** Format: date-time */
@@ -6410,6 +6494,35 @@ export interface components {
             amountWithoutVat?: number;
             vatAmount?: number;
             vatRate?: string;
+        };
+        VkAccountConnection: {
+            /** Format: uuid */
+            accountId?: string;
+            canResumePublications?: boolean;
+            connectionState?: string;
+            connectionStateLabel?: string;
+            displayName?: string;
+            errorExplanation?: string;
+            lastError?: string;
+            /** Format: date-time */
+            lastRefreshAt?: string;
+            /** Format: int32 */
+            linkedGroupCount?: number;
+            /** Format: int32 */
+            overdueWaitingCount?: number;
+            permissions?: components["schemas"]["ChannelPermissionCheck"][];
+            publishingPaused?: boolean;
+            reauthRecommended?: boolean;
+            scopesConfirmed?: boolean;
+            /** Format: date-time */
+            tokenExpiresAt?: string;
+            /** Format: int32 */
+            waitingPermissionsCount?: number;
+        };
+        VkConnectionDiagnostics: {
+            accounts?: components["schemas"]["VkAccountConnection"][];
+            /** Format: uuid */
+            workspaceId?: string;
         };
         Wallet: {
             /**
@@ -13653,6 +13766,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Channel diagnostics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelDiagnostics"];
+                };
+            };
             /** @description Validation failed (`validation_failed`) */
             400: {
                 headers: {
@@ -25745,6 +25867,265 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SuggestSettings"];
+                };
+            };
+            /** @description Validation failed (`validation_failed`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unauthorized (`unauthorized`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not found or IDOR (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`, `idempotency_conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Stub — not implemented yet (BE-3) */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    vkConnectionGet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description VK connection diagnostics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkConnectionDiagnostics"];
+                };
+            };
+            /** @description Validation failed (`validation_failed`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unauthorized (`unauthorized`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not found or IDOR (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`, `idempotency_conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Stub — not implemented yet (BE-3) */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    vkConnectionCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated VK connection diagnostics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VkConnectionDiagnostics"];
+                };
+            };
+            /** @description Validation failed (`validation_failed`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unauthorized (`unauthorized`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not found or IDOR (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`, `idempotency_conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Stub — not implemented yet (BE-3) */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    vkConnectionResumePublications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ResumeVkPublicationsRequest"];
+            };
+        };
+        responses: {
+            /** @description Resume result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumeVkPublicationsResponse"];
                 };
             };
             /** @description Validation failed (`validation_failed`) */

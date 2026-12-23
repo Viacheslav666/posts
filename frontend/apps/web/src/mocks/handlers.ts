@@ -36,6 +36,7 @@ import type {
   RegisterRequest,
   TokenResponse,
   MarkNotificationsReadRequest,
+  ResumeVkPublicationsRequest,
   UpdateChannelRequest,
   UpdateChannelSetRequest,
   UpdateMemberRequest,
@@ -116,6 +117,7 @@ import {
 import {
   channelLimitForWorkspace,
   checkChannel,
+  checkVkConnection,
   confirmBotConnect,
   connectCallback,
   countActiveChannels,
@@ -123,10 +125,13 @@ import {
   deleteChannel,
   deleteChannelSet,
   getChannel,
+  getChannelDiagnostics,
   getChannelSet,
   getStoryConnection,
+  getVkConnection,
   listChannelSets,
   listChannels,
+  resumeVkPublications,
   startConnect,
   startStoryConnection,
   updateChannel,
@@ -1072,6 +1077,50 @@ export const handlers = [
       return problem(400, 'validation_failed', 'username or forwarded message is required', 'Validation failed');
     }
     return HttpResponse.json({ items: result, hasMore: false });
+  }),
+
+  http.get('/api/v1/workspaces/:workspaceId/vk-connection', ({ request, params }) => {
+    const workspaceId = String(params.workspaceId);
+    const denied = requireWorkspaceAccess(request, workspaceId);
+    if (denied) return denied;
+    const deniedView = requirePermission(request, 'channels.view');
+    if (deniedView) return deniedView;
+    return HttpResponse.json(getVkConnection(workspaceId));
+  }),
+
+  http.post('/api/v1/workspaces/:workspaceId/vk-connection/check', ({ request, params }) => {
+    const workspaceId = String(params.workspaceId);
+    const denied = requireWorkspaceAccess(request, workspaceId);
+    if (denied) return denied;
+    const deniedManage = requirePermission(request, 'channels.manage');
+    if (deniedManage) return deniedManage;
+    return HttpResponse.json(checkVkConnection(workspaceId));
+  }),
+
+  http.post('/api/v1/workspaces/:workspaceId/vk-connection/resume-publications', async ({ request, params }) => {
+    const workspaceId = String(params.workspaceId);
+    const denied = requireWorkspaceAccess(request, workspaceId);
+    if (denied) return denied;
+    const deniedManage = requirePermission(request, 'channels.manage');
+    if (deniedManage) return deniedManage;
+    const body = ((await request.json().catch(() => ({}))) ?? {}) as ResumeVkPublicationsRequest;
+    const result = resumeVkPublications(workspaceId, body);
+    if ('error' in result) {
+      return problem(409, 'conflict', result.detail, 'Conflict');
+    }
+    return HttpResponse.json(result);
+  }),
+
+  http.get('/api/v1/channels/:channelId/diagnostics', ({ request, params }) => {
+    const unauthorized = requireBearer(request);
+    if (unauthorized) return unauthorized;
+    const deniedView = requirePermission(request, 'channels.view');
+    if (deniedView) return deniedView;
+    const diagnostics = getChannelDiagnostics(String(params.channelId));
+    if (!diagnostics) {
+      return problem(404, 'not_found', 'Channel not found', 'Not found');
+    }
+    return HttpResponse.json(diagnostics);
   }),
 
   http.get('/api/v1/channels/:channelId', ({ request, params }) => {
