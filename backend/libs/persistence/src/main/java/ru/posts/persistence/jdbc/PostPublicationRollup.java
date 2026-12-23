@@ -47,7 +47,11 @@ public final class PostPublicationRollup {
                 case "in_progress" -> anyInProgress = true;
                 case "succeeded" -> anySucceeded = true;
                 case "failed_permanent" -> anyFailed = true;
-                case "pending", "queued", "failed_retryable", "waiting_for_channel" -> anyWaiting = true;
+                case "pending",
+                        "queued",
+                        "failed_retryable",
+                        "waiting_for_channel",
+                        "waiting_permissions" -> anyWaiting = true;
                 default -> anyWaiting = true;
             }
         }

@@ -11636,6 +11636,7 @@ paths:
           - failed_permanent
           - cancelled
           - waiting_for_channel
+          - waiting_permissions
       - in: query
         name: network
         required: false
@@ -20270,6 +20271,7 @@ components:
           - failed_permanent
           - cancelled
           - waiting_for_channel
+          - waiting_permissions
         variantId:
           type: string
           format: uuid

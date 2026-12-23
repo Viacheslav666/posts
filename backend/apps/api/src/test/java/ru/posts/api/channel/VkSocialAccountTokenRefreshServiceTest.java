@@ -213,10 +213,13 @@ class VkSocialAccountTokenRefreshServiceTest {
         assertThat(fresh.getScopes()).containsExactly("vkid.personal_info");
         assertThat(fresh.isScopesConfirmed()).isTrue();
         assertThat(fresh.getTokenVersion()).isEqualTo(4);
+        assertThat(fresh.getLostScopes()).contains("wall", "groups");
+        assertThat(fresh.isPublishingPaused()).isTrue();
+        assertThat(fresh.getConnectionState()).isEqualTo("MISSING_REQUIRED_SCOPES");
     }
 
     @Test
-    void invalidScopeRetriesOnceWithoutScope() {
+    void invalidScopeDoesNotRetryTheSameRefreshToken() {
         Logger logger = (Logger) LoggerFactory.getLogger(VkIdUserTokenRefresher.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
@@ -229,27 +232,13 @@ class VkSocialAccountTokenRefreshServiceTest {
                     .andRespond(withStatus(HttpStatus.BAD_REQUEST)
                             .contentType(MediaType.APPLICATION_JSON)
                             .body("{\"error\":\"invalid_scope\",\"error_description\":\"old-rt vk2.a.LEAKEDACCESS\"}"));
-            server.expect(requestTo(TOKEN_URI))
-                    .andExpect(
-                            request -> assertThat(request.getBody().toString()).doesNotContain("scope="))
-                    .andRespond(request -> {
-                        String state = formField(request.getBody().toString(), "state");
-                        return withSuccess(
-                                        """
-                                        {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"scope":"wall","state":"%s"}
-                                        """
-                                                .formatted(state),
-                                        MediaType.APPLICATION_JSON)
-                                .createResponse(request);
-                    });
 
-            SocialAccountEntity fresh = refresher.ensureFresh(accountId);
+            assertThatThrownBy(() -> refresher.ensureFresh(accountId)).isInstanceOf(IllegalStateException.class);
 
             server.verify();
-            assertThat(fresh.getScopes()).containsExactly("wall");
-            assertThat(fresh.isScopesConfirmed()).isTrue();
+            assertThat(account.getTokenVersion()).isEqualTo(3);
             String logs = logsOf(appender);
-            assertThat(logs).contains("invalid_scope");
+            assertThat(logs).contains("vk.token.refresh.failed");
             assertThat(logs).contains(accountId.toString());
             assertThat(logs).doesNotContain("old-rt");
             assertThat(logs).doesNotContain("vk2.a.LEAKEDACCESS");
@@ -261,27 +250,14 @@ class VkSocialAccountTokenRefreshServiceTest {
     }
 
     @Test
-    void invalidScopeInJsonBodyRetriesOnceWithoutScope() {
+    void invalidScopeInJsonBodyDoesNotRetryTheSameRefreshToken() {
         server.expect(requestTo(TOKEN_URI))
                 .andRespond(withSuccess("{\"error\":\"invalid_scope\"}", MediaType.APPLICATION_JSON));
-        server.expect(requestTo(TOKEN_URI))
-                .andExpect(request -> assertThat(request.getBody().toString()).doesNotContain("scope="))
-                .andRespond(request -> {
-                    String state = formField(request.getBody().toString(), "state");
-                    return withSuccess(
-                                    """
-                                    {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"state":"%s"}
-                                    """
-                                            .formatted(state),
-                                    MediaType.APPLICATION_JSON)
-                            .createResponse(request);
-                });
 
-        SocialAccountEntity fresh = refresher.ensureFresh(accountId);
+        assertThatThrownBy(() -> refresher.ensureFresh(accountId)).isInstanceOf(IllegalStateException.class);
 
         server.verify();
-        assertThat(fresh.isScopesConfirmed()).isFalse();
-        assertThat(fresh.getTokenVersion()).isEqualTo(4);
+        assertThat(account.getTokenVersion()).isEqualTo(3);
     }
 
     @Test
@@ -322,7 +298,8 @@ class VkSocialAccountTokenRefreshServiceTest {
                     """);
             refresher.ensureFresh(accountId);
             String logs = logsOf(appender);
-            assertThat(logs).contains("VK ID refresh: socialAccountId=" + accountId);
+            assertThat(logs).contains("vk.token.refresh.started socialAccountId=" + accountId);
+            assertThat(logs).contains("vk.token.refresh.succeeded socialAccountId=" + accountId);
             assertThat(logs).contains("requestedScope=wall groups vkid.personal_info");
             assertThat(logs).contains("returnedScope=wall groups");
             assertThat(logs).contains("scopesConfirmed=true");
@@ -400,7 +377,7 @@ class VkSocialAccountTokenRefreshServiceTest {
             assertThat(logs).doesNotContain("old-rt");
             assertThat(logs).doesNotContain("old-at");
             assertThat(logs).doesNotContain("vk-refresh-test");
-            assertThat(logs).contains("rejected");
+            assertThat(logs).contains("vk.token.refresh.failed");
         } finally {
             logger.detachAppender(appender);
         }
@@ -424,6 +401,10 @@ class VkSocialAccountTokenRefreshServiceTest {
             account.setTokenVersion(saved.getTokenVersion());
             account.setScopes(saved.getScopes());
             account.setScopesConfirmed(saved.isScopesConfirmed());
+            account.setLastKnownScopes(saved.getLastKnownScopes());
+            account.setLostScopes(saved.getLostScopes());
+            account.setConnectionState(saved.getConnectionState());
+            account.setPublishingPaused(saved.isPublishingPaused());
             return account;
         });
         server.expect(requestTo(TOKEN_URI)).andRespond(request -> {

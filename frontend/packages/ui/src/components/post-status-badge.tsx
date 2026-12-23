@@ -26,6 +26,7 @@ const STATUS_VARIANT: Record<string, NonNullable<BadgeProps['variant']>> = {
   failed_permanent: 'failed',
   cancelled: 'paused',
   waiting_for_channel: 'review',
+  waiting_permissions: 'review',
 };
 
 export type PostStatusBadgeProps = HTMLAttributes<HTMLDivElement> & {

@@ -28,6 +28,7 @@ export const PUBLICATION_STATE_LABELS_RU: Record<PublicationState, string> = {
   failed_permanent: 'Ошибка',
   cancelled: 'Отменено',
   waiting_for_channel: 'Ждёт канал',
+  waiting_permissions: 'Ждёт права',
 };
 
 /** Raw English enums that must never appear as badge text in the UI. */

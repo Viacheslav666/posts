@@ -32,6 +32,7 @@ import ru.posts.persistence.entity.OutboxEntity;
 import ru.posts.persistence.entity.PublicationEntity;
 import ru.posts.persistence.entity.SocialAccountEntity;
 import ru.posts.persistence.entity.TelegramBotEntity;
+import ru.posts.persistence.jdbc.VkAccountIncidentJdbc;
 import ru.posts.persistence.repository.ChannelConnectStateRepository;
 import ru.posts.persistence.repository.ChannelRepository;
 import ru.posts.persistence.repository.OutboxRepository;
@@ -50,8 +51,7 @@ public class ChannelServiceImpl implements ChannelService {
     /** VK {@code account.getAppPermissions} bit for {@code wall}. */
     static final int VK_WALL_PERMISSION_BIT = 8192;
 
-    static final String WALL_SCOPE_MISSING_REASON =
-            "VK не выдал приложению право wall: публикация на стену сообщества недоступна. После одобрения прав со стороны VK переподключите канал.";
+    static final String WALL_SCOPE_MISSING_REASON = VkAccountIncidentJdbc.WALL_SCOPE_MISSING_REASON;
 
     private final WorkspaceAccessService access;
     private final ChannelRepository channelRepository;
@@ -66,6 +66,7 @@ public class ChannelServiceImpl implements ChannelService {
     private final AuditRecorder auditRecorder;
     private final OutboxRepository outboxRepository;
     private final PublicationRepository publicationRepository;
+    private final ru.posts.persistence.jdbc.VkAccountIncidentJdbc accountIncidents;
 
     public ChannelServiceImpl(
             WorkspaceAccessService access,
@@ -81,6 +82,39 @@ public class ChannelServiceImpl implements ChannelService {
             AuditRecorder auditRecorder,
             OutboxRepository outboxRepository,
             PublicationRepository publicationRepository) {
+        this(
+                access,
+                channelRepository,
+                socialAccountRepository,
+                connectStateRepository,
+                telegramBotRepository,
+                planLimitService,
+                tokenVault,
+                connectClient,
+                properties,
+                vkTokenRefresh,
+                auditRecorder,
+                outboxRepository,
+                publicationRepository,
+                null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ChannelServiceImpl(
+            WorkspaceAccessService access,
+            ChannelRepository channelRepository,
+            SocialAccountRepository socialAccountRepository,
+            ChannelConnectStateRepository connectStateRepository,
+            TelegramBotRepository telegramBotRepository,
+            PlanLimitService planLimitService,
+            WorkspaceTokenVault tokenVault,
+            SocialConnectClient connectClient,
+            ChannelProperties properties,
+            VkSocialAccountTokenRefreshService vkTokenRefresh,
+            AuditRecorder auditRecorder,
+            OutboxRepository outboxRepository,
+            PublicationRepository publicationRepository,
+            ru.posts.persistence.jdbc.VkAccountIncidentJdbc accountIncidents) {
         this.access = access;
         this.channelRepository = channelRepository;
         this.socialAccountRepository = socialAccountRepository;
@@ -94,6 +128,7 @@ public class ChannelServiceImpl implements ChannelService {
         this.auditRecorder = auditRecorder;
         this.outboxRepository = outboxRepository;
         this.publicationRepository = publicationRepository;
+        this.accountIncidents = accountIncidents;
     }
 
     @Override
@@ -628,6 +663,7 @@ public class ChannelServiceImpl implements ChannelService {
 
         SocialAccountEntity account = upsertSocialAccount(
                 workspaceId, network, token.externalUserId(), token.displayName(), token, request.deviceId());
+        syncAccountPublishing(account);
 
         List<ChannelDtos.Channel> created = new ArrayList<>();
         for (SocialConnectClient.RemoteChannel remote : selection.accepted()) {
@@ -800,6 +836,7 @@ public class ChannelServiceImpl implements ChannelService {
         SocialAccountEntity account = socialAccountRepository.findByWorkspaceId(workspaceId).stream()
                 .filter(a -> network.equals(a.getNetwork()) && externalUserId.equals(a.getExternalUserId()))
                 .findFirst()
+                .flatMap(existing -> socialAccountRepository.findByIdForUpdate(existing.getId()))
                 .orElseGet(() -> {
                     SocialAccountEntity created = new SocialAccountEntity();
                     created.setId(UuidV7.generate());
@@ -821,8 +858,17 @@ public class ChannelServiceImpl implements ChannelService {
         account.setStatus("active");
         account.setLastCheckedAt(Instant.now());
         account.setUpdatedAt(Instant.now());
+        account.setRefreshUncertain(false);
         applyGrantedScopes(account, token, "vk".equals(network) ? properties.vkScopes() : null);
-        return socialAccountRepository.save(account);
+        SocialAccountEntity saved = socialAccountRepository.save(account);
+        if ("vk".equals(network)) {
+            log.info(
+                    "vk.oauth.connected socialAccountId={} scopesConfirmed={} connectionState={}",
+                    saved.getId(),
+                    saved.isScopesConfirmed(),
+                    saved.getConnectionState());
+        }
+        return saved;
     }
 
     /** Persist scopes from the token response. A null array means the response omitted {@code scope}. */
@@ -844,12 +890,37 @@ public class ChannelServiceImpl implements ChannelService {
         if (requestedScopes != null) {
             account.setRequestedScopes(splitScopeList(requestedScopes));
         }
+        if ("vk".equals(account.getNetwork())) {
+            ru.posts.security.oauth.VkScopeLedger.apply(account, token.scopes(), Instant.now());
+            return;
+        }
         if (token.scopes() == null) {
             account.setScopesConfirmed(false);
             return;
         }
         account.setScopes(token.scopes());
         account.setScopesConfirmed(true);
+    }
+
+    private void syncAccountPublishing(SocialAccountEntity account) {
+        if (accountIncidents == null || account == null || account.getId() == null) {
+            return;
+        }
+        if (account.isPublishingPaused()
+                || ru.posts.security.oauth.VkScopeLedger.MISSING_REQUIRED_SCOPES.equals(account.getConnectionState())) {
+            accountIncidents.markChannelsMissingWall(account.getId(), WALL_SCOPE_MISSING_REASON);
+            accountIncidents.parkWaitingPermissions(
+                    account.getId(), "missing_required_scopes", WALL_SCOPE_MISSING_REASON);
+            return;
+        }
+        if (account.isScopesConfirmed()
+                && ru.posts.security.oauth.VkScopeLedger.hasScope(account.getScopes(), "wall")) {
+            accountIncidents.restoreChannelsAfterWall(account.getId());
+            accountIncidents.resumeWaitingPermissions(account.getId());
+            accountIncidents.clearIncidentNotification(account.getId());
+            log.info("vk.token.scopes.restored socialAccountId={}", account.getId());
+            log.info("vk.account.publishing.resumed socialAccountId={}", account.getId());
+        }
     }
 
     static String[] splitScopeList(String raw) {

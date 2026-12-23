@@ -149,6 +149,10 @@ public class PublicationProcessor {
                     claim.externalChannelId(),
                     Network.fromCode(claim.network()));
 
+            if ("vk".equals(claim.network()) && parkIfPermissionsMissing(claim, ctx)) {
+                return true;
+            }
+
             String contentFingerprint = contentFingerprint(claim, content);
 
             if (claim.remotePostId() != null && !claim.remotePostId().isBlank()) {
@@ -308,6 +312,31 @@ public class PublicationProcessor {
         return withTimeout.call();
     }
 
+    private boolean parkIfPermissionsMissing(PublicationClaim claim, ChannelContext ctx) {
+        ChannelAccessResolver.PublishGate gate = channelAccessResolver.publishGate(claim.channelId());
+        boolean missingWall = gate.scopesConfirmed()
+                && (ctx.grantedScopes() == null
+                        || !ru.posts.social.vk.VkErrorPolicy.hasScope(ctx.grantedScopes(), "wall"));
+        boolean photosLost = gate.scopesConfirmed()
+                && ru.posts.social.vk.VkErrorPolicy.hasScope(gate.lostScopes(), "photos")
+                && claim.mediaIdsJson() != null
+                && !claim.mediaIdsJson().isBlank()
+                && !"[]".equals(claim.mediaIdsJson().trim());
+        if (!gate.publishingPaused() && !gate.refreshUncertain() && !missingWall && !photosLost) {
+            return false;
+        }
+        if (photosLost && !gate.publishingPaused() && !missingWall) {
+            String human = "VK ID token lost photos. Photo posts wait; attachments are kept.";
+            transactionTemplate.executeWithoutResult(status ->
+                    lifecycleJdbc.markWaitingPermissions(claim.id(), claim.runAt(), "missing_scope:photos", human));
+            return true;
+        }
+        String human = "VK ID permissions are missing. Publishing waits until the channel is reconnected.";
+        transactionTemplate.executeWithoutResult(status ->
+                lifecycleJdbc.markWaitingPermissions(claim.id(), claim.runAt(), "waiting_permissions", human));
+        return true;
+    }
+
     private boolean handleFailure(PublicationClaim claim, Instant startedAt, Exception ex) {
         Throwable root = unwrap(ex);
         ErrorClass errorClass = classify(root);
@@ -399,6 +428,12 @@ public class PublicationProcessor {
                 || errorClass == ErrorClass.PERMISSION) {
             ErrorClass finalClass = errorClass;
             String finalCode = errorCode;
+            boolean communityOnly = "community_access".equals(finalCode) || "vk_unknown:wall.post:15".equals(finalCode);
+            boolean permissionWait = !communityOnly
+                    && "vk".equals(claim.network())
+                    && (finalClass == ErrorClass.PERMISSION
+                            || "token_scope_denied:wall".equals(finalCode)
+                            || (finalCode != null && finalCode.startsWith("missing_scope:")));
             boolean storyWaiting =
                     finalClass == ErrorClass.AUTH && "story".equals(claim.contentKind()) && !vkNoPermissions;
             transactionTemplate.executeWithoutResult(status -> {
@@ -406,6 +441,8 @@ public class PublicationProcessor {
                     // BE-16 / TC-STORY-20: revoked stories scope → waiting_for_channel (retry after reconnect).
                     lifecycleJdbc.markWaitingForChannel(claim.id(), claim.runAt(), finalCode, message);
                     lifecycleJdbc.markStoryConnectionRevoked(claim.channelId());
+                } else if (permissionWait) {
+                    lifecycleJdbc.markWaitingPermissions(claim.id(), claim.runAt(), finalCode, human);
                 } else {
                     lifecycleJdbc.markFailedPermanent(claim.id(), claim.runAt(), finalCode, human, failureMeta);
                 }
@@ -443,7 +480,9 @@ public class PublicationProcessor {
                 outboxJdbc.append(
                         "publication",
                         claim.id(),
-                        storyWaiting ? "publication.waiting_for_channel" : "publication.failed",
+                        storyWaiting
+                                ? "publication.waiting_for_channel"
+                                : permissionWait ? "publication.waiting_permissions" : "publication.failed",
                         PublicationFailedEvent.payload(
                                 objectMapper,
                                 claim.network(),
@@ -456,7 +495,11 @@ public class PublicationProcessor {
             });
             metrics.recordFailure(
                     claim.network(),
-                    storyWaiting ? "waiting_for_channel" : finalClass.name().toLowerCase(Locale.ROOT));
+                    storyWaiting
+                            ? "waiting_for_channel"
+                            : permissionWait
+                                    ? "waiting_permissions"
+                                    : finalClass.name().toLowerCase(Locale.ROOT));
             return true;
         }
 
@@ -496,7 +539,12 @@ public class PublicationProcessor {
             return true;
         }
 
-        Instant nextAttempt = PublicationBackoff.nextAttemptAt(claim.attempts(), now, retryAfter);
+        Instant scheduledAttempt = PublicationBackoff.nextAttemptAt(claim.attempts(), now, retryAfter);
+        if (httpStatus != null && (httpStatus == 429 || httpStatus >= 500)) {
+            scheduledAttempt = scheduledAttempt.plusMillis(
+                    java.util.concurrent.ThreadLocalRandom.current().nextLong(0, 1000));
+        }
+        Instant nextAttempt = scheduledAttempt;
         String finalCode = errorCode;
         transactionTemplate.executeWithoutResult(status -> {
             lifecycleJdbc.markFailedRetryable(claim.id(), claim.runAt(), nextAttempt, finalCode, human, failureMeta);

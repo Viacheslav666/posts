@@ -22,7 +22,8 @@ export type PublicationState =
   | 'failed_retryable'
   | 'failed_permanent'
   | 'cancelled'
-  | 'waiting_for_channel';
+  | 'waiting_for_channel'
+  | 'waiting_permissions';
 
 const POST_STATUS_VARIANT: Record<PostStatus, NonNullable<BadgeProps['variant']>> = {
   draft: 'draft',
@@ -48,6 +49,7 @@ const PUBLICATION_STATE_VARIANT: Record<PublicationState, NonNullable<BadgeProps
   failed_permanent: 'failed',
   cancelled: 'paused',
   waiting_for_channel: 'review',
+  waiting_permissions: 'review',
 };
 
 export function postStatusVariant(status?: string | null): NonNullable<BadgeProps['variant']> {

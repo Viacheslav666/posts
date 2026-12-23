@@ -30,4 +30,6 @@ public interface ChannelRepository extends JpaRepository<ChannelEntity, UUID> {
     List<ChannelEntity> findByNetworkAndExternalIdAndDeletedAtIsNull(String network, String externalId);
 
     List<ChannelEntity> findByBotIdAndDeletedAtIsNull(UUID botId);
+
+    List<ChannelEntity> findBySocialAccountIdAndDeletedAtIsNull(UUID socialAccountId);
 }

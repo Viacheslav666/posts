@@ -711,7 +711,8 @@
       "failed_retryable": "Ошибка (повтор)",
       "failed_permanent": "Ошибка",
       "cancelled": "Отменено",
-      "waiting_for_channel": "Ждёт канал"
+      "waiting_for_channel": "Ждёт канал",
+      "waiting_permissions": "Ждёт права"
     },
     "pagination": {
       "prev": "Назад",

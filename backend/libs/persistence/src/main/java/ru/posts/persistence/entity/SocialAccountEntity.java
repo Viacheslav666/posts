@@ -56,6 +56,44 @@ public class SocialAccountEntity extends BaseUuidEntity {
     @Column(name = "requested_scopes", nullable = false, columnDefinition = "text[]")
     private String[] requestedScopes = new String[0];
 
+    /** Last grant VK listed explicitly. Kept when a later response omits {@code scope}. */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "last_known_scopes", nullable = false, columnDefinition = "text[]")
+    private String[] lastKnownScopes = new String[0];
+
+    /** Rights present in the previous grant and absent from the latest explicit grant. */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "lost_scopes", nullable = false, columnDefinition = "text[]")
+    private String[] lostScopes = new String[0];
+
+    @Column(name = "last_refresh_at")
+    private Instant lastRefreshAt;
+
+    @Column(name = "last_scope_change_at")
+    private Instant lastScopeChangeAt;
+
+    @Column(name = "connection_state", nullable = false)
+    private String connectionState = "ACTIVE";
+
+    @Column(name = "connection_reason")
+    private String connectionReason;
+
+    @Column(name = "publishing_paused", nullable = false)
+    private boolean publishingPaused;
+
+    /**
+     * True after a refresh timeout. The previous refresh token must not be sent again until the
+     * account is reconnected.
+     */
+    @Column(name = "refresh_uncertain", nullable = false)
+    private boolean refreshUncertain;
+
+    @Column(name = "blocked_until")
+    private Instant blockedUntil;
+
+    @Column(name = "scope_incident_key")
+    private String scopeIncidentKey;
+
     @Column(nullable = false)
     private String status = "active";
 
@@ -162,6 +200,86 @@ public class SocialAccountEntity extends BaseUuidEntity {
 
     public void setRequestedScopes(String[] requestedScopes) {
         this.requestedScopes = requestedScopes == null ? new String[0] : requestedScopes;
+    }
+
+    public String[] getLastKnownScopes() {
+        return lastKnownScopes;
+    }
+
+    public void setLastKnownScopes(String[] lastKnownScopes) {
+        this.lastKnownScopes = lastKnownScopes == null ? new String[0] : lastKnownScopes;
+    }
+
+    public String[] getLostScopes() {
+        return lostScopes;
+    }
+
+    public void setLostScopes(String[] lostScopes) {
+        this.lostScopes = lostScopes == null ? new String[0] : lostScopes;
+    }
+
+    public Instant getLastRefreshAt() {
+        return lastRefreshAt;
+    }
+
+    public void setLastRefreshAt(Instant lastRefreshAt) {
+        this.lastRefreshAt = lastRefreshAt;
+    }
+
+    public Instant getLastScopeChangeAt() {
+        return lastScopeChangeAt;
+    }
+
+    public void setLastScopeChangeAt(Instant lastScopeChangeAt) {
+        this.lastScopeChangeAt = lastScopeChangeAt;
+    }
+
+    public String getConnectionState() {
+        return connectionState;
+    }
+
+    public void setConnectionState(String connectionState) {
+        this.connectionState = connectionState == null || connectionState.isBlank() ? "ACTIVE" : connectionState;
+    }
+
+    public String getConnectionReason() {
+        return connectionReason;
+    }
+
+    public void setConnectionReason(String connectionReason) {
+        this.connectionReason = connectionReason;
+    }
+
+    public boolean isPublishingPaused() {
+        return publishingPaused;
+    }
+
+    public void setPublishingPaused(boolean publishingPaused) {
+        this.publishingPaused = publishingPaused;
+    }
+
+    public boolean isRefreshUncertain() {
+        return refreshUncertain;
+    }
+
+    public void setRefreshUncertain(boolean refreshUncertain) {
+        this.refreshUncertain = refreshUncertain;
+    }
+
+    public Instant getBlockedUntil() {
+        return blockedUntil;
+    }
+
+    public void setBlockedUntil(Instant blockedUntil) {
+        this.blockedUntil = blockedUntil;
+    }
+
+    public String getScopeIncidentKey() {
+        return scopeIncidentKey;
+    }
+
+    public void setScopeIncidentKey(String scopeIncidentKey) {
+        this.scopeIncidentKey = scopeIncidentKey;
     }
 
     public String getStatus() {

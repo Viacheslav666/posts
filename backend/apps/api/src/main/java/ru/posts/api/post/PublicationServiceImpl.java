@@ -92,7 +92,8 @@ public class PublicationServiceImpl implements PublicationService {
         }
         if (!"failed_retryable".equals(pub.getState())
                 && !"failed_permanent".equals(pub.getState())
-                && !"waiting_for_channel".equals(pub.getState())) {
+                && !"waiting_for_channel".equals(pub.getState())
+                && !"waiting_permissions".equals(pub.getState())) {
             throw new ApiException(
                     HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "Publication is not in a retryable state");
         }

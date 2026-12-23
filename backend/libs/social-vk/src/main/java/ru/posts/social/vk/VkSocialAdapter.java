@@ -1488,6 +1488,24 @@ public class VkSocialAdapter implements SocialAdapter {
     }
 
     private void rejectUnpostable(ChannelContext ctx, String method) {
+        String required = VkErrorPolicy.requiredScope(method);
+        if (ctx != null
+                && "wall".equals(required)
+                && ctx.grantedScopes() != null
+                && !ctx.grantedScopes().isEmpty()
+                && !VkErrorPolicy.hasScope(ctx.grantedScopes(), "wall")) {
+            throw new SocialApiException(
+                    ErrorClass.PERMISSION,
+                    "VK token is missing required scope wall",
+                    null,
+                    null,
+                    null,
+                    "15",
+                    method,
+                    "1133",
+                    "missing_scope:wall",
+                    ctx.tokenVersion());
+        }
         if (ctx == null
                 || !VkWallPostGate.blocked(
                         ctx.accessToken(), ctx.externalId(), ctx.channelType(), ctx.channelStatus())) {

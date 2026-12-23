@@ -53,7 +53,7 @@ public interface PublicationRepository extends JpaRepository<PublicationEntity, 
                     """
                     SELECT * FROM publications
                     WHERE channel_id = :channelId
-                      AND state IN ('failed_permanent', 'failed_retryable', 'waiting_for_channel')
+                      AND state IN ('failed_permanent', 'failed_retryable', 'waiting_for_channel', 'waiting_permissions')
                     ORDER BY run_at DESC
                     LIMIT 1
                     """,
