@@ -29,6 +29,7 @@ import ru.posts.persistence.jdbc.ScheduledActionDispatcherJdbc;
 import ru.posts.persistence.jdbc.ScheduledActionLifecycleJdbc;
 import ru.posts.persistence.jdbc.SocialRemoteActionDispatcherJdbc;
 import ru.posts.persistence.jdbc.SocialRemoteActionLifecycleJdbc;
+import ru.posts.persistence.jdbc.VkAccountIncidentJdbc;
 import ru.posts.persistence.jdbc.WalletLedgerJdbc;
 import ru.posts.persistence.service.RemoteActionService;
 
@@ -153,5 +154,11 @@ public class PersistenceAutoConfiguration {
     @ConditionalOnMissingBean(AntispamLogJdbc.class)
     AntispamLogJdbc antispamLogJdbc(JdbcTemplate jdbcTemplate, ObjectProvider<ObjectMapper> objectMapper) {
         return new AntispamLogJdbc(jdbcTemplate, objectMapper.getIfAvailable(ObjectMapper::new));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(VkAccountIncidentJdbc.class)
+    VkAccountIncidentJdbc vkAccountIncidentJdbc(DataSource dataSource) {
+        return new VkAccountIncidentJdbc(JdbcClient.create(dataSource));
     }
 }

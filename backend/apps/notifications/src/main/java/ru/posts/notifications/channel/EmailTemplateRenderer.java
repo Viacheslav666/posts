@@ -32,6 +32,7 @@ public class EmailTemplateRenderer {
             case "publication.succeeded" -> "Публикация выполнена";
             case "channel.reauth_required" -> "Требуется повторная авторизация канала";
             case "channel.no_permissions" -> "Недостаточно прав у канала";
+            case "social_account.permissions_lost" -> "VK ID потерял права публикации";
             case "grabber.moderation_queued" -> "Материал на модерации";
             case "grabber.item_failed" -> "Граббер: пост не опубликован";
             case "grabber.setting_error" -> "Ошибка настройки граббера";

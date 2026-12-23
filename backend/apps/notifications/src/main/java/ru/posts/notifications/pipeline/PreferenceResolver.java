@@ -124,6 +124,7 @@ public final class PreferenceResolver {
         map.put("publication.succeeded", inAppWs);
         map.put("channel.reauth_required", all);
         map.put("channel.no_permissions", all);
+        map.put("social_account.permissions_lost", all);
         map.put("grabber.moderation_queued", grabber);
         map.put("grabber.item_failed", grabber);
         map.put("grabber.setting_error", grabber);

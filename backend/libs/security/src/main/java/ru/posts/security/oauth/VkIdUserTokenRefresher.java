@@ -20,19 +20,26 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import ru.posts.common.log.SecretRedactor;
 import ru.posts.persistence.entity.SocialAccountEntity;
 import ru.posts.persistence.entity.WorkspaceDataKeyEntity;
+import ru.posts.persistence.jdbc.OutboxJdbc;
+import ru.posts.persistence.jdbc.VkAccountIncidentJdbc;
 import ru.posts.persistence.repository.SocialAccountRepository;
 import ru.posts.persistence.repository.WorkspaceDataKeyRepository;
 import ru.posts.security.crypto.TokenCryptoService;
 
 /**
  * Rotates VK ID user tokens ({@code grant_type=refresh_token}) and persists the new pair. A pessimistic row lock plus
- * an expiry re-check stops two workers from presenting the same refresh token.
+ * an expiry re-check stops two workers from presenting the same refresh token. The write uses {@code REQUIRES_NEW} so a
+ * later publication failure cannot roll the new pair back.
  */
 public class VkIdUserTokenRefresher {
 
@@ -56,6 +63,9 @@ public class VkIdUserTokenRefresher {
     private final WorkspaceDataKeyRepository keys;
     private final TokenCryptoService crypto;
     private final RestClient http;
+    private final TransactionTemplate requiresNew;
+    private final VkAccountIncidentJdbc incidents;
+    private final OutboxJdbc outbox;
 
     public VkIdUserTokenRefresher(
             VkChannelConnectProperties properties,
@@ -63,31 +73,95 @@ public class VkIdUserTokenRefresher {
             WorkspaceDataKeyRepository keys,
             TokenCryptoService crypto,
             RestClient http) {
+        this(properties, accounts, keys, crypto, http, null, null, null);
+    }
+
+    public VkIdUserTokenRefresher(
+            VkChannelConnectProperties properties,
+            SocialAccountRepository accounts,
+            WorkspaceDataKeyRepository keys,
+            TokenCryptoService crypto,
+            RestClient http,
+            PlatformTransactionManager transactionManager,
+            VkAccountIncidentJdbc incidents,
+            OutboxJdbc outbox) {
         this.properties = properties;
         this.accounts = accounts;
         this.keys = keys;
         this.crypto = crypto;
         this.http = http;
+        this.incidents = incidents;
+        this.outbox = outbox;
+        if (transactionManager == null) {
+            this.requiresNew = null;
+        } else {
+            TransactionTemplate template = new TransactionTemplate(transactionManager);
+            template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.requiresNew = template;
+        }
     }
 
     @Transactional
     public SocialAccountEntity ensureFresh(UUID accountId) {
+        if (requiresNew != null) {
+            return requiresNew.execute(status -> doEnsureFresh(accountId));
+        }
+        return doEnsureFresh(accountId);
+    }
+
+    private SocialAccountEntity doEnsureFresh(UUID accountId) {
         if (accountId == null) {
             return null;
         }
         SocialAccountEntity account = accounts.findByIdForUpdate(accountId).orElse(null);
-        if (account == null || !shouldRefresh(account)) {
+        if (account == null) {
+            return null;
+        }
+        if (account.isRefreshUncertain()) {
+            log.warn(
+                    "vk.token.refresh.failed socialAccountId={} reason=refresh_uncertain tokenVersion={}",
+                    account.getId(),
+                    account.getTokenVersion());
+            return account;
+        }
+        if (!shouldRefresh(account)) {
             return account;
         }
         String refresh = unseal(account.getWorkspaceId(), account.getRefreshTokenEnc());
         if (refresh == null || refresh.isBlank()) {
             return account;
         }
+        int versionBefore = account.getTokenVersion();
+        log.info("vk.token.refresh.started socialAccountId={} tokenVersion={}", account.getId(), versionBefore);
         String state = randomState();
         String requestedScope = scopeForRefresh(account, properties.vkScopes());
-        RefreshAttempt attempt = postRefresh(refresh, account.getDeviceId(), state, requestedScope, account.getId());
+        RefreshAttempt attempt = postRefresh(refresh, account.getDeviceId(), state, requestedScope);
+        if (attempt.uncertain) {
+            account.setRefreshUncertain(true);
+            account.setConnectionState(VkScopeLedger.TEMPORARILY_BLOCKED);
+            account.setConnectionReason("refresh_timeout");
+            account.setUpdatedAt(Instant.now());
+            accounts.save(account);
+            if (incidents != null) {
+                incidents.markRefreshUncertain(account.getId(), Instant.now().plus(1, ChronoUnit.HOURS));
+            }
+            log.warn(
+                    "vk.token.refresh.failed socialAccountId={} reason=timeout tokenVersion={}",
+                    account.getId(),
+                    versionBefore);
+            throw new IllegalStateException("OAuth token refresh timed out for vk");
+        }
         if (attempt.failure != null) {
-            logFailure(attempt.failure);
+            logFailure(account, attempt.failure);
+            if (attempt.invalidGrant) {
+                account.setStatus("reauth_required");
+                account.setConnectionState(VkScopeLedger.REAUTH_REQUIRED);
+                account.setConnectionReason("invalid_grant");
+                account.setPublishingPaused(true);
+                account.setUpdatedAt(Instant.now());
+                accounts.save(account);
+                pauseAndNotify(account, "invalid_grant", "VK ID refresh token is no longer valid");
+            }
             throw attempt.failure.error;
         }
         JsonNode body = attempt.body;
@@ -99,29 +173,47 @@ public class VkIdUserTokenRefresher {
         if (access == null || access.isBlank()) {
             throw new IllegalStateException("OAuth token exchange failed for vk");
         }
+        SocialAccountEntity locked = accounts.findById(accountId).orElse(account);
+        if (locked.getTokenVersion() != versionBefore) {
+            log.info(
+                    "vk.token.refresh.succeeded socialAccountId={} tokenVersion={} stale=true",
+                    locked.getId(),
+                    locked.getTokenVersion());
+            return locked;
+        }
         String[] returnedScopes = parseScopes(body);
-        account.setAccessTokenEnc(seal(account.getWorkspaceId(), access));
+        locked.setAccessTokenEnc(seal(locked.getWorkspaceId(), access));
         String rotated = text(body, "refresh_token");
         if (rotated != null && !rotated.isBlank()) {
-            account.setRefreshTokenEnc(seal(account.getWorkspaceId(), rotated));
+            locked.setRefreshTokenEnc(seal(locked.getWorkspaceId(), rotated));
         }
         long expiresIn = body.path("expires_in").asLong(3600);
-        account.setTokenExpiresAt(Instant.now().plusSeconds(expiresIn));
-        account.setTokenVersion(account.getTokenVersion() + 1);
-        if (returnedScopes == null) {
-            account.setScopesConfirmed(false);
-        } else {
-            account.setScopes(returnedScopes);
-            account.setScopesConfirmed(true);
-        }
+        Instant now = Instant.now();
+        locked.setTokenExpiresAt(now.plusSeconds(expiresIn));
+        locked.setTokenVersion(versionBefore + 1);
+        locked.setLastRefreshAt(now);
+        locked.setRefreshUncertain(false);
+        VkScopeLedger.Outcome outcome = VkScopeLedger.apply(locked, returnedScopes, now);
+        locked.setUpdatedAt(now);
+        SocialAccountEntity saved = accounts.save(locked);
         log.info(
-                "VK ID refresh: socialAccountId={} requestedScope={} returnedScope={} scopesConfirmed={}",
-                account.getId(),
+                "vk.token.refresh.succeeded socialAccountId={} requestedScope={} returnedScope={} scopesConfirmed={} tokenVersion={} scenario={}",
+                saved.getId(),
                 scopeLabel(attempt.sentScope),
                 returnedScopes == null ? "absent" : String.join(" ", returnedScopes),
-                account.isScopesConfirmed());
-        account.setUpdatedAt(Instant.now());
-        return accounts.save(account);
+                saved.isScopesConfirmed(),
+                saved.getTokenVersion(),
+                outcome.scenario());
+        if (returnedScopes != null) {
+            log.info(
+                    "vk.token.scopes.changed socialAccountId={} lost={} restored={} connectionState={}",
+                    saved.getId(),
+                    String.join(" ", outcome.lostScopes()),
+                    String.join(" ", outcome.restoredScopes()),
+                    outcome.connectionState());
+        }
+        applyIncident(saved, outcome);
+        return saved;
     }
 
     /**
@@ -157,6 +249,78 @@ public class VkIdUserTokenRefresher {
         }
         boolean rotated = fresh.getTokenVersion() != versionBefore;
         return Optional.of(new RefreshedAccess(token, rotated, copyScopes(fresh.getScopes()), fresh.getTokenVersion()));
+    }
+
+    private void applyIncident(SocialAccountEntity account, VkScopeLedger.Outcome outcome) {
+        if (outcome.wallLost() || VkScopeLedger.MISSING_REQUIRED_SCOPES.equals(outcome.connectionState())) {
+            log.warn(
+                    "vk.token.scopes.lost socialAccountId={} lost={} connectionState={}",
+                    account.getId(),
+                    String.join(" ", outcome.lostScopes()),
+                    outcome.connectionState());
+            pauseAndNotify(
+                    account,
+                    "missing_required_scopes",
+                    "VK ID returned a token without wall. Publishing is paused until the channel is reconnected.");
+            return;
+        }
+        if (outcome.photosLost() || VkScopeLedger.PARTIAL_PERMISSIONS.equals(outcome.connectionState())) {
+            log.warn(
+                    "vk.token.scopes.lost socialAccountId={} lost={} connectionState={}",
+                    account.getId(),
+                    String.join(" ", outcome.lostScopes()),
+                    outcome.connectionState());
+            if (incidents != null) {
+                incidents.parkMediaWaitingPermissions(
+                        account.getId(),
+                        "missing_scope:photos",
+                        "VK ID token lost photos. Photo posts wait; attachments are kept.");
+            }
+            notifyOnce(account, "partial_permissions", outcome.lostScopes());
+            log.info("vk.account.publishing.paused socialAccountId={} reason=partial_permissions", account.getId());
+            return;
+        }
+        if (("A_RESTORED".equals(outcome.scenario()) || "A".equals(outcome.scenario()))
+                && VkScopeLedger.hasScope(account.getScopes(), VkScopeLedger.WALL)
+                && (outcome.restoredScopes().length > 0 || account.getScopeIncidentKey() != null)) {
+            if (incidents != null) {
+                incidents.restoreChannelsAfterWall(account.getId());
+                incidents.resumeWaitingPermissions(account.getId());
+                incidents.clearIncidentNotification(account.getId());
+            }
+            account.setScopeIncidentKey(null);
+            accounts.save(account);
+            log.info("vk.token.scopes.restored socialAccountId={}", account.getId());
+            log.info("vk.account.publishing.resumed socialAccountId={}", account.getId());
+        }
+    }
+
+    private void pauseAndNotify(SocialAccountEntity account, String reason, String message) {
+        if (incidents != null) {
+            incidents.markChannelsMissingWall(account.getId(), message);
+            incidents.parkWaitingPermissions(account.getId(), reason, message);
+        }
+        notifyOnce(account, reason, account.getLostScopes());
+        log.info("vk.account.publishing.paused socialAccountId={} reason={}", account.getId(), reason);
+    }
+
+    private void notifyOnce(SocialAccountEntity account, String reason, String[] lost) {
+        String incidentKey = reason + ":" + account.getTokenVersion();
+        boolean claimed = incidents == null || incidents.claimIncidentNotification(account.getId(), incidentKey);
+        if (!claimed || outbox == null) {
+            return;
+        }
+        String payload = "{\"workspaceId\":\""
+                + account.getWorkspaceId()
+                + "\",\"socialAccountId\":\""
+                + account.getId()
+                + "\",\"reason\":\""
+                + reason
+                + "\",\"lostScopes\":\""
+                + String.join(" ", lost == null ? new String[0] : lost)
+                + "\"}";
+        outbox.append("social_account", account.getId(), "social_account.permissions_lost", payload);
+        account.setScopeIncidentKey(incidentKey);
     }
 
     private boolean shouldRefresh(SocialAccountEntity account) {
@@ -209,17 +373,11 @@ public class VkIdUserTokenRefresher {
     }
 
     /**
-     * Posts the refresh. A VK ID refresh token may be single-use, so a second call is made only when VK rejects
-     * this request with {@code error=invalid_scope} and no access token was returned.
+     * Posts the refresh. A VK ID refresh token is single-use, so this method never retries the same
+     * refresh token after a timeout or after {@code invalid_scope}.
      */
-    private RefreshAttempt postRefresh(
-            String refreshToken, String deviceId, String state, String scope, UUID accountId) {
-        RefreshAttempt first = executeRefresh(refreshToken, deviceId, state, scope);
-        if (first.invalidScope && scope != null && !scope.isBlank()) {
-            log.warn("VK ID refresh invalid_scope, retrying without scope: socialAccountId={}", accountId);
-            return executeRefresh(refreshToken, deviceId, state, null);
-        }
-        return first;
+    private RefreshAttempt postRefresh(String refreshToken, String deviceId, String state, String scope) {
+        return executeRefresh(refreshToken, deviceId, state, scope);
     }
 
     private RefreshAttempt executeRefresh(String refreshToken, String deviceId, String state, String scope) {
@@ -245,9 +403,11 @@ public class VkIdUserTokenRefresher {
                         null,
                         false,
                         body == null ? "empty" : safeErrorCode(body));
-                return isInvalidScope(body) ? RefreshAttempt.invalid(failure) : RefreshAttempt.failed(failure);
+                return RefreshAttempt.failed(failure, isInvalidGrant(body), isInvalidScope(body));
             }
             return RefreshAttempt.ok(body, scope);
+        } catch (ResourceAccessException ex) {
+            return RefreshAttempt.timeout();
         } catch (RestClientResponseException ex) {
             String raw = ex.getResponseBodyAsString();
             boolean structured = structuredOauthError(raw);
@@ -259,19 +419,23 @@ public class VkIdUserTokenRefresher {
                     ex.getStatusCode().value(),
                     structured,
                     null);
-            return isInvalidScope(raw) ? RefreshAttempt.invalid(failure) : RefreshAttempt.failed(failure);
+            return RefreshAttempt.failed(failure, isInvalidGrant(raw), isInvalidScope(raw));
         }
     }
 
-    private void logFailure(Failure failure) {
+    private void logFailure(SocialAccountEntity account, Failure failure) {
         if (failure.httpStatus != null) {
             log.warn(
-                    "VK ID refresh HTTP {} {}",
+                    "vk.token.refresh.failed socialAccountId={} httpStatus={} structured={}",
+                    account.getId(),
                     failure.httpStatus,
-                    failure.structured ? "rejected" : "without a provider error");
+                    failure.structured);
             return;
         }
-        log.warn("VK ID refresh failed: error={}", failure.errorCode == null ? "unknown" : failure.errorCode);
+        log.warn(
+                "vk.token.refresh.failed socialAccountId={} error={}",
+                account.getId(),
+                failure.errorCode == null ? "unknown" : failure.errorCode);
     }
 
     /**
@@ -316,6 +480,24 @@ public class VkIdUserTokenRefresher {
         }
         try {
             return isInvalidScope(JSON.readTree(raw));
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isInvalidGrant(JsonNode body) {
+        return body != null
+                && body.hasNonNull("error")
+                && body.get("error").isTextual()
+                && "invalid_grant".equals(body.get("error").asText());
+    }
+
+    private static boolean isInvalidGrant(String raw) {
+        if (raw == null || raw.isBlank() || !raw.trim().startsWith("{")) {
+            return false;
+        }
+        try {
+            return isInvalidGrant(JSON.readTree(raw));
         } catch (Exception ignored) {
             return false;
         }
@@ -470,17 +652,23 @@ public class VkIdUserTokenRefresher {
         return value.isBlank() ? null : value;
     }
 
-    private record RefreshAttempt(JsonNode body, String sentScope, Failure failure, boolean invalidScope) {
+    private record RefreshAttempt(
+            JsonNode body,
+            String sentScope,
+            Failure failure,
+            boolean invalidScope,
+            boolean invalidGrant,
+            boolean uncertain) {
         static RefreshAttempt ok(JsonNode body, String sentScope) {
-            return new RefreshAttempt(body, sentScope, null, false);
+            return new RefreshAttempt(body, sentScope, null, false, false, false);
         }
 
-        static RefreshAttempt invalid(Failure failure) {
-            return new RefreshAttempt(null, null, failure, true);
+        static RefreshAttempt failed(Failure failure, boolean invalidGrant, boolean invalidScope) {
+            return new RefreshAttempt(null, null, failure, invalidScope, invalidGrant, false);
         }
 
-        static RefreshAttempt failed(Failure failure) {
-            return new RefreshAttempt(null, null, failure, false);
+        static RefreshAttempt timeout() {
+            return new RefreshAttempt(null, null, null, false, false, true);
         }
     }
 

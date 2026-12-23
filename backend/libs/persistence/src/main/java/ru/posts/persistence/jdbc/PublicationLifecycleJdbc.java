@@ -349,11 +349,21 @@ public class PublicationLifecycleJdbc {
      */
     @Transactional
     public void markWaitingForChannel(UUID id, Instant runAt, String errorCode, String errorMessage) {
+        markWaiting(id, runAt, "waiting_for_channel", errorCode, errorMessage);
+    }
+
+    /** Permission loss: keep the publication, attachments and grabber item until scopes return. */
+    @Transactional
+    public void markWaitingPermissions(UUID id, Instant runAt, String errorCode, String errorMessage) {
+        markWaiting(id, runAt, "waiting_permissions", errorCode, errorMessage);
+    }
+
+    private void markWaiting(UUID id, Instant runAt, String state, String errorCode, String errorMessage) {
         jdbcClient
                 .sql(
                         """
                         UPDATE publications
-                        SET state = 'waiting_for_channel',
+                        SET state = :state,
                             error_code = :errorCode,
                             error_message = :errorMessage,
                             locked_by = NULL,
@@ -363,6 +373,7 @@ public class PublicationLifecycleJdbc {
                         """)
                 .param("id", id)
                 .param("runAt", Timestamp.from(runAt))
+                .param("state", state)
                 .param("errorCode", errorCode)
                 .param("errorMessage", truncate(errorMessage, 1000))
                 .update();

@@ -904,7 +904,8 @@ public class PostServiceImpl implements PostService {
             if ("pending".equals(pub.getState())
                     || "queued".equals(pub.getState())
                     || "failed_retryable".equals(pub.getState())
-                    || "waiting_for_channel".equals(pub.getState())) {
+                    || "waiting_for_channel".equals(pub.getState())
+                    || "waiting_permissions".equals(pub.getState())) {
                 pub.setState("cancelled");
                 publicationRepository.save(pub);
             }

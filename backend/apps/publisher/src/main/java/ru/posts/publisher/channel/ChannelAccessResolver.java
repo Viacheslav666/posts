@@ -98,6 +98,39 @@ public class ChannelAccessResolver {
                 tokenVersion);
     }
 
+    public record PublishGate(
+            UUID socialAccountId,
+            boolean publishingPaused,
+            boolean scopesConfirmed,
+            boolean refreshUncertain,
+            String connectionState,
+            Set<String> lostScopes) {}
+
+    /** Account-level publish gate. Does not refresh the token. */
+    public PublishGate publishGate(UUID channelId) {
+        AccessRow row = channelId == null ? null : load(channelId);
+        if (row == null || row.socialAccountId() == null) {
+            return new PublishGate(null, false, false, false, "ACTIVE", Set.of());
+        }
+        return jdbcClient
+                .sql(
+                        """
+                        SELECT publishing_paused, scopes_confirmed, refresh_uncertain, connection_state, lost_scopes
+                        FROM social_accounts
+                        WHERE id = :id
+                        """)
+                .param("id", row.socialAccountId())
+                .query((rs, rowNum) -> new PublishGate(
+                        row.socialAccountId(),
+                        rs.getBoolean("publishing_paused"),
+                        rs.getBoolean("scopes_confirmed"),
+                        rs.getBoolean("refresh_uncertain"),
+                        rs.getString("connection_state"),
+                        readScopes(rs.getArray("lost_scopes"))))
+                .optional()
+                .orElse(new PublishGate(row.socialAccountId(), false, false, false, "ACTIVE", Set.of()));
+    }
+
     /**
      * Social-account id used as the VK rate-limit key. Does not unseal or refresh the token.
      * Falls back to the channel id when the channel has no user account.

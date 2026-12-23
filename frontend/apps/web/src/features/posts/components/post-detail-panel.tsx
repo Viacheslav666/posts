@@ -76,7 +76,7 @@ export function PostDetailPanel({ workspaceId, postId }: PostDetailPanelProps) {
         page = await listPostPublications(postId, page.nextCursor);
         items.push(...(page.items ?? []));
       }
-      const needsAction = (pub: Publication) => isRetryablePublication(pub.state) || pub.state === 'waiting_for_channel';
+      const needsAction = (pub: Publication) => isRetryablePublication(pub.state) || pub.state === 'waiting_for_channel' || pub.state === 'waiting_permissions';
       items.sort((a, b) => Number(needsAction(b)) - Number(needsAction(a)));
       return { ...page, items };
     },

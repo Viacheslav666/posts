@@ -13,8 +13,11 @@ public final class NotificationChannels {
     public static final Set<String> ALL = Set.of(EMAIL, TELEGRAM, WEB_PUSH, IN_APP, WS);
     public static final Set<String> QUEUE_CHANNELS = Set.of(EMAIL, TELEGRAM, WEB_PUSH, WS);
 
-    public static final Set<String> CRITICAL_TYPES =
-            Set.of("publication.failed", "channel.reauth_required", "channel.no_permissions");
+    public static final Set<String> CRITICAL_TYPES = Set.of(
+            "publication.failed",
+            "channel.reauth_required",
+            "channel.no_permissions",
+            "social_account.permissions_lost");
 
     private NotificationChannels() {}
 

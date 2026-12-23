@@ -5724,7 +5724,7 @@ export interface components {
              * @description Per-channel publication pipeline state
              * @enum {string}
              */
-            state?: "pending" | "queued" | "in_progress" | "succeeded" | "failed_retryable" | "failed_permanent" | "cancelled" | "waiting_for_channel";
+            state?: "pending" | "queued" | "in_progress" | "succeeded" | "failed_retryable" | "failed_permanent" | "cancelled" | "waiting_for_channel" | "waiting_permissions";
             /** Format: uuid */
             variantId?: string;
             /** Format: uuid */
@@ -21048,7 +21048,7 @@ export interface operations {
                 workspaceId: string;
                 postId?: string;
                 channelId?: string;
-                state?: "pending" | "queued" | "in_progress" | "succeeded" | "failed_retryable" | "failed_permanent" | "cancelled" | "waiting_for_channel";
+                state?: "pending" | "queued" | "in_progress" | "succeeded" | "failed_retryable" | "failed_permanent" | "cancelled" | "waiting_for_channel" | "waiting_permissions";
                 network?: "vk" | "tg" | "ok" | "max" | "rutube";
                 /**
                  * @description Opaque cursor from a previous response `nextCursor`

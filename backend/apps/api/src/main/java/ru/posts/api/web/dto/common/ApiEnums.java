@@ -99,7 +99,8 @@ public final class ApiEnums {
         failed_retryable,
         failed_permanent,
         cancelled,
-        waiting_for_channel
+        waiting_for_channel,
+        waiting_permissions
     }
 
     @Schema(description = "Workspace billing status")
