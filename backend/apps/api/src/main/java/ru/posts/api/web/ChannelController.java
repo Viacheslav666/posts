@@ -160,8 +160,58 @@ public class ChannelController {
 
     @GetMapping("/channels/{channelId}/diagnostics")
     @Operation(operationId = "channelsDiagnosticsGet", summary = "Channel connection diagnostics from stored data")
+    @ApiResponse(
+            responseCode = "200",
+            description = "Channel diagnostics",
+            content = @Content(schema = @Schema(implementation = ChannelDtos.ChannelDiagnostics.class)))
     public ChannelDtos.ChannelDiagnostics diagnostics(@PathVariable UUID channelId) {
         return channelService.diagnostics(SecurityAuthSupport.requirePrincipal().userId(), channelId);
+    }
+
+    @GetMapping("/workspaces/{workspaceId}/vk-connection")
+    @Operation(
+            operationId = "vkConnectionGet",
+            summary = "VK account connection summary and permission table for the Groups page")
+    @ApiResponse(
+            responseCode = "200",
+            description = "VK connection diagnostics",
+            content = @Content(schema = @Schema(implementation = ChannelDtos.VkConnectionDiagnostics.class)))
+    public ChannelDtos.VkConnectionDiagnostics vkConnection(@PathVariable UUID workspaceId) {
+        return channelService.vkConnection(
+                SecurityAuthSupport.requirePrincipal().userId(), workspaceId);
+    }
+
+    @PostMapping("/workspaces/{workspaceId}/vk-connection/check")
+    @Operation(
+            operationId = "vkConnectionCheck",
+            summary = "Refresh VK connection diagnostics with a live access check")
+    @ApiResponse(
+            responseCode = "200",
+            description = "Updated VK connection diagnostics",
+            content = @Content(schema = @Schema(implementation = ChannelDtos.VkConnectionDiagnostics.class)))
+    public ChannelDtos.VkConnectionDiagnostics vkConnectionCheck(
+            @PathVariable UUID workspaceId, HttpServletRequest httpRequest) {
+        return channelService.checkVkConnection(
+                SecurityAuthSupport.requirePrincipal().userId(), workspaceId, ClientRequestContexts.from(httpRequest));
+    }
+
+    @PostMapping("/workspaces/{workspaceId}/vk-connection/resume-publications")
+    @Operation(
+            operationId = "vkConnectionResumePublications",
+            summary = "Resume publications parked in waiting_permissions after VK rights return")
+    @ApiResponse(
+            responseCode = "200",
+            description = "Resume result",
+            content = @Content(schema = @Schema(implementation = ChannelDtos.ResumeVkPublicationsResponse.class)))
+    public ChannelDtos.ResumeVkPublicationsResponse vkConnectionResume(
+            @PathVariable UUID workspaceId,
+            @RequestBody(required = false) ChannelDtos.ResumeVkPublicationsRequest request,
+            HttpServletRequest httpRequest) {
+        return channelService.resumeVkPublications(
+                SecurityAuthSupport.requirePrincipal().userId(),
+                workspaceId,
+                request == null ? new ChannelDtos.ResumeVkPublicationsRequest(null, false) : request,
+                ClientRequestContexts.from(httpRequest));
     }
 
     @GetMapping("/channels/{channelId}/story-connection")

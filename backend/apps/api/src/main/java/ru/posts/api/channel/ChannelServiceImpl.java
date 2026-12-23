@@ -508,13 +508,14 @@ public class ChannelServiceImpl implements ChannelService {
                 photoProbeOk,
                 photoDetail,
                 scopes.confirmed(),
-                scopes.requested());
+                scopes.requested(),
+                scopes.lost());
         return new ChannelDtos.ChannelCheckResponse(
                 channel.getId(),
                 ApiEnums.ChannelStatus.valueOf(channel.getStatus()),
                 channel.getStatusReason(),
                 checkedAt,
-                diagnostics);
+                enrichDiagnostics(channel, diagnostics));
     }
 
     @Override
@@ -526,7 +527,7 @@ public class ChannelServiceImpl implements ChannelService {
             throw WorkspaceAccessService.notFound();
         }
         ScopeView scopes = scopeView(channel);
-        return ChannelDiagnosticsBuilder.build(
+        ChannelDtos.ChannelDiagnostics built = ChannelDiagnosticsBuilder.build(
                 channel.getStatus(),
                 scopes.granted(),
                 lastSuccess(channel.getId()),
@@ -538,7 +539,94 @@ public class ChannelServiceImpl implements ChannelService {
                 null,
                 null,
                 scopes.confirmed(),
-                scopes.requested());
+                scopes.requested(),
+                scopes.lost());
+        return enrichDiagnostics(channel, built);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ChannelDtos.VkConnectionDiagnostics vkConnection(UUID userId, UUID workspaceId) {
+        access.requirePermission(workspaceId, userId, "channels.view");
+        return buildVkConnection(workspaceId);
+    }
+
+    @Override
+    @Transactional
+    public ChannelDtos.VkConnectionDiagnostics checkVkConnection(
+            UUID userId, UUID workspaceId, ClientRequestContext ctx) {
+        access.requirePermission(workspaceId, userId, "channels.manage");
+        for (SocialAccountEntity account : vkAccounts(workspaceId)) {
+            if (vkTokenRefresh != null) {
+                vkTokenRefresh.ensureFresh(account);
+            }
+            channelRepository.findBySocialAccountIdAndDeletedAtIsNull(account.getId()).stream()
+                    .filter(channel -> "vk".equals(channel.getNetwork()))
+                    .findFirst()
+                    .ifPresent(channel -> check(userId, channel.getId(), ctx));
+        }
+        return buildVkConnection(workspaceId);
+    }
+
+    @Override
+    @Transactional
+    public ChannelDtos.ResumeVkPublicationsResponse resumeVkPublications(
+            UUID userId, UUID workspaceId, ChannelDtos.ResumeVkPublicationsRequest request, ClientRequestContext ctx) {
+        access.requirePermission(workspaceId, userId, "channels.manage");
+        UUID requestedAccount = request == null ? null : request.accountId();
+        boolean confirmOverdue = request != null && Boolean.TRUE.equals(request.confirmOverdue());
+        int overdue = 0;
+        int waiting = 0;
+        List<SocialAccountEntity> accounts = vkAccounts(workspaceId).stream()
+                .filter(account -> requestedAccount == null || requestedAccount.equals(account.getId()))
+                .toList();
+        if (requestedAccount != null && accounts.isEmpty()) {
+            throw WorkspaceAccessService.notFound();
+        }
+        for (SocialAccountEntity account : accounts) {
+            waiting += waitingCount(account.getId());
+            overdue += overdueCount(account.getId());
+        }
+        if (waiting == 0) {
+            return new ChannelDtos.ResumeVkPublicationsResponse(
+                    0, 0, false, "Нет публикаций, которые ждут восстановления прав.", buildVkConnection(workspaceId));
+        }
+        boolean eligible = accounts.stream().anyMatch(this::canResume);
+        if (!eligible) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    ProblemCodes.CONFLICT,
+                    "Сначала восстановите разрешения ВКонтакте, затем возобновите публикации.");
+        }
+        if (overdue > 0 && !confirmOverdue) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    ProblemCodes.CONFLICT,
+                    "Часть публикаций уже просрочена. Подтвердите возобновление: они выйдут сразу после постановки в очередь.",
+                    Map.of("overdueCount", overdue, "waitingCount", waiting, "confirmationRequired", true));
+        }
+        int resumed = 0;
+        if (accountIncidents != null) {
+            for (SocialAccountEntity account : accounts) {
+                if (!canResume(account)) {
+                    continue;
+                }
+                if (photosMissing(account)) {
+                    resumed += accountIncidents.resumeNonMediaWaitingPermissions(account.getId());
+                } else {
+                    resumed += accountIncidents.resumeWaitingPermissions(account.getId());
+                }
+            }
+        }
+        log.info("vk.account.publishing.resumed workspaceId={} resumed={}", workspaceId, resumed);
+        return new ChannelDtos.ResumeVkPublicationsResponse(
+                resumed,
+                overdue,
+                false,
+                overdue > 0
+                        ? "Публикации возобновлены. Просроченные задачи поставлены в очередь без повторного создания."
+                        : "Публикации возобновлены без повторного создания.",
+                buildVkConnection(workspaceId));
     }
 
     private ChannelDtos.ChannelConnectStartResponse startOAuth(
@@ -1176,9 +1264,13 @@ public class ChannelServiceImpl implements ChannelService {
                 channel.getBotTokenEnc() != null && channel.getBotTokenEnc().length > 1);
     }
 
-    private record ScopeView(java.util.Set<String> granted, java.util.Set<String> requested, boolean confirmed) {
+    private record ScopeView(
+            java.util.Set<String> granted,
+            java.util.Set<String> requested,
+            boolean confirmed,
+            java.util.Set<String> lost) {
         static ScopeView unknown() {
-            return new ScopeView(java.util.Set.of(), java.util.Set.of(), false);
+            return new ScopeView(java.util.Set.of(), java.util.Set.of(), false, java.util.Set.of());
         }
     }
 
@@ -1191,8 +1283,123 @@ public class ChannelServiceImpl implements ChannelService {
                 .map(account -> new ScopeView(
                         scopeSet(account.getScopes()),
                         scopeSet(account.getRequestedScopes()),
-                        account.isScopesConfirmed()))
+                        account.isScopesConfirmed(),
+                        scopeSet(account.getLostScopes())))
                 .orElse(ScopeView.unknown());
+    }
+
+    private ChannelDtos.ChannelDiagnostics enrichDiagnostics(
+            ChannelEntity channel, ChannelDtos.ChannelDiagnostics diagnostics) {
+        if (channel.getSocialAccountId() == null) {
+            return diagnostics;
+        }
+        return socialAccountRepository
+                .findById(channel.getSocialAccountId())
+                .map(account -> ChannelDiagnosticsBuilder.withAccount(
+                        diagnostics,
+                        account.getConnectionState(),
+                        account.getLastRefreshAt(),
+                        account.getTokenExpiresAt(),
+                        linkedCount(account.getId()),
+                        waitingCount(account.getId()),
+                        overdueCount(account.getId()),
+                        canResume(account) && waitingCount(account.getId()) > 0,
+                        VkConnectionLabels.errorExplanation(
+                                account.getConnectionState(), account.getConnectionReason(), diagnostics.lastError())))
+                .orElse(diagnostics);
+    }
+
+    private ChannelDtos.VkConnectionDiagnostics buildVkConnection(UUID workspaceId) {
+        List<ChannelDtos.VkAccountConnection> accounts = new ArrayList<>();
+        for (SocialAccountEntity account : vkAccounts(workspaceId)) {
+            accounts.add(toAccountConnection(account));
+        }
+        return new ChannelDtos.VkConnectionDiagnostics(workspaceId, accounts);
+    }
+
+    private ChannelDtos.VkAccountConnection toAccountConnection(SocialAccountEntity account) {
+        int waiting = waitingCount(account.getId());
+        int overdue = overdueCount(account.getId());
+        String lastError = channelRepository.findBySocialAccountIdAndDeletedAtIsNull(account.getId()).stream()
+                .map(channel -> lastError(channel.getId()))
+                .filter(error -> error != null && !error.isBlank())
+                .findFirst()
+                .orElse(account.getConnectionReason());
+        return new ChannelDtos.VkAccountConnection(
+                account.getId(),
+                account.getDisplayName(),
+                account.getConnectionState(),
+                VkConnectionLabels.connectionStateLabel(account.getConnectionState()),
+                account.getLastRefreshAt(),
+                account.getTokenExpiresAt(),
+                linkedCount(account.getId()),
+                waiting,
+                overdue,
+                account.isScopesConfirmed(),
+                account.isPublishingPaused(),
+                canResume(account) && waiting > 0,
+                VkScopeLedgerState.reauth(account),
+                VkConnectionLabels.errorExplanation(
+                        account.getConnectionState(), account.getConnectionReason(), lastError),
+                VkConnectionLabels.sanitize(lastError),
+                ChannelDiagnosticsBuilder.permissionRows(
+                        scopeSet(account.getScopes()),
+                        scopeSet(account.getRequestedScopes()),
+                        scopeSet(account.getLostScopes()),
+                        account.isScopesConfirmed()));
+    }
+
+    private List<SocialAccountEntity> vkAccounts(UUID workspaceId) {
+        return socialAccountRepository.findByWorkspaceId(workspaceId).stream()
+                .filter(account -> "vk".equals(account.getNetwork()))
+                .toList();
+    }
+
+    private boolean canResume(SocialAccountEntity account) {
+        if (account == null) {
+            return false;
+        }
+        if (account.isRefreshUncertain()
+                || ru.posts.security.oauth.VkScopeLedger.REAUTH_REQUIRED.equals(account.getConnectionState())
+                || ru.posts.security.oauth.VkScopeLedger.TEMPORARILY_BLOCKED.equals(account.getConnectionState())
+                || ru.posts.security.oauth.VkScopeLedger.MISSING_REQUIRED_SCOPES.equals(account.getConnectionState())
+                || account.isPublishingPaused()) {
+            return false;
+        }
+        return ru.posts.security.oauth.VkScopeLedger.hasScope(account.getScopes(), "wall");
+    }
+
+    private boolean photosMissing(SocialAccountEntity account) {
+        return account != null
+                && (ru.posts.security.oauth.VkScopeLedger.PARTIAL_PERMISSIONS.equals(account.getConnectionState())
+                        || ru.posts.security.oauth.VkScopeLedger.hasScope(account.getLostScopes(), "photos"));
+    }
+
+    private int linkedCount(UUID accountId) {
+        if (accountIncidents != null) {
+            return accountIncidents.countLinkedChannels(accountId);
+        }
+        return channelRepository
+                .findBySocialAccountIdAndDeletedAtIsNull(accountId)
+                .size();
+    }
+
+    private int waitingCount(UUID accountId) {
+        return accountIncidents == null ? 0 : accountIncidents.countWaitingPermissions(accountId);
+    }
+
+    private int overdueCount(UUID accountId) {
+        return accountIncidents == null ? 0 : accountIncidents.countOverdueWaitingPermissions(accountId, Instant.now());
+    }
+
+    private static final class VkScopeLedgerState {
+        private VkScopeLedgerState() {}
+
+        static boolean reauth(SocialAccountEntity account) {
+            return account != null
+                    && (ru.posts.security.oauth.VkScopeLedger.REAUTH_REQUIRED.equals(account.getConnectionState())
+                            || "reauth_required".equals(account.getStatus()));
+        }
     }
 
     private static java.util.Set<String> scopeSet(String[] raw) {

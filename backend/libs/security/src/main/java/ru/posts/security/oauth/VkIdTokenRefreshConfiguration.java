@@ -1,5 +1,7 @@
 package ru.posts.security.oauth;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -23,6 +25,18 @@ import ru.posts.security.crypto.TokenCryptoService;
 public class VkIdTokenRefreshConfiguration {
 
     @Bean
+    VkTokenMetrics vkTokenMetrics(ObjectProvider<MeterRegistry> meterRegistry) {
+        MeterRegistry registry = meterRegistry.getIfAvailable(SimpleMeterRegistry::new);
+        return new VkTokenMetrics(registry);
+    }
+
+    @Bean
+    @ConditionalOnBean(VkAccountIncidentJdbc.class)
+    VkAccountGaugeBinder vkAccountGaugeBinder(VkTokenMetrics metrics, VkAccountIncidentJdbc incidents) {
+        return new VkAccountGaugeBinder(metrics, incidents);
+    }
+
+    @Bean
     VkIdUserTokenRefresher vkIdUserTokenRefresher(
             VkChannelConnectProperties properties,
             SocialAccountRepository accounts,
@@ -30,7 +44,8 @@ public class VkIdTokenRefreshConfiguration {
             TokenCryptoService crypto,
             ObjectProvider<PlatformTransactionManager> transactionManager,
             ObjectProvider<VkAccountIncidentJdbc> incidents,
-            ObjectProvider<OutboxJdbc> outbox) {
+            ObjectProvider<OutboxJdbc> outbox,
+            VkTokenMetrics metrics) {
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
         factory.setReadTimeout(Duration.ofSeconds(10));
         return new VkIdUserTokenRefresher(
@@ -41,6 +56,7 @@ public class VkIdTokenRefreshConfiguration {
                 RestClient.builder().requestFactory(factory).build(),
                 transactionManager.getIfAvailable(),
                 incidents.getIfAvailable(),
-                outbox.getIfAvailable());
+                outbox.getIfAvailable(),
+                metrics);
     }
 }

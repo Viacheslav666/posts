@@ -98,6 +98,27 @@ public class OpenApiChannelStubConfig {
             }
 
             @Override
+            public ChannelDtos.VkConnectionDiagnostics vkConnection(UUID userId, UUID workspaceId) {
+                return new ChannelDtos.VkConnectionDiagnostics(workspaceId, java.util.List.of());
+            }
+
+            @Override
+            public ChannelDtos.VkConnectionDiagnostics checkVkConnection(
+                    UUID userId, UUID workspaceId, ClientRequestContext ctx) {
+                return vkConnection(userId, workspaceId);
+            }
+
+            @Override
+            public ChannelDtos.ResumeVkPublicationsResponse resumeVkPublications(
+                    UUID userId,
+                    UUID workspaceId,
+                    ChannelDtos.ResumeVkPublicationsRequest request,
+                    ClientRequestContext ctx) {
+                return new ChannelDtos.ResumeVkPublicationsResponse(
+                        0, 0, false, "Публикации возобновлены.", vkConnection(userId, workspaceId));
+            }
+
+            @Override
             public ChannelDtos.StoryConnection getStoryConnection(UUID userId, UUID channelId) {
                 return new ChannelDtos.StoryConnection(
                         channelId, ApiEnums.Network.vk, ApiEnums.StoryConnectionStatus.missing, null, null, null);

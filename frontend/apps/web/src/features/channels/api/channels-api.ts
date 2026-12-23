@@ -9,8 +9,11 @@ import type {
   ChannelSet,
   ChannelSetPage,
   CreateChannelSetRequest,
+  ResumeVkPublicationsRequest,
+  ResumeVkPublicationsResponse,
   UpdateChannelRequest,
   UpdateChannelSetRequest,
+  VkConnectionDiagnostics,
 } from '@posts/api-client';
 
 import { getApiClient, unwrapApi } from '@/shared/api-client';
@@ -160,6 +163,37 @@ export async function checkChannel(channelId: string): Promise<ChannelCheckRespo
   return unwrapApi(
     await client.POST('/api/v1/channels/{channelId}/check', {
       params: { path: { channelId } },
+    }),
+  );
+}
+
+export async function getVkConnection(workspaceId: string): Promise<VkConnectionDiagnostics> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.GET('/api/v1/workspaces/{workspaceId}/vk-connection', {
+      params: { path: { workspaceId } },
+    }),
+  );
+}
+
+export async function checkVkConnection(workspaceId: string): Promise<VkConnectionDiagnostics> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/workspaces/{workspaceId}/vk-connection/check', {
+      params: { path: { workspaceId } },
+    }),
+  );
+}
+
+export async function resumeVkPublications(
+  workspaceId: string,
+  body: ResumeVkPublicationsRequest,
+): Promise<ResumeVkPublicationsResponse> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/workspaces/{workspaceId}/vk-connection/resume-publications', {
+      params: { path: { workspaceId } },
+      body,
     }),
   );
 }

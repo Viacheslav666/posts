@@ -58,6 +58,55 @@ class ChannelDiagnosticsBuilderTest {
                 .contains("Запрошено при подключении. Провайдер его не вернул.");
         assertThat(diagnostics.verifiedSummary()).doesNotContain("Права текущего токена не подтверждены.");
         assertThat(diagnostics.verifiedSummary()).doesNotContain("Право wall не выдано");
+        assertThat(permission(diagnostics, "wall").status()).isEqualTo("granted");
+        assertThat(permission(diagnostics, "wall").statusLabel()).isEqualTo("выдано");
+    }
+
+    @Test
+    void lostScopeAfterRefreshIsNamedInThePermissionTable() {
+        ChannelDtos.ChannelDiagnostics diagnostics = ChannelDiagnosticsBuilder.build(
+                "no_permissions",
+                Set.of("groups"),
+                null,
+                "wall lost",
+                false,
+                false,
+                null,
+                false,
+                null,
+                null,
+                true,
+                Set.of("wall", "groups", "photos"),
+                Set.of("wall"));
+
+        assertThat(permission(diagnostics, "wall").status()).isEqualTo("lost_after_refresh");
+        assertThat(permission(diagnostics, "wall").statusLabel()).isEqualTo("потеряно после обновления");
+        assertThat(permission(diagnostics, "photos").status()).isEqualTo("missing");
+        assertThat(permission(diagnostics, "video").status()).isEqualTo("not_requested");
+        assertThat(permission(diagnostics, "video").statusLabel()).isEqualTo("не запрашивалось");
+        assertThat(diagnostics.lastError()).doesNotContain("vk2.");
+        assertThat(diagnostics.errorExplanation()).doesNotContain("—");
+    }
+
+    @Test
+    void technicalLastErrorIsReplacedWithASafeExplanation() {
+        ChannelDtos.ChannelDiagnostics diagnostics = ChannelDiagnosticsBuilder.build(
+                "active",
+                Set.of("wall"),
+                null,
+                "java.lang.IllegalStateException: access_token=vk2.a.secret",
+                false,
+                false,
+                null,
+                false,
+                null,
+                null,
+                true,
+                Set.of("wall"));
+
+        assertThat(diagnostics.lastError()).doesNotContain("vk2.a.secret");
+        assertThat(diagnostics.lastError()).doesNotContain("IllegalStateException");
+        assertThat(diagnostics.lastError()).doesNotContain("access_token");
     }
 
     @Test

@@ -62,6 +62,7 @@ public class VkIdUserTokenRefresher {
     private final TransactionTemplate requiresNew;
     private final VkAccountIncidentJdbc incidents;
     private final OutboxJdbc outbox;
+    private final VkTokenMetrics metrics;
 
     public VkIdUserTokenRefresher(
             VkChannelConnectProperties properties,
@@ -69,7 +70,7 @@ public class VkIdUserTokenRefresher {
             WorkspaceDataKeyRepository keys,
             TokenCryptoService crypto,
             RestClient http) {
-        this(properties, accounts, keys, crypto, http, null, null, null);
+        this(properties, accounts, keys, crypto, http, null, null, null, null);
     }
 
     public VkIdUserTokenRefresher(
@@ -81,6 +82,19 @@ public class VkIdUserTokenRefresher {
             PlatformTransactionManager transactionManager,
             VkAccountIncidentJdbc incidents,
             OutboxJdbc outbox) {
+        this(properties, accounts, keys, crypto, http, transactionManager, incidents, outbox, null);
+    }
+
+    public VkIdUserTokenRefresher(
+            VkChannelConnectProperties properties,
+            SocialAccountRepository accounts,
+            WorkspaceDataKeyRepository keys,
+            TokenCryptoService crypto,
+            RestClient http,
+            PlatformTransactionManager transactionManager,
+            VkAccountIncidentJdbc incidents,
+            OutboxJdbc outbox,
+            VkTokenMetrics metrics) {
         this.properties = properties;
         this.accounts = accounts;
         this.keys = keys;
@@ -88,6 +102,7 @@ public class VkIdUserTokenRefresher {
         this.http = http;
         this.incidents = incidents;
         this.outbox = outbox;
+        this.metrics = metrics == null ? VkTokenMetrics.noop() : metrics;
         if (transactionManager == null) {
             this.requiresNew = null;
         } else {
@@ -118,6 +133,8 @@ public class VkIdUserTokenRefresher {
                     "vk.token.refresh.failed socialAccountId={} reason=refresh_uncertain tokenVersion={}",
                     account.getId(),
                     account.getTokenVersion());
+            metrics.recordRefresh("unknown", "skipped", null);
+            metrics.recordFailure("unknown", "refresh_uncertain");
             return account;
         }
         if (!shouldRefresh(account)) {
@@ -136,6 +153,8 @@ public class VkIdUserTokenRefresher {
                     "vk.token.refresh.failed socialAccountId={} reason=unknown_strategy tokenVersion={}",
                     account.getId(),
                     versionBefore);
+            metrics.recordRefresh("unknown", "failure", null);
+            metrics.recordFailure("unknown", "unknown_strategy");
             throw new IllegalStateException("Unknown VK ID refresh strategy");
         }
         log.info(
@@ -147,8 +166,10 @@ public class VkIdUserTokenRefresher {
         String requestedScope = strategy.sendsScope() ? scopeForRefresh(account, properties.vkScopes()) : null;
         String redirectUri =
                 VkIdRefreshRequest.resolveRedirectUri(account.getOauthRedirectUri(), properties.vkRedirectUri());
+        long started = System.nanoTime();
         RefreshAttempt attempt =
                 postRefresh(refresh, account.getDeviceId(), state, requestedScope, strategy, redirectUri);
+        java.time.Duration elapsed = java.time.Duration.ofNanos(System.nanoTime() - started);
         if (attempt.uncertain) {
             account.setRefreshUncertain(true);
             account.setConnectionState(VkScopeLedger.TEMPORARILY_BLOCKED);
@@ -163,6 +184,8 @@ public class VkIdUserTokenRefresher {
                     account.getId(),
                     versionBefore,
                     strategy.name());
+            metrics.recordRefresh(strategy.name(), "failure", elapsed);
+            metrics.recordFailure(strategy.name(), "timeout");
             throw new IllegalStateException("OAuth token refresh timed out for vk");
         }
         if (attempt.failure != null) {
@@ -176,15 +199,21 @@ public class VkIdUserTokenRefresher {
                 accounts.save(account);
                 pauseAndNotify(account, "invalid_grant", "VK ID refresh token is no longer valid");
             }
+            metrics.recordRefresh(strategy.name(), "failure", elapsed);
+            metrics.recordFailure(strategy.name(), failureReason(attempt));
             throw attempt.failure.error;
         }
         JsonNode body = attempt.body;
         String echoed = text(body, "state");
         if (echoed == null || !echoed.equals(state)) {
+            metrics.recordRefresh(strategy.name(), "failure", elapsed);
+            metrics.recordFailure(strategy.name(), "state_mismatch");
             throw new IllegalStateException("OAuth state mismatch for vk");
         }
         String access = text(body, "access_token");
         if (access == null || access.isBlank()) {
+            metrics.recordRefresh(strategy.name(), "failure", elapsed);
+            metrics.recordFailure(strategy.name(), "empty");
             throw new IllegalStateException("OAuth token exchange failed for vk");
         }
         SocialAccountEntity locked = accounts.findById(accountId).orElse(account);
@@ -194,6 +223,7 @@ public class VkIdUserTokenRefresher {
                     locked.getId(),
                     locked.getTokenVersion(),
                     strategy.name());
+            metrics.recordRefresh(strategy.name(), "stale", elapsed);
             return locked;
         }
         String[] returnedScopes = parseScopes(body);
@@ -229,7 +259,36 @@ public class VkIdUserTokenRefresher {
                     outcome.connectionState());
         }
         applyIncident(saved, outcome);
+        String refreshOutcome = "success";
+        if (returnedScopes == null) {
+            refreshOutcome = "unconfirmed";
+        } else if (outcome.lostScopes() != null && outcome.lostScopes().length > 0) {
+            refreshOutcome = "scope_loss";
+            for (String lost : outcome.lostScopes()) {
+                metrics.recordScopeLoss(lost);
+            }
+        }
+        metrics.recordRefresh(strategy.name(), refreshOutcome, elapsed);
         return saved;
+    }
+
+    private static String failureReason(RefreshAttempt attempt) {
+        if (attempt == null) {
+            return "http";
+        }
+        if (attempt.invalidGrant) {
+            return "invalid_grant";
+        }
+        if (attempt.invalidScope) {
+            return "invalid_scope";
+        }
+        if (attempt.failure != null && "config".equals(attempt.failure.errorCode())) {
+            return "config";
+        }
+        if (attempt.failure != null && "empty".equals(attempt.failure.errorCode())) {
+            return "empty";
+        }
+        return "http";
     }
 
     /**

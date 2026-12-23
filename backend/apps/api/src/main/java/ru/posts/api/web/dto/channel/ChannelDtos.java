@@ -74,7 +74,24 @@ public final class ChannelDtos {
     }
 
     @Schema(name = "ChannelPermissionCheck")
-    public record ChannelPermissionCheck(String scope, boolean requiredForText, boolean granted, String note) {}
+    public record ChannelPermissionCheck(
+            String scope,
+            boolean requiredForText,
+            boolean granted,
+            String note,
+            @Schema(description = "granted, lost_after_refresh, not_requested, unconfirmed or missing") String status,
+            @Schema(description = "Human-readable Russian status for the permissions table") String statusLabel) {
+
+        public ChannelPermissionCheck(String scope, boolean requiredForText, boolean granted, String note) {
+            this(
+                    scope,
+                    requiredForText,
+                    granted,
+                    note,
+                    granted ? "granted" : "missing",
+                    granted ? "выдано" : "не выдано");
+        }
+    }
 
     @Schema(name = "ChannelDiagnostics")
     public record ChannelDiagnostics(
@@ -85,7 +102,81 @@ public final class ChannelDtos {
             @Schema(nullable = true) String lastError,
             String verifiedSummary,
             boolean reauthRecommended,
-            boolean photoProbeRan) {}
+            boolean photoProbeRan,
+            @Schema(nullable = true) String connectionState,
+            @Schema(nullable = true) String connectionStateLabel,
+            @Schema(nullable = true) Instant lastRefreshAt,
+            @Schema(nullable = true) Instant tokenExpiresAt,
+            @Schema(nullable = true) Integer linkedGroupCount,
+            @Schema(nullable = true) Integer waitingPermissionsCount,
+            @Schema(nullable = true) Integer overdueWaitingCount,
+            @Schema(nullable = true) Boolean canResumePublications,
+            @Schema(nullable = true) String errorExplanation) {
+
+        public ChannelDiagnostics(
+                String connectionStatus,
+                List<ChannelPermissionCheck> permissions,
+                String publishingAvailability,
+                Instant lastSuccessfulPublicationAt,
+                String lastError,
+                String verifiedSummary,
+                boolean reauthRecommended,
+                boolean photoProbeRan) {
+            this(
+                    connectionStatus,
+                    permissions,
+                    publishingAvailability,
+                    lastSuccessfulPublicationAt,
+                    lastError,
+                    verifiedSummary,
+                    reauthRecommended,
+                    photoProbeRan,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null);
+        }
+    }
+
+    @Schema(name = "VkAccountConnection")
+    public record VkAccountConnection(
+            UUID accountId,
+            @Schema(nullable = true) String displayName,
+            String connectionState,
+            String connectionStateLabel,
+            @Schema(nullable = true) Instant lastRefreshAt,
+            @Schema(nullable = true) Instant tokenExpiresAt,
+            int linkedGroupCount,
+            int waitingPermissionsCount,
+            int overdueWaitingCount,
+            boolean scopesConfirmed,
+            boolean publishingPaused,
+            boolean canResumePublications,
+            boolean reauthRecommended,
+            @Schema(nullable = true) String errorExplanation,
+            @Schema(nullable = true) String lastError,
+            List<ChannelPermissionCheck> permissions) {}
+
+    @Schema(name = "VkConnectionDiagnostics")
+    public record VkConnectionDiagnostics(UUID workspaceId, List<VkAccountConnection> accounts) {}
+
+    @Schema(name = "ResumeVkPublicationsRequest")
+    public record ResumeVkPublicationsRequest(
+            @Schema(nullable = true) UUID accountId,
+            @Schema(description = "Must be true when overdue waiting publications exist") Boolean confirmOverdue) {}
+
+    @Schema(name = "ResumeVkPublicationsResponse")
+    public record ResumeVkPublicationsResponse(
+            int resumedCount,
+            int overdueCount,
+            boolean confirmationRequired,
+            String message,
+            VkConnectionDiagnostics diagnostics) {}
 
     @Schema(name = "ChannelSet")
     public record ChannelSet(

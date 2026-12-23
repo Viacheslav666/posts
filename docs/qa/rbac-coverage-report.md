@@ -1,6 +1,6 @@
 # Отчёт покрытия роль × эндпоинт (QA-6)
 
-Обновлено: 2026-11-17. Генератор: `docs/qa/generate_rbac_coverage_report.py`.
+Обновлено: 2026-12-23. Генератор: `docs/qa/generate_rbac_coverage_report.py`.
 
 Источник прав: `docs/product/roles-permissions.yaml`. Карта: `docs/qa/rbac-endpoint-map.yaml`.
 
@@ -8,13 +8,13 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 92 |
-| В матрице RBAC | 61 |
-| Вне RBAC (auth/me/public) | 31 |
+| OpenAPI operationId | 230 |
+| В матрице RBAC | 168 |
+| Вне RBAC (auth/me/public) | 62 |
 | Роли | 5 |
-| Ячейки роль×эндпоинт | 305 |
-| Реализованы (hint) | 35 |
-| Stub / 501 (hint) | 26 — HTTP skip до реализации |
+| Ячейки роль×эндпоинт | 840 |
+| Реализованы (hint) | 167 |
+| Stub / 501 (hint) | 1 — HTTP skip до реализации |
 
 ## Матрица (ожидание HTTP)
 
@@ -23,13 +23,37 @@
 
 | operationId | action | implemented | owner | admin | editor | author | viewer |
 |---|---|---||---|---|---|---|---|
-| `billingCheckout` | `billing.manage` | stub | A | D | D | D | D |
-| `billingListInvoices` | `billing.view` | stub | A | D | D | D | D |
-| `billingApplyPromo` | `billing.apply_promo` | stub | A | D | D | D | D |
-| `billingGetSubscription` | `billing.view` | stub | A | D | D | D | D |
-| `billingStartTrial` | `billing.manage` | stub | A | D | D | D | D |
-| `calendarList` | `calendar.view` | stub | A | A | A | A | A |
-| `calendarMove` | `calendar.move` | stub | A | A | A | D | D |
+| `analyticsPostsGet` | `analytics.view` | stub | A | A | A | A | A |
+| `antispamLogRestore` | `automations.moderate` | yes | A | A | A | D | D |
+| `antispamRulesGet` | `automations.view` | yes | A | A | A | A | A |
+| `antispamRulesPatch` | `automations.manage` | yes | A | A | A | D | D |
+| `antispamRulesActivate` | `automations.manage` | yes | A | A | A | D | D |
+| `antispamRulesArchive` | `automations.manage` | yes | A | A | A | D | D |
+| `antispamRulesPause` | `automations.manage` | yes | A | A | A | D | D |
+| `antispamRulesResume` | `automations.manage` | yes | A | A | A | D | D |
+| `antispamRulesScan` | `automations.moderate` | yes | A | A | A | D | D |
+| `antispamRulesStats` | `automations.view` | yes | A | A | A | A | A |
+| `antispamWordListsDelete` | `automations.manage` | yes | A | A | A | D | D |
+| `antispamWordListsPatch` | `automations.manage` | yes | A | A | A | D | D |
+| `billingGetAutopay` | `billing.view` | yes | A | D | D | D | D |
+| `billingUpdateAutopay` | `billing.manage` | yes | A | D | D | D | D |
+| `billingCheckout` | `billing.manage` | yes | A | D | D | D | D |
+| `billingListInvoices` | `billing.view` | yes | A | D | D | D | D |
+| `billingRequestInvoice` | `billing.manage` | yes | A | D | D | D | D |
+| `billingInvoiceActPdf` | `billing.view` | yes | A | D | D | D | D |
+| `billingInvoicePdf` | `billing.view` | yes | A | D | D | D | D |
+| `billingDeletePaymentMethod` | `billing.manage` | yes | A | D | D | D | D |
+| `billingGetPaymentMethod` | `billing.view` | yes | A | D | D | D | D |
+| `billingListPayments` | `billing.view` | yes | A | D | D | D | D |
+| `billingChangePlan` | `billing.manage` | yes | A | D | D | D | D |
+| `billingApplyPromo` | `billing.apply_promo` | yes | A | D | D | D | D |
+| `billingGetSubscription` | `billing.view` | yes | A | D | D | D | D |
+| `billingSetAutoRenew` | `billing.manage` | yes | A | D | D | D | D |
+| `billingListTransactions` | `billing.view` | yes | A | D | D | D | D |
+| `billingStartTrial` | `billing.manage` | yes | A | D | D | D | D |
+| `billingGetWallet` | `billing.view` | yes | A | D | D | D | D |
+| `calendarList` | `calendar.view` | yes | A | A | A | A | A |
+| `calendarMove` | `calendar.move` | yes | A | A | A | D | D |
 | `channelSetsList` | `channel_sets.view` | yes | A | A | A | A | A |
 | `channelSetsCreate` | `channel_sets.manage` | yes | A | A | A | D | D |
 | `channelSetsDelete` | `channel_sets.manage` | yes | A | A | A | D | D |
@@ -43,47 +67,130 @@
 | `channelsGet` | `channels.view` | yes | A | A | A | A | A |
 | `channelsUpdate` | `channels.manage` | yes | A | A | D | D | D |
 | `channelsCheck` | `channels.manage` | yes | A | A | D | D | D |
+| `channelsDiagnosticsGet` | `channels.view` | yes | A | A | A | A | A |
+| `channelsEventSubscriptionGet` | `automations.view` | yes | A | A | A | A | A |
+| `channelsEventSubscriptionRepair` | `automations.manage` | yes | A | A | A | D | D |
+| `channelsStoryConnectionGet` | `channels.view` | yes | A | A | A | A | A |
+| `channelsStoryConnectionStart` | `channels.manage` | yes | A | A | D | D | D |
+| `crosspostItemsRetry` | `automations.moderate` | yes | A | A | A | D | D |
+| `crosspostRulesGet` | `automations.view` | yes | A | A | A | A | A |
+| `crosspostRulesPatch` | `automations.manage` | yes | A | A | A | D | D |
+| `crosspostRulesActivate` | `automations.manage` | yes | A | A | A | D | D |
+| `crosspostItemsList` | `automations.view` | yes | A | A | A | A | A |
+| `crosspostRulesPause` | `automations.manage` | yes | A | A | A | D | D |
+| `crosspostRulesPreview` | `automations.view` | yes | A | A | A | A | A |
+| `ingestItemsBulk` | `automations.moderate` | yes | A | A | A | D | D |
+| `ingestItemsGet` | `automations.view` | yes | A | A | A | A | A |
+| `ingestItemsApprove` | `automations.moderate` | yes | A | A | A | D | D |
+| `ingestItemsEditAndApprove` | `automations.moderate` | yes | A | A | A | D | D |
+| `ingestItemsReject` | `automations.moderate` | yes | A | A | A | D | D |
+| `ingestPreview` | `automations.view` | yes | A | A | A | A | A |
+| `ingestRulesGet` | `automations.view` | yes | A | A | A | A | A |
+| `ingestRulesPatch` | `automations.manage` | yes | A | A | A | D | D |
+| `ingestRulesActivate` | `automations.manage` | yes | A | A | A | D | D |
+| `ingestRulesArchive` | `automations.manage` | yes | A | A | A | D | D |
+| `ingestRulesCloneConfig` | `automations.manage` | yes | A | A | A | D | D |
+| `ingestItemsList` | `automations.view` | yes | A | A | A | A | A |
+| `ingestItemsExport` | `automations.view` | yes | A | A | A | A | A |
+| `ingestRulesPause` | `automations.manage` | yes | A | A | A | D | D |
+| `ingestRulesResume` | `automations.manage` | yes | A | A | A | D | D |
+| `ingestRunsList` | `automations.view` | yes | A | A | A | A | A |
+| `ingestRulesRun` | `automations.manage` | yes | A | A | A | D | D |
 | `invitationsCancel` | `members.invite` | yes | A | A | D | D | D |
 | `mediaList` | `media.view` | yes | A | A | A | A | A |
+| `mediaListFolders` | `media.view` | yes | A | A | A | A | A |
 | `mediaImportUrl` | `media.manage` | yes | A | A | A | A | D |
+| `mediaGetQuota` | `media.view` | yes | A | A | A | A | A |
 | `mediaCreateUpload` | `media.manage` | yes | A | A | A | A | D |
 | `mediaDelete` | `media.manage` | yes | A | A | A | A | D |
 | `mediaGet` | `media.view` | yes | A | A | A | A | A |
 | `mediaCompleteUpload` | `media.manage` | yes | A | A | A | A | D |
-| `notificationSettingsGet` | `notifications.manage_self` | stub | A | A | A | A | A |
-| `notificationSettingsUpdate` | `notifications.manage_self` | stub | A | A | A | A | A |
-| `notificationsList` | `notifications.manage_self` | stub | A | A | A | A | A |
-| `notificationsMarkRead` | `notifications.manage_self` | stub | A | A | A | A | A |
-| `postsList` | `posts.view` | stub | A | A | A | A | A |
-| `postsCreate` | `posts.create` | stub | A | A | A | A | D |
-| `postsBulk` | `posts.bulk` | stub | A | A | A | D | D |
-| `postsPreview` | `posts.view` | stub | A | A | A | A | A |
-| `postsDelete` | `posts.delete` | stub | A | A | A | A | D |
-| `postsGet` | `posts.view` | stub | A | A | A | A | A |
-| `postsUpdate` | `posts.update` | stub | A | A | A | A | D |
-| `postsDuplicate` | `posts.create` | stub | A | A | A | A | D |
-| `postsPause` | `posts.bulk` | stub | A | A | A | D | D |
-| `postsListPublications` | `posts.view` | stub | A | A | A | A | A |
-| `postsResume` | `posts.bulk` | stub | A | A | A | D | D |
-| `postsSchedule` | `posts.schedule` | stub | A | A | A | D | D |
+| `mediaPresignPart` | `media.manage` | yes | A | A | A | A | D |
+| `notificationSettingsGet` | `notifications.manage_self` | yes | A | A | A | A | A |
+| `notificationSettingsUpdate` | `notifications.manage_self` | yes | A | A | A | A | A |
+| `notificationTelegramUnlink` | `notifications.manage_self` | yes | A | A | A | A | A |
+| `notificationTelegramLinkStart` | `notifications.manage_self` | yes | A | A | A | A | A |
+| `notificationWebPushUnsubscribe` | `notifications.manage_self` | yes | A | A | A | A | A |
+| `notificationWebPushSubscribe` | `notifications.manage_self` | yes | A | A | A | A | A |
+| `notificationsList` | `notifications.manage_self` | yes | A | A | A | A | A |
+| `notificationsMarkRead` | `notifications.manage_self` | yes | A | A | A | A | A |
+| `ordCreativesList` | `ord.view` | yes | A | A | A | A | A |
+| `ordEridCheck` | `ord.view` | yes | A | A | A | A | A |
+| `ordInvoicesDelete` | `ord.reports.run` | yes | A | A | D | D | D |
+| `ordReportsRun` | `ord.reports.run` | yes | A | A | D | D | D |
+| `postsList` | `posts.view` | yes | A | A | A | A | A |
+| `postsCreate` | `posts.create` | yes | A | A | A | A | D |
+| `postsBatch` | `posts.bulk` | yes | A | A | A | D | D |
+| `postsBulk` | `posts.bulk` | yes | A | A | A | D | D |
+| `postsPreview` | `posts.view` | yes | A | A | A | A | A |
+| `postsDelete` | `posts.delete` | yes | A | A | A | A | D |
+| `postsGet` | `posts.view` | yes | A | A | A | A | A |
+| `postsUpdate` | `posts.update` | yes | A | A | A | A | D |
+| `postsDuplicate` | `posts.create` | yes | A | A | A | A | D |
+| `postsOrdRegister` | `ord.register` | yes | A | A | A | D | D |
+| `postsOrdStatus` | `ord.view` | yes | A | A | A | A | A |
+| `postsPause` | `posts.bulk` | yes | A | A | A | D | D |
+| `postsListPublications` | `posts.view` | yes | A | A | A | A | A |
+| `postsResume` | `posts.bulk` | yes | A | A | A | D | D |
+| `postsSchedule` | `posts.schedule` | yes | A | A | A | D | D |
 | `projectsDelete` | `projects.manage` | yes | A | A | D | D | D |
 | `projectsGet` | `projects.view` | yes | A | A | A | A | A |
 | `projectsUpdate` | `projects.manage` | yes | A | A | D | D | D |
 | `projectsSetMembers` | `members.update` | yes | A | A | D | D | D |
-| `publicationsList` | `posts.view` | stub | A | A | A | A | A |
-| `publicationsGet` | `posts.view` | stub | A | A | A | A | A |
-| `publicationsRetry` | `posts.retry_publish` | stub | A | A | A | D | D |
+| `publicationsList` | `posts.view` | yes | A | A | A | A | A |
+| `publicationsGet` | `posts.view` | yes | A | A | A | A | A |
+| `publicationsListAttempts` | `posts.view` | yes | A | A | A | A | A |
+| `publicationsRetry` | `posts.retry_publish` | yes | A | A | A | D | D |
+| `storiesBatch` | `posts.bulk` | yes | A | A | A | D | D |
+| `suggestBulkJobGet` | `automations.moderate` | yes | A | A | A | D | D |
+| `suggestItemsGet` | `automations.view` | yes | A | A | A | A | A |
+| `suggestItemsApprove` | `automations.moderate` | yes | A | A | A | D | D |
+| `suggestItemsReject` | `automations.moderate` | yes | A | A | A | D | D |
+| `suggestSettingsGet` | `automations.view` | yes | A | A | A | A | A |
+| `suggestSettingsPatch` | `automations.manage` | yes | A | A | A | D | D |
+| `suggestSettingsActivate` | `automations.manage` | yes | A | A | A | D | D |
+| `suggestSettingsCopy` | `automations.manage` | yes | A | A | A | D | D |
+| `suggestItemsList` | `automations.view` | yes | A | A | A | A | A |
+| `suggestItemsBulk` | `automations.moderate` | yes | A | A | A | D | D |
+| `suggestSettingsPause` | `automations.manage` | yes | A | A | A | D | D |
+| `suggestSettingsResume` | `automations.manage` | yes | A | A | A | D | D |
+| `suggestSettingsSync` | `automations.manage` | yes | A | A | A | D | D |
 | `workspacesDelete` | `workspace.delete` | yes | A | D | D | D | D |
 | `workspacesGet` | `workspace.view` | yes | A | A | A | A | A |
 | `workspacesUpdate` | `workspace.update` | yes | A | A | D | D | D |
+| `antispamLogList` | `automations.view` | yes | A | A | A | A | A |
+| `antispamWordListsList` | `automations.view` | yes | A | A | A | A | A |
+| `antispamWordListsCreate` | `automations.manage` | yes | A | A | A | D | D |
 | `workspacesListAudit` | `audit.view` | yes | A | A | D | D | D |
 | `invitationsList` | `members.view` | yes | A | A | A | A | A |
 | `invitationsCreate` | `members.invite` | yes | A | A | D | D | D |
 | `workspaceMembersList` | `members.view` | yes | A | A | A | A | A |
 | `workspaceMembersRemove` | `members.remove` | yes | A | A | D | D | D |
 | `workspaceMembersUpdate` | `members.update` | yes | A | A | D | D | D |
+| `ordConnectionsList` | `ord.view` | yes | A | A | A | A | A |
+| `ordConnectionsUpsert` | `ord.connection.manage` | yes | A | A | D | D | D |
+| `ordConnectionsTest` | `ord.connection.manage` | yes | A | A | D | D | D |
+| `ordContractorsList` | `ord.view` | yes | A | A | A | A | A |
+| `ordContractorsCreate` | `ord.contractors.manage` | yes | A | A | A | D | D |
+| `ordContractorsGet` | `ord.view` | yes | A | A | A | A | A |
+| `ordContractorsUpdate` | `ord.contractors.manage` | yes | A | A | A | D | D |
+| `ordContractsList` | `ord.view` | yes | A | A | A | A | A |
+| `ordContractsCreate` | `ord.contractors.manage` | yes | A | A | A | D | D |
+| `ordReportsList` | `ord.view` | yes | A | A | A | A | A |
+| `ordReportsExport` | `ord.view` | yes | A | A | A | A | A |
 | `projectsList` | `projects.view` | yes | A | A | A | A | A |
 | `projectsCreate` | `projects.manage` | yes | A | A | D | D | D |
+| `antispamRulesList` | `automations.view` | yes | A | A | A | A | A |
+| `antispamRulesCreate` | `automations.manage` | yes | A | A | A | D | D |
+| `crosspostRulesList` | `automations.view` | yes | A | A | A | A | A |
+| `crosspostRulesCreate` | `automations.manage` | yes | A | A | A | D | D |
+| `ingestRulesList` | `automations.view` | yes | A | A | A | A | A |
+| `ingestRulesCreate` | `automations.manage` | yes | A | A | A | D | D |
+| `suggestSettingsList` | `automations.view` | yes | A | A | A | A | A |
+| `suggestSettingsCreate` | `automations.manage` | yes | A | A | A | D | D |
+| `vkConnectionGet` | `channels.view` | yes | A | A | A | A | A |
+| `vkConnectionCheck` | `channels.manage` | yes | A | A | D | D | D |
+| `vkConnectionResumePublications` | `channels.manage` | yes | A | A | D | D | D |
 
 ## Синхронизация
 
