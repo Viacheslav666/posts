@@ -25,3 +25,10 @@ dependencies {
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
 }
+
+tasks.register<JavaExec>("vkIdRefreshDiagnostic") {
+    group = "vk"
+    description = "Anonymized VK ID refresh diagnostic for a dedicated test account"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("ru.posts.security.oauth.VkIdRefreshDiagnosticCli")
+}

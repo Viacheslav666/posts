@@ -13,6 +13,12 @@ public class VkChannelConnectProperties {
     private String vkTokenUri;
     private String vkClientId = "local-vk-channels";
     private String vkScopes;
+    private String vkRedirectUri;
+    /**
+     * {@code POSTS_VK_REFRESH_STRATEGY}. Blank keeps {@link VkRefreshStrategy#LEGACY} so production
+     * stays on the previous POST body until an operator switches explicitly.
+     */
+    private String vkRefreshStrategy;
 
     public String socialBaseUrl() {
         return socialBaseUrl;
@@ -50,7 +56,8 @@ public class VkChannelConnectProperties {
 
     /**
      * Channel scopes sent on connect and on VK ID refresh. Blank means the historical default:
-     * {@code groups wall} in VK ID mode and {@code groups wall offline} otherwise.
+     * {@code groups wall} in VK ID mode and {@code groups wall offline} otherwise. Extra rights
+     * such as {@code friends} or {@code offline} in VK ID mode are dropped.
      */
     public String vkScopes() {
         return resolveVkScopes(vkScopes, vkIdMode());
@@ -61,10 +68,27 @@ public class VkChannelConnectProperties {
     }
 
     public static String resolveVkScopes(String configured, boolean vkIdMode) {
-        if (configured != null && !configured.isBlank()) {
-            return configured.trim();
-        }
-        return vkIdMode ? "groups wall" : "groups wall offline";
+        return VkChannelScopes.resolve(configured, vkIdMode);
+    }
+
+    public String vkRedirectUri() {
+        return vkRedirectUri;
+    }
+
+    public void setVkRedirectUri(String vkRedirectUri) {
+        this.vkRedirectUri = vkRedirectUri;
+    }
+
+    public String vkRefreshStrategy() {
+        return vkRefreshStrategy;
+    }
+
+    public void setVkRefreshStrategy(String vkRefreshStrategy) {
+        this.vkRefreshStrategy = vkRefreshStrategy;
+    }
+
+    public VkRefreshStrategy refreshStrategy() {
+        return VkRefreshStrategy.parse(vkRefreshStrategy);
     }
 
     public boolean vkIdMode() {

@@ -100,6 +100,7 @@ posts:
     vk-api-base-url: ${POSTS_CHANNELS_VK_API_BASE_URL:${POSTS_SOCIAL_VK_BASE_URL:${POSTS_VK_API_BASE_URL:}}}
     vk-redirect-uri: ${POSTS_CHANNELS_VK_REDIRECT_URI:}
     vk-scopes: ${POSTS_CHANNELS_VK_SCOPES:}
+    vk-refresh-strategy: ${POSTS_VK_REFRESH_STRATEGY:LEGACY}
     vk-api-version: ${POSTS_CHANNELS_VK_API_VERSION:5.199}
     ok-client-id: ${POSTS_CHANNELS_OK_CLIENT_ID:local-ok-channels}
     ok-client-secret: ${POSTS_CHANNELS_OK_CLIENT_SECRET:local-ok-channels-secret}

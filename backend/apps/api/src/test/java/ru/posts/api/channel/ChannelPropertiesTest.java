@@ -51,4 +51,13 @@ class ChannelPropertiesTest {
         assertThat(props.vkApiBaseUrl()).isEqualTo("http://127.0.0.1:8090");
         assertThat(props.vkScopes()).contains("offline");
     }
+
+    @Test
+    void configuredPublishingMediaScopesStayIntact() {
+        ChannelProperties props = new ChannelProperties();
+        props.setVkTokenUri("https://id.vk.ru/oauth2/auth");
+        props.setVkAuthorizationUri("https://id.vk.ru/authorize");
+        props.setVkScopes("groups wall photos video docs");
+        assertThat(props.vkScopes()).isEqualTo("groups wall photos video docs");
+    }
 }

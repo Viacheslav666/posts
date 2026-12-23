@@ -107,6 +107,8 @@ class SocialConnectClientTest {
         String url = client.buildVkAuthorizeUrl("state-1", "challenge", "https://socialposts.ru/cb");
 
         assertThat(url).contains("scope=groups+wall");
+        assertThat(url).doesNotContain("friends");
+        assertThat(url).doesNotContain("offline");
         assertThat(url).contains("client_id=54917886");
         assertThat(url).contains("state=state-1");
         assertThat(url).contains("code_challenge=challenge");
@@ -130,6 +132,16 @@ class SocialConnectClientTest {
         assertThat(url).contains("code_challenge=challenge");
         assertThat(url).contains("code_challenge_method=S256");
         assertThat(url).doesNotContain("prompt=");
+    }
+
+    @Test
+    void authorizeUrlEncodesConfiguredPublishingMediaScopes() {
+        properties.setVkScopes("groups wall photos video docs");
+
+        String url = client.buildVkAuthorizeUrl("state-1", "challenge", "https://socialposts.ru/cb");
+
+        assertThat(url).contains("scope=groups+wall+photos+video+docs");
+        assertThat(url).doesNotContain("scope=groups wall");
     }
 
     @Test

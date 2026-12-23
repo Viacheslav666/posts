@@ -172,6 +172,17 @@ class VkChannelWallPermissionTest {
     }
 
     @Test
+    void finishOAuthStoresRequestedPublishingScopesAndOriginalRedirectUri() {
+        properties.setVkScopes("groups wall photos video docs");
+        connect(token(new String[] {"wall", "groups", "photos", "video", "docs"}), group());
+
+        ArgumentCaptor<SocialAccountEntity> saved = ArgumentCaptor.forClass(SocialAccountEntity.class);
+        verify(socialAccountRepository).save(saved.capture());
+        assertThat(saved.getValue().getRequestedScopes()).containsExactly("groups", "wall", "photos", "video", "docs");
+        assertThat(saved.getValue().getOauthRedirectUri()).isEqualTo("https://socialposts.ru/cb");
+    }
+
+    @Test
     void finishOAuthKeepsCurrentBehaviorWhenScopeIsAbsent() {
         ChannelDtos.Channel connected = connect(token(null), group());
 

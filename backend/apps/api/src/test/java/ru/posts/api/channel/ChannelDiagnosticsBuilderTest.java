@@ -29,6 +29,8 @@ class ChannelDiagnosticsBuilderTest {
         assertThat(wall.note()).contains("Последнее известное право. Для текущего токена не подтверждено.");
         ChannelDtos.ChannelPermissionCheck photos = permission(diagnostics, "photos");
         assertThat(photos.granted()).isFalse();
+        assertThat(photos.note()).contains("Нужно для фото.");
+        assertThat(photos.note()).doesNotContain("Сейчас не запрашивается при подключении.");
         assertThat(photos.note()).contains("Запрошено при подключении. Провайдер его не вернул.");
         assertThat(diagnostics.verifiedSummary()).contains("Права текущего токена не подтверждены.");
         assertThat(diagnostics.reauthRecommended()).isFalse();
