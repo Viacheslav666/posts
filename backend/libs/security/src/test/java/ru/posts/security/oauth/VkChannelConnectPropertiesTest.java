@@ -40,4 +40,19 @@ class VkChannelConnectPropertiesTest {
         assertThat(id.vkScopes()).doesNotContain("video");
         assertThat(id.vkScopes()).doesNotContain("docs");
     }
+
+    @Test
+    void publishingMediaScopesAreKeptAndRefreshStrategyDefaultsToLegacy() {
+        VkChannelConnectProperties id = new VkChannelConnectProperties();
+        id.setVkTokenUri("https://id.vk.ru/oauth2/auth");
+        id.setVkAuthorizationUri("https://id.vk.ru/authorize");
+        id.setVkScopes("groups wall photos video docs");
+        assertThat(id.vkScopes()).isEqualTo("groups wall photos video docs");
+        assertThat(id.refreshStrategy()).isEqualTo(ru.posts.security.oauth.VkRefreshStrategy.LEGACY);
+
+        id.setVkScopes("groups wall friends phone status market offline");
+        assertThat(id.vkScopes()).isEqualTo("groups wall");
+        id.setVkRefreshStrategy("SDK_COMPATIBLE");
+        assertThat(id.refreshStrategy()).isEqualTo(ru.posts.security.oauth.VkRefreshStrategy.SDK_COMPATIBLE);
+    }
 }

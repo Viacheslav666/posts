@@ -17,6 +17,7 @@ public class ChannelProperties {
     private String vkClientSecret = "local-vk-channels-secret";
     private String vkRedirectUri;
     private String vkScopes;
+    private String vkRefreshStrategy;
     private String vkApiVersion = "5.199";
     private String okAuthorizationUri;
     private String okTokenUri;
@@ -112,6 +113,14 @@ public class ChannelProperties {
 
     public String vkScopes() {
         return VkChannelConnectProperties.resolveVkScopes(vkScopes, vkIdMode());
+    }
+
+    public String vkRefreshStrategy() {
+        return vkRefreshStrategy;
+    }
+
+    public void setVkRefreshStrategy(String vkRefreshStrategy) {
+        this.vkRefreshStrategy = vkRefreshStrategy;
     }
 
     public void setVkScopes(String vkScopes) {

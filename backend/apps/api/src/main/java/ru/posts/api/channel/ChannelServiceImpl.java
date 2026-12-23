@@ -662,7 +662,13 @@ public class ChannelServiceImpl implements ChannelService {
         }
 
         SocialAccountEntity account = upsertSocialAccount(
-                workspaceId, network, token.externalUserId(), token.displayName(), token, request.deviceId());
+                workspaceId,
+                network,
+                token.externalUserId(),
+                token.displayName(),
+                token,
+                request.deviceId(),
+                state.getRedirectUri());
         syncAccountPublishing(account);
 
         List<ChannelDtos.Channel> created = new ArrayList<>();
@@ -769,6 +775,7 @@ public class ChannelServiceImpl implements ChannelService {
                 accountExternalId,
                 accountDisplayName,
                 new SocialConnectClient.OAuthToken(botToken, null, null, "bot", "bot"),
+                null,
                 null);
 
         SocialConnectClient.RemoteChannel remote = new SocialConnectClient.RemoteChannel(
@@ -832,7 +839,8 @@ public class ChannelServiceImpl implements ChannelService {
             String externalUserId,
             String displayName,
             SocialConnectClient.OAuthToken token,
-            String deviceId) {
+            String deviceId,
+            String redirectUri) {
         SocialAccountEntity account = socialAccountRepository.findByWorkspaceId(workspaceId).stream()
                 .filter(a -> network.equals(a.getNetwork()) && externalUserId.equals(a.getExternalUserId()))
                 .findFirst()
@@ -855,6 +863,9 @@ public class ChannelServiceImpl implements ChannelService {
         if (deviceId != null && !deviceId.isBlank()) {
             account.setDeviceId(deviceId);
         }
+        if ("vk".equals(network) && redirectUri != null && !redirectUri.isBlank()) {
+            account.setOauthRedirectUri(redirectUri.trim());
+        }
         account.setStatus("active");
         account.setLastCheckedAt(Instant.now());
         account.setUpdatedAt(Instant.now());
@@ -863,10 +874,11 @@ public class ChannelServiceImpl implements ChannelService {
         SocialAccountEntity saved = socialAccountRepository.save(account);
         if ("vk".equals(network)) {
             log.info(
-                    "vk.oauth.connected socialAccountId={} scopesConfirmed={} connectionState={}",
+                    "vk.oauth.connected socialAccountId={} scopesConfirmed={} connectionState={} requestedScopes={}",
                     saved.getId(),
                     saved.isScopesConfirmed(),
-                    saved.getConnectionState());
+                    saved.getConnectionState(),
+                    saved.getRequestedScopes() == null ? "" : String.join(" ", saved.getRequestedScopes()));
         }
         return saved;
     }

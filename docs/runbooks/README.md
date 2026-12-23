@@ -10,3 +10,5 @@
 | [qa-harness.md](./qa-harness.md) | Playwright / Schemathesis / k6 smoke (QA-2) |
 | [social-inbound.md](./social-inbound.md) | Входящие события VK/TG/Max (BE-32) |
 | [crosspost.md](./crosspost.md) | Кросспостинг и защита от петель (BE-36) |
+| [vk-id-refresh-diagnostics.md](./vk-id-refresh-diagnostics.md) | Диагностика refresh VK ID на тестовом аккаунте |
+| [vk-id-support-request-template.md](./vk-id-support-request-template.md) | Шаблон обращения в поддержку VK ID |

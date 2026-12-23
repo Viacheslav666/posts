@@ -36,6 +36,13 @@ public class SocialAccountEntity extends BaseUuidEntity {
     @Column(name = "device_id")
     private String deviceId;
 
+    /**
+     * {@code redirect_uri} of the original VK ID channel authorization. Refresh falls back to
+     * {@code POSTS_CHANNELS_VK_REDIRECT_URI} when this is blank.
+     */
+    @Column(name = "oauth_redirect_uri")
+    private String oauthRedirectUri;
+
     @JdbcTypeCode(SqlTypes.ARRAY)
     @Column(nullable = false, columnDefinition = "text[]")
     private String[] scopes = new String[0];
@@ -168,6 +175,14 @@ public class SocialAccountEntity extends BaseUuidEntity {
 
     public void setDeviceId(String deviceId) {
         this.deviceId = deviceId;
+    }
+
+    public String getOauthRedirectUri() {
+        return oauthRedirectUri;
+    }
+
+    public void setOauthRedirectUri(String oauthRedirectUri) {
+        this.oauthRedirectUri = oauthRedirectUri;
     }
 
     public String[] getScopes() {

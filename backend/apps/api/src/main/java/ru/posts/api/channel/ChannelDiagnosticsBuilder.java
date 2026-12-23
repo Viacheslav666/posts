@@ -67,21 +67,21 @@ public final class ChannelDiagnosticsBuilder {
                 grantedScopes,
                 requestedScopes,
                 scopesConfirmed,
-                "Нужно для фото. Сейчас не запрашивается при подключении."));
+                mediaNote("Нужно для фото.", requestedScopes, "photos")));
         permissions.add(scopeRow(
                 "video",
                 false,
                 grantedScopes,
                 requestedScopes,
                 scopesConfirmed,
-                "Нужно для видео. Сейчас не запрашивается при подключении."));
+                mediaNote("Нужно для видео.", requestedScopes, "video")));
         permissions.add(scopeRow(
                 "docs",
                 false,
                 grantedScopes,
                 requestedScopes,
                 scopesConfirmed,
-                "Нужно для файлов. Сейчас не запрашивается при подключении."));
+                mediaNote("Нужно для файлов.", requestedScopes, "docs")));
         permissions.add(
                 scopeRow("stories", false, grantedScopes, requestedScopes, scopesConfirmed, "Нужно для историй."));
 
@@ -125,6 +125,13 @@ public final class ChannelDiagnosticsBuilder {
                 summary,
                 reauth,
                 photoProbeOk != null);
+    }
+
+    private static String mediaNote(String needed, Set<String> requested, String scope) {
+        if (VkErrorPolicy.hasScope(requested, scope)) {
+            return needed;
+        }
+        return needed + " Сейчас не запрашивается при подключении.";
     }
 
     private static ChannelDtos.ChannelPermissionCheck scopeRow(

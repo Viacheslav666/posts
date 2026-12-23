@@ -2,18 +2,14 @@ package ru.posts.security.oauth;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -132,10 +128,27 @@ public class VkIdUserTokenRefresher {
             return account;
         }
         int versionBefore = account.getTokenVersion();
-        log.info("vk.token.refresh.started socialAccountId={} tokenVersion={}", account.getId(), versionBefore);
+        VkRefreshStrategy strategy;
+        try {
+            strategy = properties.refreshStrategy();
+        } catch (IllegalArgumentException ex) {
+            log.warn(
+                    "vk.token.refresh.failed socialAccountId={} reason=unknown_strategy tokenVersion={}",
+                    account.getId(),
+                    versionBefore);
+            throw new IllegalStateException("Unknown VK ID refresh strategy");
+        }
+        log.info(
+                "vk.token.refresh.started socialAccountId={} tokenVersion={} strategy={}",
+                account.getId(),
+                versionBefore,
+                strategy.name());
         String state = randomState();
-        String requestedScope = scopeForRefresh(account, properties.vkScopes());
-        RefreshAttempt attempt = postRefresh(refresh, account.getDeviceId(), state, requestedScope);
+        String requestedScope = strategy.sendsScope() ? scopeForRefresh(account, properties.vkScopes()) : null;
+        String redirectUri =
+                VkIdRefreshRequest.resolveRedirectUri(account.getOauthRedirectUri(), properties.vkRedirectUri());
+        RefreshAttempt attempt =
+                postRefresh(refresh, account.getDeviceId(), state, requestedScope, strategy, redirectUri);
         if (attempt.uncertain) {
             account.setRefreshUncertain(true);
             account.setConnectionState(VkScopeLedger.TEMPORARILY_BLOCKED);
@@ -146,13 +159,14 @@ public class VkIdUserTokenRefresher {
                 incidents.markRefreshUncertain(account.getId(), Instant.now().plus(1, ChronoUnit.HOURS));
             }
             log.warn(
-                    "vk.token.refresh.failed socialAccountId={} reason=timeout tokenVersion={}",
+                    "vk.token.refresh.failed socialAccountId={} reason=timeout tokenVersion={} strategy={}",
                     account.getId(),
-                    versionBefore);
+                    versionBefore,
+                    strategy.name());
             throw new IllegalStateException("OAuth token refresh timed out for vk");
         }
         if (attempt.failure != null) {
-            logFailure(account, attempt.failure);
+            logFailure(account, attempt.failure, strategy);
             if (attempt.invalidGrant) {
                 account.setStatus("reauth_required");
                 account.setConnectionState(VkScopeLedger.REAUTH_REQUIRED);
@@ -176,9 +190,10 @@ public class VkIdUserTokenRefresher {
         SocialAccountEntity locked = accounts.findById(accountId).orElse(account);
         if (locked.getTokenVersion() != versionBefore) {
             log.info(
-                    "vk.token.refresh.succeeded socialAccountId={} tokenVersion={} stale=true",
+                    "vk.token.refresh.succeeded socialAccountId={} tokenVersion={} stale=true strategy={}",
                     locked.getId(),
-                    locked.getTokenVersion());
+                    locked.getTokenVersion(),
+                    strategy.name());
             return locked;
         }
         String[] returnedScopes = parseScopes(body);
@@ -197,13 +212,14 @@ public class VkIdUserTokenRefresher {
         locked.setUpdatedAt(now);
         SocialAccountEntity saved = accounts.save(locked);
         log.info(
-                "vk.token.refresh.succeeded socialAccountId={} requestedScope={} returnedScope={} scopesConfirmed={} tokenVersion={} scenario={}",
+                "vk.token.refresh.succeeded socialAccountId={} requestedScope={} returnedScope={} scopesConfirmed={} tokenVersion={} scenario={} strategy={}",
                 saved.getId(),
                 scopeLabel(attempt.sentScope),
                 returnedScopes == null ? "absent" : String.join(" ", returnedScopes),
                 saved.isScopesConfirmed(),
                 saved.getTokenVersion(),
-                outcome.scenario());
+                outcome.scenario(),
+                strategy.name());
         if (returnedScopes != null) {
             log.info(
                     "vk.token.scopes.changed socialAccountId={} lost={} restored={} connectionState={}",
@@ -370,28 +386,48 @@ public class VkIdUserTokenRefresher {
     }
 
     /**
-     * Posts the refresh. A VK ID refresh token is single-use, so this method never retries the same
-     * refresh token after a timeout or after {@code invalid_scope}.
+     * Posts the refresh with exactly one strategy. A VK ID refresh token is single-use, so this
+     * method never retries the same refresh token after a timeout, after {@code invalid_scope}, or
+     * with a different strategy.
      */
-    private RefreshAttempt postRefresh(String refreshToken, String deviceId, String state, String scope) {
-        return executeRefresh(refreshToken, deviceId, state, scope);
+    private RefreshAttempt postRefresh(
+            String refreshToken,
+            String deviceId,
+            String state,
+            String scope,
+            VkRefreshStrategy strategy,
+            String redirectUri) {
+        return executeRefresh(refreshToken, deviceId, state, scope, strategy, redirectUri);
     }
 
-    private RefreshAttempt executeRefresh(String refreshToken, String deviceId, String state, String scope) {
-        Map<String, String> fields = new LinkedHashMap<>();
-        fields.put("grant_type", "refresh_token");
-        fields.put("refresh_token", refreshToken);
-        fields.put("client_id", properties.vkClientId());
-        fields.put("device_id", deviceId);
-        fields.put("state", state);
-        if (scope != null && !scope.isBlank()) {
-            fields.put("scope", scope);
+    private RefreshAttempt executeRefresh(
+            String refreshToken,
+            String deviceId,
+            String state,
+            String scope,
+            VkRefreshStrategy strategy,
+            String redirectUri) {
+        VkIdRefreshRequest.Prepared prepared;
+        try {
+            prepared = VkIdRefreshRequest.prepare(
+                    strategy,
+                    properties.vkTokenUri(),
+                    properties.vkClientId(),
+                    deviceId,
+                    state,
+                    refreshToken,
+                    scope,
+                    redirectUri);
+        } catch (RuntimeException ex) {
+            Failure failure = new Failure(
+                    new IllegalStateException("OAuth token refresh is not configured for vk"), null, false, "config");
+            return RefreshAttempt.failed(failure, false, false);
         }
         try {
             JsonNode body = http.post()
-                    .uri(properties.vkTokenUri())
+                    .uri(prepared.uri())
                     .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                    .body(form(fields))
+                    .body(prepared.body())
                     .retrieve()
                     .body(JsonNode.class);
             if (body == null || body.hasNonNull("error") || body.has("error_code")) {
@@ -402,7 +438,7 @@ public class VkIdUserTokenRefresher {
                         body == null ? "empty" : safeErrorCode(body));
                 return RefreshAttempt.failed(failure, isInvalidGrant(body), isInvalidScope(body));
             }
-            return RefreshAttempt.ok(body, scope);
+            return RefreshAttempt.ok(body, prepared.sentScope());
         } catch (ResourceAccessException ex) {
             return RefreshAttempt.timeout();
         } catch (RestClientResponseException ex) {
@@ -420,19 +456,21 @@ public class VkIdUserTokenRefresher {
         }
     }
 
-    private void logFailure(SocialAccountEntity account, Failure failure) {
+    private void logFailure(SocialAccountEntity account, Failure failure, VkRefreshStrategy strategy) {
         if (failure.httpStatus != null) {
             log.warn(
-                    "vk.token.refresh.failed socialAccountId={} httpStatus={} structured={}",
+                    "vk.token.refresh.failed socialAccountId={} httpStatus={} structured={} strategy={}",
                     account.getId(),
                     failure.httpStatus,
-                    failure.structured);
+                    failure.structured,
+                    strategy.name());
             return;
         }
         log.warn(
-                "vk.token.refresh.failed socialAccountId={} error={}",
+                "vk.token.refresh.failed socialAccountId={} error={} strategy={}",
                 account.getId(),
-                failure.errorCode == null ? "unknown" : failure.errorCode);
+                failure.errorCode == null ? "unknown" : failure.errorCode,
+                strategy.name());
     }
 
     /**
@@ -620,25 +658,10 @@ public class VkIdUserTokenRefresher {
         return crypto.unwrapDek(key.getDekEnc());
     }
 
-    private static String form(Map<String, String> fields) {
-        StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, String> e : fields.entrySet()) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append(enc(e.getKey())).append('=').append(enc(e.getValue() == null ? "" : e.getValue()));
-        }
-        return sb.toString();
-    }
-
     private static String randomState() {
         byte[] bytes = new byte[24];
         RANDOM.nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    }
-
-    private static String enc(String value) {
-        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
     private static String text(JsonNode node, String field) {

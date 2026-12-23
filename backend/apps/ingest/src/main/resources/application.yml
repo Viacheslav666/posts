@@ -46,7 +46,9 @@ posts:
     vk-client-id: ${POSTS_CHANNELS_VK_CLIENT_ID:${POSTS_OAUTH_VK_CLIENT_ID:local-vk-channels}}
     vk-authorization-uri: ${POSTS_CHANNELS_VK_AUTHORIZATION_URI:}
     vk-token-uri: ${POSTS_CHANNELS_VK_TOKEN_URI:}
+    vk-redirect-uri: ${POSTS_CHANNELS_VK_REDIRECT_URI:}
     vk-scopes: ${POSTS_CHANNELS_VK_SCOPES:}
+    vk-refresh-strategy: ${POSTS_VK_REFRESH_STRATEGY:LEGACY}
   grabber:
     multi-target-enabled: ${POSTS_GRABBER_MULTI_TARGET_ENABLED:true}
     read:
