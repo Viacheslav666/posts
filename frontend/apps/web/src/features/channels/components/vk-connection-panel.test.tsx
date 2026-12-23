@@ -1,8 +1,10 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { VK_ACCOUNT_ID } from '@/mocks/channel-store';
+import { server } from '@/mocks/server';
 import { PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
 import { setAccessToken } from '@/shared/api-client';
 import { renderWithProviders } from '@/test/render';
@@ -69,6 +71,50 @@ describe('VkConnectionPanel', () => {
     await waitFor(() => {
       expect(screen.getByTestId(`vk-waiting-${VK_ACCOUNT_ID}`)).toHaveTextContent('0');
     });
+  });
+
+  it('shows missing permission status when a scope row is absent', async () => {
+    server.use(
+      http.get('/api/v1/workspaces/:workspaceId/vk-connection', () =>
+        HttpResponse.json({
+          workspaceId: PERSONAL_WORKSPACE_ID,
+          accounts: [
+            {
+              accountId: VK_ACCOUNT_ID,
+              displayName: 'Тестовый аккаунт ВКонтакте',
+              connectionState: 'PARTIAL_PERMISSIONS',
+              connectionStateLabel: 'частичные права',
+              lastRefreshAt: '2026-12-23T10:00:00Z',
+              tokenExpiresAt: '2026-12-23T11:00:00Z',
+              linkedGroupCount: 2,
+              waitingPermissionsCount: 0,
+              overdueWaitingCount: 0,
+              scopesConfirmed: true,
+              publishingPaused: false,
+              canResumePublications: false,
+              reauthRecommended: false,
+              permissions: [
+                {
+                  scope: 'wall',
+                  requiredForText: true,
+                  granted: true,
+                  status: 'granted',
+                  statusLabel: 'выдано',
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+
+    renderWithProviders(
+      <VkConnectionPanel workspaceId={PERSONAL_WORKSPACE_ID} canManage onReconnect={vi.fn()} />,
+    );
+
+    expect(await screen.findByTestId(`vk-permission-${VK_ACCOUNT_ID}-wall`)).toHaveTextContent('выдано');
+    expect(screen.getByTestId(`vk-permission-${VK_ACCOUNT_ID}-docs`)).toHaveTextContent('не выдано');
+    expect(screen.getByTestId(`vk-permission-${VK_ACCOUNT_ID}-docs`)).not.toHaveTextContent('нет данных');
   });
 
   it('hides manage actions without channels.manage', async () => {

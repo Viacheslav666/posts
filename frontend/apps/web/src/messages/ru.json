@@ -94,6 +94,7 @@
       "linkedGroups": "Связанные группы",
       "waiting": "Публикации на паузе",
       "unknownTime": "нет данных",
+      "missing": "не выдано",
       "permissionsTitle": "Разрешения",
       "scopeColumn": "Право",
       "statusColumn": "Статус",

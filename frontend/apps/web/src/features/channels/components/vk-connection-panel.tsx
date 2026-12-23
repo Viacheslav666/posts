@@ -172,7 +172,7 @@ export function VkConnectionPanel({ workspaceId, canManage, onReconnect }: VkCon
                       <tr key={scope} className="border-b border-border/60">
                         <td className="py-2 pr-3">{t(`scopes.${scope}`)}</td>
                         <td className="py-2" data-testid={`vk-permission-${accountId}-${scope}`}>
-                          {row?.statusLabel ?? t('unknownTime')}
+                          {row?.statusLabel ?? t('missing')}
                         </td>
                       </tr>
                     );
