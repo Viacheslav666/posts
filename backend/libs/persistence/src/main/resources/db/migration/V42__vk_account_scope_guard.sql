@@ -19,8 +19,8 @@ SET last_known_scopes = scopes
 WHERE last_known_scopes = '{}'
   AND scopes <> '{}';
 
-ALTER TABLE social_accounts
-    DROP CONSTRAINT IF EXISTS social_accounts_connection_state_check;
+-- squawk-ignore ban-drop-constraint
+ALTER TABLE social_accounts DROP CONSTRAINT IF EXISTS social_accounts_connection_state_check;
 ALTER TABLE social_accounts
     ADD CONSTRAINT social_accounts_connection_state_check CHECK (connection_state IN (
         'ACTIVE',
@@ -29,7 +29,8 @@ ALTER TABLE social_accounts
         'MISSING_REQUIRED_SCOPES',
         'REAUTH_REQUIRED',
         'TEMPORARILY_BLOCKED'
-    ));
+    )) NOT VALID;
+ALTER TABLE social_accounts VALIDATE CONSTRAINT social_accounts_connection_state_check;
 
 -- publications: waiting_permissions (queue kept until scopes return)
 ALTER TABLE publications

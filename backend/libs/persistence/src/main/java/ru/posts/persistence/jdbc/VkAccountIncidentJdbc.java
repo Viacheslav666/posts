@@ -13,6 +13,20 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public class VkAccountIncidentJdbc {
 
+    /**
+     * Shared channel {@code status_reason} when the VK ID token has no {@code wall} grant. Refresh and
+     * reconnect both write this text so {@link #restoreChannelsAfterWall(UUID)} can find the rows.
+     */
+    public static final String WALL_SCOPE_MISSING_REASON =
+            "VK не выдал приложению право wall: публикация на стену сообщества недоступна. После одобрения прав со стороны VK переподключите канал.";
+
+    /**
+     * Reason written by the first P0 refresh path. Restore still matches it so channels paused
+     * before the shared constant return to {@code active} when {@code wall} comes back.
+     */
+    public static final String WALL_SCOPE_MISSING_REFRESH_REASON =
+            "VK ID returned a token without wall. Publishing is paused until the channel is reconnected.";
+
     private final JdbcClient jdbcClient;
 
     public VkAccountIncidentJdbc(JdbcClient jdbcClient) {
@@ -91,7 +105,10 @@ public class VkAccountIncidentJdbc {
                           AND deleted_at IS NULL
                           AND network = 'vk'
                           AND status = 'no_permissions'
-                          AND status_reason LIKE 'VK не выдал приложению право wall%'
+                          AND (
+                            status_reason LIKE 'VK не выдал приложению право wall%'
+                            OR status_reason LIKE 'VK ID returned a token without wall%'
+                          )
                         """)
                 .param("accountId", accountId)
                 .update();

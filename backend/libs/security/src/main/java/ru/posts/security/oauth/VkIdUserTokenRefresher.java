@@ -258,10 +258,7 @@ public class VkIdUserTokenRefresher {
                     account.getId(),
                     String.join(" ", outcome.lostScopes()),
                     outcome.connectionState());
-            pauseAndNotify(
-                    account,
-                    "missing_required_scopes",
-                    "VK ID returned a token without wall. Publishing is paused until the channel is reconnected.");
+            pauseAndNotify(account, "missing_required_scopes", VkAccountIncidentJdbc.WALL_SCOPE_MISSING_REASON);
             return;
         }
         if (outcome.photosLost() || VkScopeLedger.PARTIAL_PERMISSIONS.equals(outcome.connectionState())) {

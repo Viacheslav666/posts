@@ -305,7 +305,8 @@ class VkPermissionGuardScenariosTest {
         assertThat(fresh.isPublishingPaused()).isTrue();
         assertThat(crypto.unseal(dek, fresh.getAccessTokenEnc())).isEqualTo("new-at");
         org.mockito.Mockito.verify(incidents).parkWaitingPermissions(any(), any(), any());
-        org.mockito.Mockito.verify(incidents).markChannelsMissingWall(any(), any());
+        org.mockito.Mockito.verify(incidents)
+                .markChannelsMissingWall(accountId, VkAccountIncidentJdbc.WALL_SCOPE_MISSING_REASON);
     }
 
     @Test
@@ -322,6 +323,7 @@ class VkPermissionGuardScenariosTest {
                 """);
         SocialAccountEntity fresh = refresher.ensureFresh(accountId);
         assertThat(fresh.isPublishingPaused()).isFalse();
+        org.mockito.Mockito.verify(incidents).restoreChannelsAfterWall(accountId);
         org.mockito.Mockito.verify(incidents).resumeWaitingPermissions(accountId);
     }
 

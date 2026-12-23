@@ -32,6 +32,7 @@ import ru.posts.persistence.entity.OutboxEntity;
 import ru.posts.persistence.entity.PublicationEntity;
 import ru.posts.persistence.entity.SocialAccountEntity;
 import ru.posts.persistence.entity.TelegramBotEntity;
+import ru.posts.persistence.jdbc.VkAccountIncidentJdbc;
 import ru.posts.persistence.repository.ChannelConnectStateRepository;
 import ru.posts.persistence.repository.ChannelRepository;
 import ru.posts.persistence.repository.OutboxRepository;
@@ -50,8 +51,7 @@ public class ChannelServiceImpl implements ChannelService {
     /** VK {@code account.getAppPermissions} bit for {@code wall}. */
     static final int VK_WALL_PERMISSION_BIT = 8192;
 
-    static final String WALL_SCOPE_MISSING_REASON =
-            "VK не выдал приложению право wall: публикация на стену сообщества недоступна. После одобрения прав со стороны VK переподключите канал.";
+    static final String WALL_SCOPE_MISSING_REASON = VkAccountIncidentJdbc.WALL_SCOPE_MISSING_REASON;
 
     private final WorkspaceAccessService access;
     private final ChannelRepository channelRepository;
