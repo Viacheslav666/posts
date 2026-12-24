@@ -78,8 +78,10 @@ describe('RuleForm (FE-24)', () => {
     await waitFor(() => {
       expect(screen.getByTestId('crosspost-step-panel-targets')).toBeInTheDocument();
     });
+    expect(screen.getByRole('heading', { name: 'Куда публикуем' })).toBeInTheDocument();
     await user.click(screen.getByTestId(`crosspost-target-${CHANNEL_IDS.tgNews}`));
     await user.click(screen.getByTestId(`crosspost-target-${CHANNEL_IDS.maxBrand}`));
+    expect(screen.getByTestId('crosspost-target-selected-count')).toHaveTextContent('Выбрано: 2');
     await user.click(screen.getByTestId('crosspost-form-next'));
 
     // filters → transform → schedule → review

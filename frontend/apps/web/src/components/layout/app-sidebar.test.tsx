@@ -90,7 +90,13 @@ describe('AppSidebar', () => {
 
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu', { name: 'Истории' })).not.toBeInTheDocument();
-    expect(screen.getByTestId('nav-badge-suggest')).toHaveTextContent('4');
+    expect(screen.queryByTestId('nav-item-suggest')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('nav-item-create-post')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('nav-item-communities')).not.toBeInTheDocument();
+    expect(screen.getByTestId('nav-item-posts')).toBeInTheDocument();
+    expect(screen.getByTestId('nav-item-channels')).toBeInTheDocument();
+    expect(screen.getByTestId('nav-bottom')).toContainElement(screen.getByTestId('nav-item-automations'));
+    expect(screen.getByTestId('nav-bottom')).toContainElement(screen.getByTestId('nav-item-media'));
   });
 
   it('filters items and subitems the role cannot access', async () => {
@@ -101,8 +107,8 @@ describe('AppSidebar', () => {
     renderWithProviders(<AppSidebar workspaceId="ws" />);
 
     expect(screen.queryByTestId('nav-item-billing')).not.toBeInTheDocument();
-    await user.click(screen.getByTestId('nav-chevron-create-post'));
-    expect(screen.queryByRole('menuitem', { name: 'Пост сейчас' })).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('nav-chevron-posts'));
+    expect(screen.queryByRole('menuitem', { name: 'Создать пост' })).not.toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Черновики' })).toBeInTheDocument();
   });
 
