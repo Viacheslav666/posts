@@ -236,6 +236,7 @@ CREATE INDEX ON automation_rules (status, next_run_at) WHERE status = 'active';
 
 -- Опциональный view/alias продуктового языка
 -- grabber_rules := automation_rules WHERE type IN ('grabber','rss','website')
+-- Лимит числа таких правил равен лимиту групп (`channels`) в тарифе, включая кастомные лимиты.
 
 grabber_runs (
   id              uuid PRIMARY KEY,
@@ -656,3 +657,4 @@ GrabberItem:
 |---|---|---|
 | 1.0 | 2026-11-17 | Первая полная спецификация E17 Ingest/Grabber (AN-P) |
 | 1.0.1 | 2026-11-17 | Q-GRAB-02: `publish_mode=moderate` default и обязателен; `auto` опционально; enum `moderate`\|`auto`\|`draft` |
+| 1.0.2 | 2026-12-24 | Лимит правил граббера равен лимиту групп в тарифе |

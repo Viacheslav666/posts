@@ -41,7 +41,7 @@ const PLAN_DEFS: Array<{
       seats: 1,
       posts_month: 30,
       ai_credits: 20,
-      grabber_rules: 0,
+      grabber_rules: 3,
       stories_month: 0,
     },
   },
@@ -57,7 +57,7 @@ const PLAN_DEFS: Array<{
       seats: 1,
       posts_month: null,
       ai_credits: 200,
-      grabber_rules: 1,
+      grabber_rules: 6,
       stories_month: 30,
     },
   },
@@ -73,7 +73,7 @@ const PLAN_DEFS: Array<{
       seats: 2,
       posts_month: null,
       ai_credits: 400,
-      grabber_rules: 2,
+      grabber_rules: 12,
       stories_month: 50,
     },
   },
@@ -89,7 +89,7 @@ const PLAN_DEFS: Array<{
       seats: 3,
       posts_month: null,
       ai_credits: 1000,
-      grabber_rules: 5,
+      grabber_rules: 25,
       stories_month: 100,
     },
   },
@@ -105,7 +105,7 @@ const PLAN_DEFS: Array<{
       seats: 5,
       posts_month: null,
       ai_credits: 2000,
-      grabber_rules: 10,
+      grabber_rules: 50,
       stories_month: 200,
     },
   },
@@ -122,7 +122,7 @@ const PLAN_DEFS: Array<{
       seats: 1,
       posts_month: null,
       ai_credits: 200,
-      grabber_rules: 1,
+      grabber_rules: 10,
       stories_month: 30,
     },
   },
@@ -138,7 +138,7 @@ const PLAN_DEFS: Array<{
       seats: 3,
       posts_month: null,
       ai_credits: 1000,
-      grabber_rules: 5,
+      grabber_rules: 30,
       stories_month: 100,
     },
   },
@@ -154,7 +154,7 @@ const PLAN_DEFS: Array<{
       seats: 10,
       posts_month: null,
       ai_credits: 5000,
-      grabber_rules: 20,
+      grabber_rules: 100,
       stories_month: 500,
     },
   },
@@ -369,6 +369,14 @@ export function getPlanLimits(code: string): PlanLimits {
   return found?.limits ?? PLAN_DEFS[0]!.limits;
 }
 
+function alignGrabberRules(limits: Record<string, number | null>): Record<string, number | null> {
+  const channels = limits.channels;
+  if (typeof channels !== 'number') {
+    return { ...limits };
+  }
+  return { ...limits, grabber_rules: channels };
+}
+
 export function upsertPlanLimits(input: {
   code: string;
   name: string;
@@ -378,12 +386,13 @@ export function upsertPlanLimits(input: {
   priceDayKopecks?: number;
   billingModel?: string;
 }): Plan {
+  const limits = alignGrabberRules(input.limits);
   const existing = state.plans.find((plan) => plan.code === input.code);
   if (existing) {
     existing.name = input.name;
     existing.priceMonth = input.priceMonth;
     existing.priceYear = input.priceYear;
-    existing.limits = { ...input.limits } as unknown as Plan['limits'];
+    existing.limits = { ...limits } as unknown as Plan['limits'];
     if (input.priceDayKopecks !== undefined) {
       existing.priceDayKopecks = input.priceDayKopecks;
     }
@@ -400,7 +409,7 @@ export function upsertPlanLimits(input: {
     priceYear: input.priceYear,
     priceDayKopecks: input.priceDayKopecks ?? 0,
     billingModel: input.billingModel ?? 'balance',
-    limits: { ...input.limits } as unknown as Plan['limits'],
+    limits: { ...limits } as unknown as Plan['limits'],
   };
   state.plans = [...state.plans, created];
   return { ...created, limits: { ...(created.limits ?? {}) } as Plan['limits'] };

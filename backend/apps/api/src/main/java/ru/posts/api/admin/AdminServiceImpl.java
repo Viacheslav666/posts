@@ -12,6 +12,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.posts.api.channel.PlanLimits;
 import ru.posts.api.error.ApiException;
 import ru.posts.api.error.ProblemCodes;
 import ru.posts.api.web.dto.admin.AdminDtos;
@@ -267,7 +268,7 @@ public class AdminServiceImpl implements AdminService {
         plan.setName(request.name());
         plan.setPriceMonth(request.priceMonth());
         plan.setPriceYear(request.priceYear());
-        plan.setLimits(new HashMap<>(request.limits()));
+        plan.setLimits(new HashMap<>(PlanLimits.alignGrabberRules(request.limits())));
         plan = planRepository.save(plan);
         adminAuditRecorder.record(
                 actorId,
@@ -687,7 +688,7 @@ public class AdminServiceImpl implements AdminService {
                 ws.getOwnerUserId(),
                 owner == null ? null : owner.getEmail(),
                 plan == null ? null : plan.getCode(),
-                plan == null ? Map.of() : plan.getLimits(),
+                plan == null ? Map.of() : PlanLimits.alignGrabberRules(plan.getLimits()),
                 ApiEnums.BillingStatus.valueOf(ws.getBillingStatus()),
                 ws.getTrialEndsAt(),
                 ws.getCurrentPeriodEnd(),
@@ -717,7 +718,7 @@ public class AdminServiceImpl implements AdminService {
                 plan.getPriceDayKopecks(),
                 monthDisplay,
                 plan.getBillingModel(),
-                plan.getLimits() == null ? Map.of() : plan.getLimits());
+                PlanLimits.alignGrabberRules(plan.getLimits() == null ? Map.of() : plan.getLimits()));
     }
 
     private AdminDtos.PromoCode toPromo(PromoCodeEntity promo) {

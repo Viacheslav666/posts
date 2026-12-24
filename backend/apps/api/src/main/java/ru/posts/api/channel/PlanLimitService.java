@@ -117,7 +117,7 @@ public class PlanLimitService {
     public void ensureCanCreateGrabberRule(UUID workspaceId) {
         ensureNotFrozen(workspaceId);
         WorkspaceEntity workspace = requireWorkspace(workspaceId);
-        Integer limit = nullableIntLimit(workspace, "grabber_rules");
+        Integer limit = grabberRuleLimit(workspace);
         if (limit == null) {
             return;
         }
@@ -204,6 +204,28 @@ public class PlanLimitService {
 
     private int channelLimit(WorkspaceEntity workspace) {
         return intLimit(workspace, "channels", 3);
+    }
+
+    /** Grabber quota follows the tariff group/channel cap, including custom plan limits. */
+    private Integer grabberRuleLimit(WorkspaceEntity workspace) {
+        if (workspace.getPlanId() == null) {
+            return channelLimit(workspace);
+        }
+        PlanEntity plan = planRepository.findById(workspace.getPlanId()).orElse(null);
+        if (plan == null || plan.getLimits() == null) {
+            return channelLimit(workspace);
+        }
+        if (!plan.getLimits().containsKey("channels")) {
+            return channelLimit(workspace);
+        }
+        Object raw = plan.getLimits().get("channels");
+        if (raw == null) {
+            return null;
+        }
+        if (raw instanceof Number number) {
+            return number.intValue();
+        }
+        return channelLimit(workspace);
     }
 
     private int effectiveChannelLimit(WorkspaceEntity workspace) {

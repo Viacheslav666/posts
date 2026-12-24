@@ -23,9 +23,12 @@ export const LIMIT_KEYS: LimitKey[] = [
   'stories_month',
 ];
 
-export function readPlanLimit(plan: Plan | undefined, key: LimitKey): number | null {
+function readRawPlanLimit(plan: Plan | undefined, key: LimitKey): number | null | undefined {
   const raw = plan?.limits?.[key];
-  if (raw === null || raw === undefined) {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (raw === null) {
     return null;
   }
   if (typeof raw === 'number') {
@@ -36,6 +39,16 @@ export function readPlanLimit(plan: Plan | undefined, key: LimitKey): number | n
     return typeof value === 'number' ? value : null;
   }
   return null;
+}
+
+export function readPlanLimit(plan: Plan | undefined, key: LimitKey): number | null {
+  if (key === 'grabber_rules') {
+    const channels = readRawPlanLimit(plan, 'channels');
+    if (channels !== undefined) {
+      return channels;
+    }
+  }
+  return readRawPlanLimit(plan, key) ?? null;
 }
 
 export function isAtLimit(used: number, limit: number | null): boolean {
