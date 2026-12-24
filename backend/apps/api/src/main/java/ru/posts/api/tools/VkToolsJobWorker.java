@@ -1,7 +1,10 @@
 package ru.posts.api.tools;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -83,21 +86,28 @@ public class VkToolsJobWorker {
                     .findByIdAndDeletedAtIsNull(job.getChannelId())
                     .orElseThrow(() -> new IllegalStateException("Канал задачи не найден"));
             VkToolsTokenResolver.Token token = tokens.requireChannelToken(channel);
+            int processed = job.getProcessedCount();
+            int deleted = job.getDeletedCount();
+            int failed = job.getFailedCount();
+            Set<String> processedIds =
+                    new LinkedHashSet<>(job.getProcessedIds() == null ? List.of() : job.getProcessedIds());
             List<VkToolsServiceImpl.ScanItem> items;
             try {
                 items = service.scanForJob(job, channel, token);
             } catch (VkToolsVkException ex) {
-                if (pauseIfNeeded(job, 0, 0, 0, ex)) {
+                if (pauseIfNeeded(job, processed, deleted, failed, ex)) {
                     return;
                 }
                 throw ex;
             }
-            job.setMatchedCount(items.size());
+            List<VkToolsServiceImpl.ScanItem> remaining = remainingItems(items, processedIds);
+            if (job.getMatchedCount() <= 0) {
+                job.setMatchedCount(processed + remaining.size());
+            } else if (processed + remaining.size() > job.getMatchedCount()) {
+                job.setMatchedCount(processed + remaining.size());
+            }
             jobRepository.save(job);
-            int processed = 0;
-            int deleted = 0;
-            int failed = 0;
-            for (VkToolsServiceImpl.ScanItem item : items) {
+            for (VkToolsServiceImpl.ScanItem item : remaining) {
                 job = jobRepository.findById(jobId).orElse(job);
                 if (job.isCancelRequested()) {
                     finish(job, "cancelled", null, "Задача отменена");
@@ -114,9 +124,11 @@ public class VkToolsJobWorker {
                     log.warn("VK tools delete failed job={} item={}: {}", jobId, item.id(), ex.getMessage());
                 }
                 processed++;
+                processedIds.add(item.id());
                 job.setProcessedCount(processed);
                 job.setDeletedCount(deleted);
                 job.setFailedCount(failed);
+                job.setProcessedIds(new ArrayList<>(processedIds));
                 job.setUpdatedAt(Instant.now());
                 jobRepository.save(job);
             }
@@ -126,6 +138,23 @@ public class VkToolsJobWorker {
             VkToolJobEntity failed = jobRepository.findById(jobId).orElse(job);
             finish(failed, "failed", "vk_tools_failed", ex.getMessage());
         }
+    }
+
+    static List<VkToolsServiceImpl.ScanItem> remainingItems(
+            List<VkToolsServiceImpl.ScanItem> items, Set<String> processedIds) {
+        if (items == null || items.isEmpty()) {
+            return List.of();
+        }
+        if (processedIds == null || processedIds.isEmpty()) {
+            return items;
+        }
+        List<VkToolsServiceImpl.ScanItem> remaining = new ArrayList<>();
+        for (VkToolsServiceImpl.ScanItem item : items) {
+            if (!processedIds.contains(item.id())) {
+                remaining.add(item);
+            }
+        }
+        return remaining;
     }
 
     private boolean pauseIfNeeded(VkToolJobEntity job, int processed, int deleted, int failed, VkToolsVkException ex) {

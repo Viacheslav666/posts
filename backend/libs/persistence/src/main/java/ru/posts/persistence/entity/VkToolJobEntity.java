@@ -4,6 +4,8 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -43,6 +45,10 @@ public class VkToolJobEntity extends BaseUuidEntity {
 
     @Column(name = "failed_count", nullable = false)
     private int failedCount;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "processed_ids", nullable = false, columnDefinition = "jsonb")
+    private List<String> processedIds = new ArrayList<>();
 
     @Column(name = "cancel_requested", nullable = false)
     private boolean cancelRequested;
@@ -143,6 +149,14 @@ public class VkToolJobEntity extends BaseUuidEntity {
 
     public void setFailedCount(int failedCount) {
         this.failedCount = failedCount;
+    }
+
+    public List<String> getProcessedIds() {
+        return processedIds;
+    }
+
+    public void setProcessedIds(List<String> processedIds) {
+        this.processedIds = processedIds == null ? new ArrayList<>() : new ArrayList<>(processedIds);
     }
 
     public boolean isCancelRequested() {
