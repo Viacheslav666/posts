@@ -144,5 +144,11 @@ class VkErrorPolicyTest {
                 .isFalse();
         assertThat(VkErrorPolicy.decide("wall.post", 6, "too many", Set.of()).errorClass())
                 .isEqualTo(ErrorClass.RATE_LIMITED);
+        assertThat(VkErrorPolicy.decide("wall.post", 29, "Rate limit reached", Set.of())
+                        .errorClass())
+                .isEqualTo(ErrorClass.RATE_LIMITED);
+        assertThat(VkErrorPolicy.decide("wall.post", 29, "Rate limit reached", Set.of())
+                        .reasonCode())
+                .isEqualTo("rate_limited");
     }
 }

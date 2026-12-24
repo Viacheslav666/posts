@@ -10,6 +10,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
@@ -21,6 +23,7 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import ru.posts.grabber.media.GrabbedAttachments;
+import ru.posts.ratelimit.SocialRateLimiter;
 
 /** Reads VK wall posts for grabber sources (wall.get). */
 @Component
@@ -32,17 +35,42 @@ public class VkWallFetcher {
     private final String apiVersion;
     private final int retryAttempts;
     private final long retryBackoffMs;
+    private final SocialRateLimiter rateLimiter;
 
+    public VkWallFetcher(
+            ObjectMapper objectMapper, String baseUrl, String apiVersion, int retryAttempts, long retryBackoffMs) {
+        this(objectMapper, baseUrl, apiVersion, retryAttempts, retryBackoffMs, (SocialRateLimiter) null);
+    }
+
+    @Autowired
     public VkWallFetcher(
             ObjectMapper objectMapper,
             @Value("${posts.grabber.vk.base-url:https://api.vk.com}") String baseUrl,
             @Value("${posts.grabber.vk.api-version:5.199}") String apiVersion,
             @Value("${posts.grabber.vk.retry-attempts:3}") int retryAttempts,
-            @Value("${posts.grabber.vk.retry-backoff-ms:100}") long retryBackoffMs) {
+            @Value("${posts.grabber.vk.retry-backoff-ms:500}") long retryBackoffMs,
+            ObjectProvider<SocialRateLimiter> rateLimiter) {
+        this(
+                objectMapper,
+                baseUrl,
+                apiVersion,
+                retryAttempts,
+                retryBackoffMs,
+                rateLimiter == null ? null : rateLimiter.getIfAvailable());
+    }
+
+    public VkWallFetcher(
+            ObjectMapper objectMapper,
+            String baseUrl,
+            String apiVersion,
+            int retryAttempts,
+            long retryBackoffMs,
+            SocialRateLimiter rateLimiter) {
         this.objectMapper = objectMapper;
         this.apiVersion = apiVersion;
         this.retryAttempts = Math.max(1, retryAttempts);
         this.retryBackoffMs = Math.max(0, retryBackoffMs);
+        this.rateLimiter = rateLimiter;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(3));
         factory.setReadTimeout(Duration.ofSeconds(15));
@@ -151,12 +179,15 @@ public class VkWallFetcher {
             if (!last.transientFailure() || attempt == attempts) {
                 return last;
             }
-            sleepBeforeRetry(attempt);
+            GrabberVkRateLimit.sleepBackoff(retryBackoffMs, attempt);
         }
         return last;
     }
 
     public WallPage fetchPage(String sourceId, String accessToken, int count, int offset) {
+        if (!GrabberVkRateLimit.acquire(rateLimiter, accessToken)) {
+            return WallPage.error(6, "VK rate limiter denied a slot");
+        }
         WallLookup lookup = lookup(sourceId);
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add(lookup.param(), lookup.value());
@@ -190,6 +221,9 @@ public class VkWallFetcher {
      * names are rejected.
      */
     public String resolveCommunityOwnerId(String screenName, String accessToken) {
+        if (!GrabberVkRateLimit.acquire(rateLimiter, accessToken)) {
+            throw new IllegalArgumentException("Не удалось проверить источник VK");
+        }
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("screen_name", screenName == null ? "" : screenName.trim());
         form.add("access_token", accessToken);
@@ -256,18 +290,6 @@ public class VkWallFetcher {
             out.add(mapItem(sourceId, item, profileNames, groupNames));
         }
         return WallPage.ok(out);
-    }
-
-    private void sleepBeforeRetry(int attempt) {
-        long delay = retryBackoffMs * (1L << Math.max(0, attempt - 1));
-        if (delay <= 0) {
-            return;
-        }
-        try {
-            Thread.sleep(delay);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-        }
     }
 
     public static String redact(String message, String secret) {

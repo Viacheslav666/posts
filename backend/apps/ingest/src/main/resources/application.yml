@@ -58,3 +58,12 @@ posts:
       api-version: "5.199"
       access-token: ${POSTS_GRABBER_VK_TOKEN:}
       account-token-fallback: false
+      retry-attempts: 3
+      retry-backoff-ms: 500
+  ratelimit:
+    redis-uri: redis://${POSTS_REDIS_HOST:localhost}:${POSTS_REDIS_PORT:6379}
+    networks:
+      vk:
+        global-per-second: 20
+        token-per-second: 3
+        chat-per-minute: 60

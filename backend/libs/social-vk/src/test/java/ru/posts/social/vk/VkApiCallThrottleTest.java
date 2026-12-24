@@ -67,6 +67,7 @@ class VkApiCallThrottleTest {
                     assertThat(social.errorClass()).isEqualTo(ErrorClass.RATE_LIMITED);
                     assertThat(social.method()).contains("stories.save");
                     assertThat(social.retryAfter()).contains(Duration.ofMillis(400));
+                    assertThat(social.reasonCode()).contains("local_rate_limited");
                 });
     }
 }

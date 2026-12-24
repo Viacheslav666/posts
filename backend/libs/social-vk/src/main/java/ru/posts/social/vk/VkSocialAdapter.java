@@ -1601,11 +1601,12 @@ public class VkSocialAdapter implements SocialAdapter {
                 decision.reasonCode());
     }
 
-    /** Error 6 is per-second throttling (seconds). Error 9 is flood control (hours). */
+    /** Error 6 is per-second throttling (seconds). Error 9 is flood control (hours). Error 29 is a daily cap. */
     private static Duration retryAfterFor(int code) {
         return switch (code) {
             case 6 -> Duration.ofSeconds(5);
             case 9 -> Duration.ofHours(1);
+            case 29 -> Duration.ofMinutes(15);
             default -> null;
         };
     }

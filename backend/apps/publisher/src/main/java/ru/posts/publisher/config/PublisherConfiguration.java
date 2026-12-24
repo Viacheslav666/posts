@@ -9,12 +9,14 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.github.resilience4j.timelimiter.TimeLimiter;
 import io.github.resilience4j.timelimiter.TimeLimiterConfig;
 import io.github.resilience4j.timelimiter.TimeLimiterRegistry;
+import io.lettuce.core.RedisClient;
 import java.time.Duration;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.support.converter.MessageConverter;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -24,6 +26,7 @@ import org.springframework.core.task.support.TaskExecutorAdapter;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import ru.posts.ratelimit.SocialRateLimiter;
+import ru.posts.ratelimit.VkAccountPublishLimiter;
 import ru.posts.social.api.ApiCallThrottle;
 import ru.posts.social.vk.VkApiCallThrottle;
 
@@ -106,5 +109,14 @@ public class PublisherConfiguration {
     @Bean
     ApiCallThrottle vkApiCallThrottle(SocialRateLimiter rateLimiter) {
         return new VkApiCallThrottle(rateLimiter);
+    }
+
+    @Bean(destroyMethod = "close")
+    VkAccountPublishLimiter vkAccountPublishLimiter(
+            ObjectProvider<RedisClient> postsRateLimitRedisClient, PublisherProperties properties) {
+        return new VkAccountPublishLimiter(
+                postsRateLimitRedisClient.getIfAvailable(),
+                properties.vk().minIntervalBetweenGroups(),
+                properties.vk().dailyWallPostLimit());
     }
 }

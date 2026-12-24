@@ -27,5 +27,9 @@ class PublicationBackoffTest {
                 .isTrue();
         assertThat(PublicationBackoff.exhausted(1, runAt, runAt.plusSeconds(10), 8, Duration.ofMinutes(60)))
                 .isFalse();
+        assertThat(PublicationBackoff.exhausted(1, runAt, runAt.plus(Duration.ofHours(11)), 8, Duration.ofHours(12)))
+                .isFalse();
+        assertThat(PublicationBackoff.exhausted(1, runAt, runAt.plus(Duration.ofHours(13)), 8, Duration.ofHours(12)))
+                .isTrue();
     }
 }

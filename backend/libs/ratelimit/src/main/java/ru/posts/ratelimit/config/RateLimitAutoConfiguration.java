@@ -20,6 +20,8 @@ import ru.posts.ratelimit.AllowAllSocialRateLimiter;
 import ru.posts.ratelimit.Bucket4jSocialRateLimiter;
 import ru.posts.ratelimit.Bucket4jSocialRateLimiter.LimitSpec;
 import ru.posts.ratelimit.Bucket4jSocialRateLimiter.NetworkLimitConfig;
+import ru.posts.ratelimit.RateLimitPenaltyStore;
+import ru.posts.ratelimit.RedisRateLimitPenaltyStore;
 import ru.posts.ratelimit.SocialRateLimiter;
 
 @AutoConfiguration
@@ -51,13 +53,21 @@ public class RateLimitAutoConfiguration {
         return new SimpleMeterRegistry();
     }
 
+    @Bean(destroyMethod = "close")
+    @ConditionalOnMissingBean(RateLimitPenaltyStore.class)
+    @ConditionalOnProperty(name = "posts.ratelimit.enabled", havingValue = "true", matchIfMissing = true)
+    RateLimitPenaltyStore rateLimitPenaltyStore(RedisClient postsRateLimitRedisClient) {
+        return new RedisRateLimitPenaltyStore(postsRateLimitRedisClient);
+    }
+
     @Bean
     @ConditionalOnMissingBean(SocialRateLimiter.class)
     @ConditionalOnProperty(name = "posts.ratelimit.enabled", havingValue = "true", matchIfMissing = true)
     SocialRateLimiter socialRateLimiter(
             ProxyManager<byte[]> postsRateLimitProxyManager,
             PostsRateLimitProperties properties,
-            MeterRegistry meterRegistry) {
+            MeterRegistry meterRegistry,
+            RateLimitPenaltyStore rateLimitPenaltyStore) {
         Map<String, NetworkLimitConfig> limits = new HashMap<>();
         properties
                 .networks()
@@ -70,7 +80,7 @@ public class RateLimitAutoConfiguration {
         for (String network : new String[] {"vk", "tg", "ok", "max", "rutube"}) {
             limits.putIfAbsent(network, NetworkLimitConfig.defaultsFor(network));
         }
-        return new Bucket4jSocialRateLimiter(postsRateLimitProxyManager, limits, meterRegistry);
+        return new Bucket4jSocialRateLimiter(postsRateLimitProxyManager, limits, meterRegistry, rateLimitPenaltyStore);
     }
 
     @Bean

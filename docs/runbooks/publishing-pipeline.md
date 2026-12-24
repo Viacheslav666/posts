@@ -42,6 +42,7 @@ POSTS_PUBLISHER_NETWORK=tg POSTS_SOCIAL_EMULATOR_URL=http://localhost:8090 \
 2. **DLQ не пуст:** разбор poison pill; при необходимости вернуть publication в `failed_retryable` с `next_attempt_at=now()`.
 3. **Массовый reauth:** токены сети отозваны — чинить OAuth каналов; публикации в `failed_permanent` / `waiting_for_channel`.
 4. **Redis down:** лимитер уходит в local fallback (консервативно) + алерт degradation.
+5. **Отказ лимитера:** публикация откладывается без инкремента `attempts` и без `wall.get`. Потолок `attempts_exhausted` задаётся `posts.publisher.max-age-after-run-at` (по умолчанию 12h).
 
 ## Тесты
 

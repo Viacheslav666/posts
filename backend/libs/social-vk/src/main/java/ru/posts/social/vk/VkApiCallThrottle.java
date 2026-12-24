@@ -29,7 +29,7 @@ public final class VkApiCallThrottle implements ApiCallThrottle {
         }
         Duration wait = decision.waitTime() == null ? Duration.ofSeconds(1) : decision.waitTime();
         throw new SocialApiException(
-                ErrorClass.RATE_LIMITED, "VK rate limit", 429, wait, null, "6", method, null, "rate_limited");
+                ErrorClass.RATE_LIMITED, "VK rate limit", 429, wait, null, "6", method, null, "local_rate_limited");
     }
 
     /**

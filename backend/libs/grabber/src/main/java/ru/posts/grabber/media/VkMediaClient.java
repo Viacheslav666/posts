@@ -7,6 +7,8 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.io.ByteArrayResource;
@@ -18,12 +20,14 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import ru.posts.grabber.fetch.GrabberVkRateLimit;
 import ru.posts.grabber.log.GrabberLogRedactor;
 import ru.posts.grabber.ssrf.SafeHttpFetcher;
 import ru.posts.grabber.ssrf.SsrfBlockedException;
 import ru.posts.grabber.ssrf.SsrfGuard;
 import ru.posts.grabber.ssrf.SsrfProperties;
 import ru.posts.grabber.ssrf.UrlRedactor;
+import ru.posts.ratelimit.SocialRateLimiter;
 
 /**
  * VK API calls used by the grabber media pipeline: source media download (SSRF-guarded), wall photo
@@ -41,15 +45,32 @@ public class VkMediaClient {
     private final SafeHttpFetcher fetcher;
     private final SsrfProperties ssrfProperties;
     private final String apiVersion;
+    private final SocialRateLimiter rateLimiter;
 
+    public VkMediaClient(SafeHttpFetcher fetcher, SsrfProperties ssrfProperties, String baseUrl, String apiVersion) {
+        this(fetcher, ssrfProperties, baseUrl, apiVersion, (SocialRateLimiter) null);
+    }
+
+    @Autowired
     public VkMediaClient(
             SafeHttpFetcher fetcher,
             SsrfProperties ssrfProperties,
             @Value("${posts.grabber.vk.base-url:https://api.vk.com}") String baseUrl,
-            @Value("${posts.grabber.vk.api-version:5.199}") String apiVersion) {
+            @Value("${posts.grabber.vk.api-version:5.199}") String apiVersion,
+            ObjectProvider<SocialRateLimiter> rateLimiter) {
+        this(fetcher, ssrfProperties, baseUrl, apiVersion, rateLimiter == null ? null : rateLimiter.getIfAvailable());
+    }
+
+    public VkMediaClient(
+            SafeHttpFetcher fetcher,
+            SsrfProperties ssrfProperties,
+            String baseUrl,
+            String apiVersion,
+            SocialRateLimiter rateLimiter) {
         this.fetcher = fetcher;
         this.ssrfProperties = ssrfProperties;
         this.apiVersion = apiVersion;
+        this.rateLimiter = rateLimiter;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(5));
         factory.setReadTimeout(Duration.ofMinutes(2));
@@ -144,6 +165,10 @@ public class VkMediaClient {
     }
 
     private JsonNode call(String method, MultiValueMap<String, String> form) {
+        String token = form == null ? null : form.getFirst("access_token");
+        if (!GrabberVkRateLimit.acquire(rateLimiter, token)) {
+            throw new MediaException("vk_rate_limited", "VK " + method + " rate limiter denied a slot");
+        }
         JsonNode body;
         try {
             body = api.post()
