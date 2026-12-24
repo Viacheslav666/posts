@@ -1,5 +1,5 @@
 import type { Post } from '@posts/api-client';
-import type { NetworkId, TiptapNode } from '@posts/domain';
+import { stripTags, type NetworkId, type TiptapNode } from '@posts/domain';
 
 import { createDefaultPostOptions } from '../model/defaults';
 import { EMPTY_DOC, type EditorDraft, type EditorVariant } from '../model/types';
@@ -10,7 +10,7 @@ function htmlFromText(text: string | undefined): string {
 
 export function textToDoc(text: string | undefined): TiptapNode {
   const value = text ?? '';
-  const plain = value.includes('<') ? value.replace(/<[^>]+>/g, '') : value;
+  const plain = stripTags(value);
   const lines = plain.split('\n');
   return {
     type: 'doc',

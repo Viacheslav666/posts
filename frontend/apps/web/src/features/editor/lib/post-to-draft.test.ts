@@ -41,4 +41,15 @@ describe('postToDraft', () => {
       content: [{ type: 'paragraph', content: [{ type: 'text', text: 'строка' }] }],
     });
   });
+
+  it('drops markup, including an incomplete tag, when building the editor doc', () => {
+    expect(textToDoc('hello <b>world</b>')).toEqual({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'hello world' }] }],
+    });
+    expect(textToDoc('safe <script')).toEqual({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'safe ' }] }],
+    });
+  });
 });
