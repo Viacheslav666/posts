@@ -29,6 +29,7 @@ export function ChannelPicker({
 }: ChannelPickerProps) {
   const t = useTranslations('editor.channels');
   const [query, setQuery] = useState('');
+  const [collapsed, setCollapsed] = useState(false);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -65,56 +66,73 @@ export function ChannelPicker({
     <section aria-label={t('label')} className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-foreground">{t('title')}</h2>
-        <Badge variant="draft">
-          {t('selected', { count: selectedIds.length })}
-        </Badge>
-      </div>
-      <label className="sr-only" htmlFor="channel-search">
-        {t('search')}
-      </label>
-      <input
-        id="channel-search"
-        type="search"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        placeholder={t('search')}
-        className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
-      />
-      {loading ? (
-        <p className="text-sm text-muted-foreground">{t('loading')}</p>
-      ) : (
-        <div className="max-h-64 space-y-3 overflow-y-auto pr-1">
-          {grouped.map(([project, items]) => (
-            <div key={project}>
-              <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                {project}
-              </p>
-              <ul className="space-y-1">
-                {items.map((channel) => {
-                  const checked = selectedIds.includes(channel.id);
-                  const icon = networkToIcon[channel.network];
-                  return (
-                    <li key={channel.id}>
-                      <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/60">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggle(channel.id)}
-                          className="h-4 w-4 accent-primary"
-                        />
-                        {icon ? <NetworkIcon network={icon} size="sm" /> : null}
-                        <span className="truncate text-sm">{channel.name}</span>
-                      </label>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
-          {filtered.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t('empty')}</p>
-          ) : null}
+        <div className="flex items-center gap-2">
+          <Badge variant="draft">
+            {collapsed
+              ? t('collapsedCount', { count: selectedIds.length })
+              : t('selected', { count: selectedIds.length })}
+          </Badge>
+          <button
+            type="button"
+            className="text-sm text-primary underline-offset-2 hover:underline"
+            onClick={() => setCollapsed((value) => !value)}
+            aria-expanded={!collapsed}
+            data-testid="channel-picker-toggle"
+          >
+            {collapsed ? t('expand') : t('collapse')}
+          </button>
         </div>
+      </div>
+      {collapsed ? null : (
+        <>
+          <label className="sr-only" htmlFor="channel-search">
+            {t('search')}
+          </label>
+          <input
+            id="channel-search"
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t('search')}
+            className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          />
+          {loading ? (
+            <p className="text-sm text-muted-foreground">{t('loading')}</p>
+          ) : (
+            <div className="max-h-64 space-y-3 overflow-y-auto pr-1">
+              {grouped.map(([project, items]) => (
+                <div key={project}>
+                  <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {project}
+                  </p>
+                  <ul className="space-y-1">
+                    {items.map((channel) => {
+                      const checked = selectedIds.includes(channel.id);
+                      const icon = networkToIcon[channel.network];
+                      return (
+                        <li key={channel.id}>
+                          <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/60">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggle(channel.id)}
+                              className="h-4 w-4 accent-primary"
+                            />
+                            {icon ? <NetworkIcon network={icon} size="sm" /> : null}
+                            <span className="truncate text-sm">{channel.name}</span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+              {filtered.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{t('empty')}</p>
+              ) : null}
+            </div>
+          )}
+        </>
       )}
     </section>
   );

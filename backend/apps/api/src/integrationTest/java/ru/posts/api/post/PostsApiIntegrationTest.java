@@ -205,6 +205,84 @@ class PostsApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("publish-now queues a scheduled post and rejects other statuses")
+    void publishNowScheduledPost() throws Exception {
+        String token = registerVerifyLogin("posts-now-" + UUID.randomUUID() + "@example.com", "Owner Now");
+        UUID workspaceId = firstWorkspaceId(token);
+        ChannelEntity channel = seedChannel(workspaceId, "vk");
+
+        JsonNode scheduled = readJson(mockMvc.perform(post("/api/v1/posts")
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "workspaceId",
+                                workspaceId.toString(),
+                                "title",
+                                "Publish now",
+                                "baseContent",
+                                Map.of("text", "Сейчас", "mediaIds", List.of()),
+                                "scheduledAt",
+                                Instant.now().plus(2, ChronoUnit.HOURS).toString(),
+                                "variants",
+                                List.of(Map.of(
+                                        "channelId",
+                                        channel.getId().toString(),
+                                        "network",
+                                        "vk",
+                                        "content",
+                                        Map.of("text", "Сейчас")))))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("scheduled"))
+                .andReturn());
+        UUID postId = UUID.fromString(scheduled.get("id").asText());
+        int version = scheduled.get("version").asInt();
+
+        JsonNode published = readJson(mockMvc.perform(post("/api/v1/posts/" + postId + "/publish-now")
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("version", version))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("scheduled"))
+                .andReturn());
+        Instant scheduledAt = Instant.parse(published.get("scheduledAt").asText());
+        assertThat(scheduledAt).isBefore(Instant.now().plus(2, ChronoUnit.MINUTES));
+        assertThat(publicationRepository.findByPostId(postId)).isNotEmpty();
+
+        JsonNode draft = readJson(mockMvc.perform(post("/api/v1/posts")
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "workspaceId",
+                                workspaceId.toString(),
+                                "title",
+                                "Draft",
+                                "baseContent",
+                                Map.of("text", "Черновик", "mediaIds", List.of()),
+                                "variants",
+                                List.of(Map.of(
+                                        "channelId",
+                                        channel.getId().toString(),
+                                        "network",
+                                        "vk",
+                                        "content",
+                                        Map.of("text", "Черновик")))))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("draft"))
+                .andReturn());
+
+        mockMvc.perform(post("/api/v1/posts/" + draft.get("id").asText() + "/publish-now")
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("version", draft.get("version").asInt()))))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
     @DisplayName("Tenant isolation: foreign post/calendar → 404")
     void tenantIsolation() throws Exception {
         String tokenA = registerVerifyLogin("posts-ta-" + UUID.randomUUID() + "@example.com", "Owner A");

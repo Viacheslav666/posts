@@ -105,6 +105,34 @@ class VkWallFetcherBehaviorTest {
     }
 
     @Test
+    void extendedWallUsesCommunityNameFromGroups() {
+        vk.stubFor(post(urlPathEqualTo("/method/wall.get"))
+                .willReturn(json(
+                        "{\"response\":{\"items\":[{\"id\":7189,\"owner_id\":-179558469,\"text\":\"hi\",\"date\":1700000000}],"
+                                + "\"groups\":[{\"id\":179558469,\"name\":\"Городские новости\"}]}}")));
+
+        VkWallFetcher.WallPage page = fetcher.fetchPage("-179558469", "secret-token", 20, 0);
+
+        assertThat(page.ok()).isTrue();
+        assertThat(page.items()).hasSize(1);
+        assertThat(page.items().getFirst().sourceName()).isEqualTo("Городские новости");
+        assertThat(page.items().getFirst().sourceId()).isEqualTo("-179558469");
+    }
+
+    @Test
+    void missingGroupsFallsBackToSourceId() {
+        vk.stubFor(
+                post(urlPathEqualTo("/method/wall.get"))
+                        .willReturn(
+                                json(
+                                        "{\"response\":{\"items\":[{\"id\":7,\"owner_id\":-123,\"text\":\"hi\",\"date\":1700000000}]}}")));
+
+        VkWallFetcher.WallPage page = fetcher.fetchPage("-123", "secret-token", 20, 0);
+
+        assertThat(page.items().getFirst().sourceName()).isEqualTo("-123");
+    }
+
+    @Test
     void communityScreenNameResolvesToOwnerId() {
         vk.stubFor(post(urlPathEqualTo("/method/utils.resolveScreenName"))
                 .willReturn(json("{\"response\":{\"type\":\"group\",\"object_id\":9001}}")));

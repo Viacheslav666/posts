@@ -31,6 +31,7 @@ import {
 } from '../api/posts-api';
 import { isRetryablePublication } from '../model/status';
 import { useWorkspaceChannels } from '@/features/channels/hooks/use-workspace-channels';
+import { ScheduledPostActions } from './scheduled-post-actions';
 
 type PostDetailPanelProps = {
   workspaceId: string;
@@ -155,6 +156,7 @@ export function PostDetailPanel({ workspaceId, postId }: PostDetailPanelProps) {
           erid={adMarking.erid}
           advertiserName={adMarking.advertiserName}
         />
+        <ScheduledPostActions workspaceId={workspaceId} post={post} />
       </header>
 
       <section aria-labelledby="publications-heading" className="space-y-3">

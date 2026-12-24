@@ -1154,6 +1154,14 @@ endpoints:
   action: posts.view
   pathParams:
     postId: '{postId}'
+- operationId: postsPublishNow
+  method: POST
+  path: /api/v1/posts/{postId}/publish-now
+  implementedHint: true
+  rbac: matrix
+  action: posts.schedule
+  pathParams:
+    postId: '{postId}'
 - operationId: postsResume
   method: POST
   path: /api/v1/posts/{postId}/resume

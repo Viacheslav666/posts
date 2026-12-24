@@ -70,6 +70,12 @@ public class OpenApiPostStubConfig {
             }
 
             @Override
+            public PostDtos.Post publishNow(
+                    UUID userId, UUID postId, PostDtos.PostActionRequest request, ClientRequestContext ctx) {
+                throw new NotImplementedException("openapi");
+            }
+
+            @Override
             public PostDtos.Post pause(
                     UUID userId, UUID postId, PostDtos.PostActionRequest request, ClientRequestContext ctx) {
                 throw new NotImplementedException("openapi");

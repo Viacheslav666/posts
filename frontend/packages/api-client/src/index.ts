@@ -78,6 +78,7 @@ export type AdMarking = components['schemas']['AdMarking'];
 export type AdMarkingSummary = components['schemas']['AdMarkingSummary'];
 export type CreatePostRequest = components['schemas']['CreatePostRequest'];
 export type UpdatePostRequest = components['schemas']['UpdatePostRequest'];
+export type SchedulePostRequest = components['schemas']['SchedulePostRequest'];
 export type PostVariantOptions = components['schemas']['PostVariantOptions'];
 export type PollOptions = components['schemas']['PollOptions'];
 export type Recurrence = components['schemas']['Recurrence'];

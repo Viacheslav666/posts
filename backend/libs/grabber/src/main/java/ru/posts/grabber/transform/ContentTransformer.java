@@ -94,7 +94,8 @@ public final class ContentTransformer {
 
         if (bool(transform.get("link_to_source"))
                 && ctx.remotePostId() != null
-                && !ctx.remotePostId().isBlank()) {
+                && !ctx.remotePostId().isBlank()
+                && !attributionIncludesSourceUrl(config)) {
             String permalink = "https://vk.com/" + ctx.remotePostId();
             if (!result.contains(permalink)) {
                 result = result + (result.isBlank() ? "" : "\n") + permalink;
@@ -152,7 +153,18 @@ public final class ContentTransformer {
         if (text == null || text.isBlank()) {
             return footer;
         }
+        if (text.contains(footer)) {
+            return text;
+        }
         return text + "\n\n" + footer;
+    }
+
+    static boolean attributionIncludesSourceUrl(Map<String, Object> config) {
+        if (!GrabberConfigSupport.attributionEnabled(config)) {
+            return false;
+        }
+        String template = GrabberConfigSupport.attributionTemplate(config);
+        return template != null && template.contains("{source_url}");
     }
 
     /** Expands the first-comment template. The publisher posts it from the community after publish. */

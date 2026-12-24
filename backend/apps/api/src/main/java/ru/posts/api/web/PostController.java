@@ -141,6 +141,23 @@ public class PostController {
                 ClientRequestContexts.from(httpRequest));
     }
 
+    @PostMapping("/{postId}/publish-now")
+    @Operation(
+            operationId = "postsPublishNow",
+            summary = "Publish a scheduled post immediately",
+            description = "Requires posts.schedule. Only posts in status scheduled can be published now.")
+    @ApiResponse(responseCode = "200", description = "Queued for immediate publication")
+    public PostDtos.Post publishNow(
+            @PathVariable UUID postId,
+            @Valid @RequestBody PostDtos.PostActionRequest request,
+            HttpServletRequest httpRequest) {
+        return postService.publishNow(
+                SecurityAuthSupport.requirePrincipal().userId(),
+                postId,
+                request,
+                ClientRequestContexts.from(httpRequest));
+    }
+
     @PostMapping("/{postId}/pause")
     @Operation(operationId = "postsPause", summary = "Pause scheduled publications for a post")
     @ApiResponse(responseCode = "200", description = "Paused")

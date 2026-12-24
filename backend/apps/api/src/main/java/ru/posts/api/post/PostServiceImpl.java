@@ -471,6 +471,28 @@ public class PostServiceImpl implements PostService {
     }
 
     @Override
+    public PostDtos.Post publishNow(
+            UUID userId, UUID postId, PostDtos.PostActionRequest request, ClientRequestContext ctx) {
+        PostEntity post = requirePost(postId);
+        WorkspaceMembership membership = access.requirePermission(post.getWorkspaceId(), userId, "posts.schedule");
+        ensureProjectVisible(membership, post);
+        assertVersion(post, request.version());
+        if (!"scheduled".equals(post.getStatus())) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "Only scheduled posts can be published now");
+        }
+        return schedule(
+                userId,
+                postId,
+                new PostDtos.SchedulePostRequest(
+                        Instant.now(),
+                        PostContentMapper.mapToRecurrence(post.getRecurrence(), objectMapper),
+                        post.getTimezone(),
+                        request.version()),
+                ctx);
+    }
+
+    @Override
     public PostDtos.Post pause(UUID userId, UUID postId, PostDtos.PostActionRequest request, ClientRequestContext ctx) {
         PostEntity post = requirePost(postId);
         access.requirePermission(post.getWorkspaceId(), userId, "posts.bulk");
