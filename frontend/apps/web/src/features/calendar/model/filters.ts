@@ -49,6 +49,22 @@ export function channelTitlesForItem(
   item: { channelIds?: string[]; channelTitles?: string[] },
   titlesById: Map<string, string>,
 ): string[] {
-  if (item.channelTitles?.length) return item.channelTitles;
-  return (item.channelIds ?? []).map((id) => titlesById.get(id)).filter((title): title is string => Boolean(title));
+  const ids = item.channelIds ?? [];
+  const apiTitles = item.channelTitles ?? [];
+  if (ids.length === 0) {
+    return apiTitles.map((title) => title.trim()).filter(Boolean);
+  }
+  const resolved: string[] = [];
+  for (let index = 0; index < ids.length; index += 1) {
+    const fromApi = apiTitles[index]?.trim();
+    const fromMap = titlesById.get(ids[index] ?? '')?.trim();
+    const title = fromApi || fromMap;
+    if (title && !resolved.includes(title)) {
+      resolved.push(title);
+    }
+  }
+  if (resolved.length > 0) {
+    return resolved;
+  }
+  return apiTitles.map((title) => title.trim()).filter(Boolean);
 }
