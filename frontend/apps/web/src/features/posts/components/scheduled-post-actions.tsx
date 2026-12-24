@@ -41,7 +41,12 @@ export function ScheduledPostActions({ workspaceId, post }: ScheduledPostActions
   };
 
   const publishMutation = useMutation({
-    mutationFn: () => publishPostNow(post.id ?? '', { version: post.version ?? 1 }),
+    mutationFn: () => {
+      if (!post.id) {
+        throw new Error('postId is required');
+      }
+      return publishPostNow(post.id, { version: post.version ?? 1 });
+    },
     onSuccess: async () => {
       setPublishOpen(false);
       await invalidate();

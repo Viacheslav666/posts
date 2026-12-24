@@ -508,7 +508,8 @@ export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorP
         const updateBody: UpdatePostRequest = {
           title: body.title,
           baseContent: body.baseContent,
-          scheduledAt: body.scheduledAt,
+          // Keep the original slot on save; publish-now is the only call that moves this post to now.
+          scheduledAt: mode === 'now' ? draft.options.scheduledAt : body.scheduledAt,
           timezone: body.timezone,
           recurrence: body.recurrence,
           stopAt: body.stopAt,

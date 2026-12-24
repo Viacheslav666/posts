@@ -12,6 +12,8 @@ import ru.posts.persistence.entity.PublicationId;
 public interface PublicationRepository extends JpaRepository<PublicationEntity, PublicationId> {
     List<PublicationEntity> findByPostId(UUID postId);
 
+    List<PublicationEntity> findByPostIdAndWorkspaceId(UUID postId, UUID workspaceId);
+
     List<PublicationEntity> findByPostIdIn(java.util.Collection<UUID> postIds);
 
     @Query(

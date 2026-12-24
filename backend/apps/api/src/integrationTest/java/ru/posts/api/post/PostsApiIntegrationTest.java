@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -36,6 +37,8 @@ import ru.posts.persistence.entity.ChannelEntity;
 import ru.posts.persistence.entity.PostEntity;
 import ru.posts.persistence.entity.PostVariantEntity;
 import ru.posts.persistence.entity.PublicationEntity;
+import ru.posts.persistence.jdbc.PublicationDispatchRow;
+import ru.posts.persistence.jdbc.PublicationDispatcherJdbc;
 import ru.posts.persistence.repository.ChannelRepository;
 import ru.posts.persistence.repository.PostRepository;
 import ru.posts.persistence.repository.PostVariantRepository;
@@ -76,6 +79,9 @@ class PostsApiIntegrationTest {
 
     @Autowired
     PostVariantRepository postVariantRepository;
+
+    @Autowired
+    PublicationDispatcherJdbc publicationDispatcherJdbc;
 
     @BeforeEach
     void setUp() {
@@ -370,6 +376,277 @@ class PostsApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("publish-now reschedules only the targeted post; sibling scheduled posts stay in the future")
+    void publishNowDoesNotTouchOtherScheduledPosts() throws Exception {
+        String token = registerVerifyLogin("posts-now-iso-" + UUID.randomUUID() + "@example.com", "Owner Now Iso");
+        UUID workspaceId = firstWorkspaceId(token);
+        ChannelEntity channel = seedChannel(workspaceId, "vk");
+
+        Instant firstAt = Instant.now().plus(2, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
+        Instant secondAt = Instant.now().plus(3, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
+        Instant thirdAt = Instant.now().plus(4, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
+
+        JsonNode first = createScheduledPost(token, workspaceId, channel, "Target now", firstAt);
+        JsonNode second = createScheduledPost(token, workspaceId, channel, "Keep later A", secondAt);
+        JsonNode third = createScheduledPost(token, workspaceId, channel, "Keep later B", thirdAt);
+
+        UUID firstId = UUID.fromString(first.get("id").asText());
+        UUID secondId = UUID.fromString(second.get("id").asText());
+        UUID thirdId = UUID.fromString(third.get("id").asText());
+
+        Instant secondScheduledBefore = Instant.parse(second.get("scheduledAt").asText());
+        Instant thirdScheduledBefore = Instant.parse(third.get("scheduledAt").asText());
+        int secondVersionBefore = second.get("version").asInt();
+        int thirdVersionBefore = third.get("version").asInt();
+        List<PublicationEntity> secondPubsBefore = publicationRepository.findByPostId(secondId);
+        List<PublicationEntity> thirdPubsBefore = publicationRepository.findByPostId(thirdId);
+        assertThat(secondPubsBefore).isNotEmpty();
+        assertThat(thirdPubsBefore).isNotEmpty();
+        Instant secondRunBefore = secondPubsBefore.getFirst().getRunAt();
+        Instant thirdRunBefore = thirdPubsBefore.getFirst().getRunAt();
+        String secondStateBefore = secondPubsBefore.getFirst().getState();
+        String thirdStateBefore = thirdPubsBefore.getFirst().getState();
+
+        JsonNode published = readJson(mockMvc.perform(post("/api/v1/posts/" + firstId + "/publish-now")
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("version", first.get("version").asInt()))))
+                .andExpect(status().isOk())
+                .andReturn());
+
+        Instant publishedAt = Instant.parse(published.get("scheduledAt").asText());
+        assertThat(publishedAt).isBefore(Instant.now().plus(2, ChronoUnit.MINUTES));
+        assertThat(publicationRepository.findByPostId(firstId))
+                .filteredOn(pub -> "pending".equals(pub.getState()) || "queued".equals(pub.getState()))
+                .isNotEmpty()
+                .allMatch(pub -> pub.getRunAt().isBefore(Instant.now().plus(2, ChronoUnit.MINUTES)));
+
+        JsonNode secondAfter =
+                readJson(mockMvc.perform(get("/api/v1/posts/" + secondId).header("Authorization", bearer(token)))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.status").value("scheduled"))
+                        .andReturn());
+        JsonNode thirdAfter =
+                readJson(mockMvc.perform(get("/api/v1/posts/" + thirdId).header("Authorization", bearer(token)))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.status").value("scheduled"))
+                        .andReturn());
+
+        assertThat(Instant.parse(secondAfter.get("scheduledAt").asText())).isEqualTo(secondScheduledBefore);
+        assertThat(Instant.parse(thirdAfter.get("scheduledAt").asText())).isEqualTo(thirdScheduledBefore);
+        assertThat(secondAfter.get("version").asInt()).isEqualTo(secondVersionBefore);
+        assertThat(thirdAfter.get("version").asInt()).isEqualTo(thirdVersionBefore);
+
+        List<PublicationEntity> secondPubsAfter = publicationRepository.findByPostId(secondId);
+        List<PublicationEntity> thirdPubsAfter = publicationRepository.findByPostId(thirdId);
+        assertThat(secondPubsAfter).hasSize(secondPubsBefore.size());
+        assertThat(thirdPubsAfter).hasSize(thirdPubsBefore.size());
+        assertThat(secondPubsAfter.getFirst().getRunAt()).isEqualTo(secondRunBefore);
+        assertThat(thirdPubsAfter.getFirst().getRunAt()).isEqualTo(thirdRunBefore);
+        assertThat(secondPubsAfter.getFirst().getState()).isEqualTo(secondStateBefore);
+        assertThat(thirdPubsAfter.getFirst().getState()).isEqualTo(thirdStateBefore);
+        assertThat(secondPubsAfter.getFirst().getRunAt()).isAfter(Instant.now().plus(1, ChronoUnit.HOURS));
+        assertThat(thirdPubsAfter.getFirst().getRunAt()).isAfter(Instant.now().plus(1, ChronoUnit.HOURS));
+
+        List<PublicationDispatchRow> claimed =
+                publicationDispatcherJdbc.claimDue(50, Duration.ofMinutes(10), Duration.ofSeconds(5));
+        assertThat(claimed)
+                .filteredOn(row -> workspaceId.equals(row.workspaceId()))
+                .isNotEmpty()
+                .allMatch(row -> firstId.equals(row.postId()));
+        assertThat(publicationRepository.findByPostId(secondId).getFirst().getState())
+                .isEqualTo("pending");
+        assertThat(publicationRepository.findByPostId(thirdId).getFirst().getState())
+                .isEqualTo("pending");
+        assertThat(publicationRepository.findByPostId(secondId).getFirst().getRunAt())
+                .isEqualTo(secondRunBefore);
+        assertThat(publicationRepository.findByPostId(thirdId).getFirst().getRunAt())
+                .isEqualTo(thirdRunBefore);
+    }
+
+    @Test
+    @DisplayName("editor publish-now path updates then publish-now only the targeted scheduled post")
+    void editorPublishNowDoesNotTouchOtherScheduledPosts() throws Exception {
+        String token = registerVerifyLogin("posts-now-edit-" + UUID.randomUUID() + "@example.com", "Owner Now Edit");
+        UUID workspaceId = firstWorkspaceId(token);
+        ChannelEntity channel = seedChannel(workspaceId, "vk");
+
+        Instant firstAt = Instant.now().plus(2, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
+        Instant secondAt = Instant.now().plus(5, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
+        JsonNode first = createScheduledPost(token, workspaceId, channel, "Edit target", firstAt);
+        JsonNode second = createScheduledPost(token, workspaceId, channel, "Edit sibling", secondAt);
+        UUID firstId = UUID.fromString(first.get("id").asText());
+        UUID secondId = UUID.fromString(second.get("id").asText());
+        Instant secondScheduledBefore = Instant.parse(second.get("scheduledAt").asText());
+        Instant secondRunBefore =
+                publicationRepository.findByPostId(secondId).getFirst().getRunAt();
+
+        JsonNode updated =
+                readJson(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(
+                                        "/api/v1/posts/" + firstId)
+                                .with(csrf())
+                                .header("Authorization", bearer(token))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(Map.of(
+                                        "title",
+                                        "Edit target",
+                                        "baseContent",
+                                        Map.of("text", "Edit target", "mediaIds", List.of()),
+                                        "scheduledAt",
+                                        Instant.now().toString(),
+                                        "timezone",
+                                        "Europe/Moscow",
+                                        "recurrence",
+                                        Map.of("freq", "once", "interval", 1),
+                                        "variants",
+                                        List.of(Map.of(
+                                                "channelId",
+                                                channel.getId().toString(),
+                                                "network",
+                                                "vk",
+                                                "content",
+                                                Map.of("text", "Edit target"))),
+                                        "version",
+                                        first.get("version").asInt()))))
+                        .andExpect(status().isOk())
+                        .andReturn());
+
+        mockMvc.perform(post("/api/v1/posts/" + firstId + "/publish-now")
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("version", updated.get("version").asInt()))))
+                .andExpect(status().isOk());
+
+        JsonNode secondAfter =
+                readJson(mockMvc.perform(get("/api/v1/posts/" + secondId).header("Authorization", bearer(token)))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.status").value("scheduled"))
+                        .andReturn());
+        assertThat(Instant.parse(secondAfter.get("scheduledAt").asText())).isEqualTo(secondScheduledBefore);
+        PublicationEntity siblingPub =
+                publicationRepository.findByPostId(secondId).getFirst();
+        assertThat(siblingPub.getRunAt()).isEqualTo(secondRunBefore);
+        assertThat(siblingPub.getState()).isEqualTo("pending");
+        assertThat(siblingPub.getRunAt()).isAfter(Instant.now().plus(1, ChronoUnit.HOURS));
+
+        List<PublicationDispatchRow> claimed =
+                publicationDispatcherJdbc.claimDue(50, Duration.ofMinutes(10), Duration.ofSeconds(5));
+        assertThat(claimed)
+                .filteredOn(row -> workspaceId.equals(row.workspaceId()))
+                .isNotEmpty()
+                .allMatch(row -> firstId.equals(row.postId()));
+        assertThat(publicationRepository.findByPostId(secondId).getFirst().getState())
+                .isEqualTo("pending");
+        assertThat(publicationRepository.findByPostId(secondId).getFirst().getRunAt())
+                .isEqualTo(secondRunBefore);
+    }
+
+    @Test
+    @DisplayName("publish-now leaves sibling posts scheduled for the same future instant untouched")
+    void publishNowDoesNotTouchSiblingsWithSameScheduledAt() throws Exception {
+        String token = registerVerifyLogin("posts-now-same-" + UUID.randomUUID() + "@example.com", "Owner Now Same");
+        UUID workspaceId = firstWorkspaceId(token);
+        ChannelEntity channel = seedChannel(workspaceId, "vk");
+
+        Instant sameAt = Instant.now().plus(3, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
+        JsonNode first = createScheduledPost(token, workspaceId, channel, "Same slot target", sameAt);
+        JsonNode second = createScheduledPost(token, workspaceId, channel, "Same slot sibling", sameAt);
+        UUID firstId = UUID.fromString(first.get("id").asText());
+        UUID secondId = UUID.fromString(second.get("id").asText());
+        Instant siblingRunBefore =
+                publicationRepository.findByPostId(secondId).getFirst().getRunAt();
+        int siblingVersion = second.get("version").asInt();
+
+        mockMvc.perform(post("/api/v1/posts/" + firstId + "/publish-now")
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("version", first.get("version").asInt()))))
+                .andExpect(status().isOk());
+
+        JsonNode siblingAfter =
+                readJson(mockMvc.perform(get("/api/v1/posts/" + secondId).header("Authorization", bearer(token)))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.status").value("scheduled"))
+                        .andReturn());
+        assertThat(siblingAfter.get("version").asInt()).isEqualTo(siblingVersion);
+        assertThat(Instant.parse(siblingAfter.get("scheduledAt").asText()))
+                .isEqualTo(Instant.parse(second.get("scheduledAt").asText()));
+        PublicationEntity siblingPub =
+                publicationRepository.findByPostId(secondId).getFirst();
+        assertThat(siblingPub.getRunAt()).isEqualTo(siblingRunBefore);
+        assertThat(siblingPub.getState()).isEqualTo("pending");
+
+        JsonNode scheduledList = readJson(mockMvc.perform(get("/api/v1/posts")
+                        .header("Authorization", bearer(token))
+                        .param("workspaceId", workspaceId.toString())
+                        .param("status", "scheduled"))
+                .andExpect(status().isOk())
+                .andReturn());
+        assertThat(scheduledList.get("items").findValuesAsText("id")).contains(secondId.toString());
+    }
+
+    @Test
+    @DisplayName("publish-now and dispatch ignore sibling slots whose next_attempt_at is already due")
+    void publishNowDoesNotDispatchFutureSiblingsWithDueNextAttemptAt() throws Exception {
+        String token = registerVerifyLogin("posts-now-due-" + UUID.randomUUID() + "@example.com", "Owner Now Due");
+        UUID workspaceId = firstWorkspaceId(token);
+        ChannelEntity channel = seedChannel(workspaceId, "vk");
+
+        Instant firstAt = Instant.now().plus(2, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
+        Instant secondAt = Instant.now().plus(4, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
+        Instant thirdAt = Instant.now().plus(6, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
+        JsonNode first = createScheduledPost(token, workspaceId, channel, "Due target", firstAt);
+        JsonNode second = createScheduledPost(token, workspaceId, channel, "Due sibling A", secondAt);
+        JsonNode third = createScheduledPost(token, workspaceId, channel, "Due sibling B", thirdAt);
+        UUID firstId = UUID.fromString(first.get("id").asText());
+        UUID secondId = UUID.fromString(second.get("id").asText());
+        UUID thirdId = UUID.fromString(third.get("id").asText());
+
+        Instant dueAttempt = Instant.now().minusSeconds(5);
+        for (UUID siblingId : List.of(secondId, thirdId)) {
+            for (PublicationEntity pub : publicationRepository.findByPostId(siblingId)) {
+                pub.setNextAttemptAt(dueAttempt);
+                publicationRepository.save(pub);
+            }
+        }
+        Instant secondRunBefore =
+                publicationRepository.findByPostId(secondId).getFirst().getRunAt();
+        Instant thirdRunBefore =
+                publicationRepository.findByPostId(thirdId).getFirst().getRunAt();
+
+        mockMvc.perform(post("/api/v1/posts/" + firstId + "/publish-now")
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("version", first.get("version").asInt()))))
+                .andExpect(status().isOk());
+
+        List<PublicationDispatchRow> claimed =
+                publicationDispatcherJdbc.claimDue(50, Duration.ofMinutes(10), Duration.ofSeconds(5));
+        assertThat(claimed)
+                .filteredOn(row -> workspaceId.equals(row.workspaceId()))
+                .isNotEmpty()
+                .allMatch(row -> firstId.equals(row.postId()));
+
+        PublicationEntity secondPub =
+                publicationRepository.findByPostId(secondId).getFirst();
+        PublicationEntity thirdPub = publicationRepository.findByPostId(thirdId).getFirst();
+        assertThat(secondPub.getState()).isEqualTo("pending");
+        assertThat(thirdPub.getState()).isEqualTo("pending");
+        assertThat(secondPub.getRunAt()).isEqualTo(secondRunBefore);
+        assertThat(thirdPub.getRunAt()).isEqualTo(thirdRunBefore);
+        assertThat(secondPub.getRunAt()).isAfter(Instant.now().plus(1, ChronoUnit.HOURS));
+        assertThat(thirdPub.getRunAt()).isAfter(Instant.now().plus(1, ChronoUnit.HOURS));
+    }
+
+    @Test
     @DisplayName("Tenant isolation: foreign post/calendar → 404")
     void tenantIsolation() throws Exception {
         String tokenA = registerVerifyLogin("posts-ta-" + UUID.randomUUID() + "@example.com", "Owner A");
@@ -418,6 +695,34 @@ class PostsApiIntegrationTest {
                         .param("workspaceId", wsB.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    private JsonNode createScheduledPost(
+            String token, UUID workspaceId, ChannelEntity channel, String title, Instant scheduledAt) throws Exception {
+        return readJson(mockMvc.perform(post("/api/v1/posts")
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "workspaceId",
+                                workspaceId.toString(),
+                                "title",
+                                title,
+                                "baseContent",
+                                Map.of("text", title, "mediaIds", List.of()),
+                                "scheduledAt",
+                                scheduledAt.toString(),
+                                "variants",
+                                List.of(Map.of(
+                                        "channelId",
+                                        channel.getId().toString(),
+                                        "network",
+                                        "vk",
+                                        "content",
+                                        Map.of("text", title)))))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("scheduled"))
+                .andReturn());
     }
 
     private ChannelEntity seedChannel(UUID workspaceId, String network) {

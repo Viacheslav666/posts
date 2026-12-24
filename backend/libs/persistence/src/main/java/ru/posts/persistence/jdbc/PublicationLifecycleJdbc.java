@@ -495,7 +495,8 @@ public class PublicationLifecycleJdbc {
                         """
                         SELECT count(*) FROM publications
                         WHERE state IN ('pending', 'failed_retryable')
-                          AND coalesce(next_attempt_at, run_at) <= now()
+                          AND run_at <= now()
+                          AND (next_attempt_at IS NULL OR next_attempt_at <= now())
                         """)
                 .query(Long.class)
                 .single();
