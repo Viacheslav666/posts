@@ -136,6 +136,23 @@ public class OpenApiOrdStubConfig {
             }
 
             @Override
+            public CursorPage.OrdMarkedPostPage listMarkedPosts(
+                    UUID userId,
+                    UUID workspaceId,
+                    String q,
+                    String markingStatus,
+                    String autoDeleteStatus,
+                    UUID channelId) {
+                return new CursorPage.OrdMarkedPostPage(List.of(), null, false);
+            }
+
+            @Override
+            public OrdDtos.OrdDadataPartyLookupResponse lookupPartyByInn(UUID userId, UUID workspaceId, String inn) {
+                return new OrdDtos.OrdDadataPartyLookupResponse(
+                        false, false, inn, null, null, null, null, null, "openapi");
+            }
+
+            @Override
             public OrdDtos.OrdEridCheckResponse checkErid(
                     UUID userId, OrdDtos.OrdEridCheckRequest request, ClientRequestContext ctx) {
                 throw new NotImplementedException("openapi");

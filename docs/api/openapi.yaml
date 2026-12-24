@@ -14689,6 +14689,158 @@ paths:
       summary: Create ORD contract
       tags:
       - ORD
+  /api/v1/workspaces/{workspaceId}/ord/dadata/party:
+    get:
+      operationId: ordDadataPartyLookup
+      parameters:
+      - in: path
+        name: workspaceId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: inn
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrdDadataPartyLookupResponse"
+          description: Lookup result; available=false when DaData key is missing
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Lookup party requisites by INN via DaData proxy
+      tags:
+      - ORD
+  /api/v1/workspaces/{workspaceId}/ord/marked-posts:
+    get:
+      operationId: ordMarkedPostsList
+      parameters:
+      - in: path
+        name: workspaceId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: q
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: markingStatus
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: autoDeleteStatus
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: channelId
+        required: false
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrdMarkedPostPage"
+          description: Marked posts page
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Registry of marked posts with ERID and autodelete status
+      tags:
+      - ORD
   /api/v1/workspaces/{workspaceId}/ord/reports:
     get:
       operationId: ordReportsList
@@ -16131,11 +16283,13 @@ components:
           example: 643
         orgType:
           type: string
-          description: physical | ip | juridical | foreign_physical | foreign_juridical
+          description: physical | ip | juridical | self_employed | foreign_physical
+            | foreign_juridical
           enum:
           - physical
           - ip
           - juridical
+          - self_employed
           - foreign_physical
           - foreign_juridical
         phone:
@@ -17935,6 +18089,7 @@ components:
       properties:
         amount:
           type: number
+          minimum: 0
         contractorId:
           type: string
           format: uuid
@@ -17959,6 +18114,7 @@ components:
         vatRate:
           type: string
       required:
+      - amount
       - contractorId
       - externalId
       - provider
@@ -17980,6 +18136,7 @@ components:
         phone:
           type: string
       required:
+      - address
       - inn
       - name
       - orgType
@@ -19779,6 +19936,27 @@ components:
           format: date-time
         status:
           type: string
+    OrdDadataPartyLookupResponse:
+      type: object
+      properties:
+        address:
+          type: string
+        available:
+          type: boolean
+        found:
+          type: boolean
+        inn:
+          type: string
+        kpp:
+          type: string
+        message:
+          type: string
+        name:
+          type: string
+        ogrn:
+          type: string
+        orgType:
+          type: string
     OrdEridCheckRequest:
       type: object
       properties:
@@ -19810,6 +19988,66 @@ components:
           format: uuid
         status:
           type: string
+    OrdMarkedPostPage:
+      type: object
+      properties:
+        hasMore:
+          type: boolean
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrdMarkedPostRow"
+        nextCursor:
+          type: string
+    OrdMarkedPostRow:
+      type: object
+      properties:
+        advertiserInn:
+          type: string
+        advertiserName:
+          type: string
+        autoDeleteAfterPeriod:
+          type: boolean
+        autoDeleteAt:
+          type: string
+          format: date-time
+        autoDeleteStatus:
+          type: string
+        channelId:
+          type: string
+          format: uuid
+        channelTitle:
+          type: string
+        creativeId:
+          type: string
+          format: uuid
+        displayEndedAt:
+          type: string
+          format: date-time
+        displayPeriodDays:
+          type: integer
+          format: int32
+        erid:
+          type: string
+        markingStatus:
+          type: string
+        network:
+          type: string
+        postId:
+          type: string
+          format: uuid
+        provider:
+          type: string
+          description: ORD provider identifier
+          enum:
+          - vk_ord
+          - yandex_ord
+        publicationId:
+          type: string
+          format: uuid
+        publishedAt:
+          type: string
+          format: date-time
     OrdRegisterCreativeResponse:
       type: object
       properties:

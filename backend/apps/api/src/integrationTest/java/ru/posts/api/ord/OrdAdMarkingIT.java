@@ -184,7 +184,8 @@ class OrdAdMarkingIT {
                                 "inn", "123",
                                 "name", "Bad",
                                 "orgType", "juridical",
-                                "kpp", "770101001"))))
+                                "kpp", "770101001",
+                                "address", "Москва, ул. Тверская, 1"))))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("ad_inn_invalid"));
     }
@@ -763,6 +764,8 @@ class OrdAdMarkingIT {
                 List.of("1.1.1"),
                 "roles",
                 List.of("advertiser"),
+                "address",
+                "Москва, ул. Тверская, 1",
                 "selfPromo",
                 false));
     }

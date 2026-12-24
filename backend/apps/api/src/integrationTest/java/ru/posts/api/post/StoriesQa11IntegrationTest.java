@@ -951,6 +951,8 @@ class StoriesQa11IntegrationTest {
                 List.of("1.1.1"),
                 "roles",
                 List.of("advertiser"),
+                "address",
+                "Москва, ул. Тверская, 1",
                 "selfPromo",
                 false));
     }

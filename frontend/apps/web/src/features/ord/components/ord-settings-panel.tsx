@@ -9,9 +9,10 @@ import { useCan } from '@/shared/hooks/use-can';
 import { OrdConnectionForm } from './ord-connection-form';
 import { OrdContractorsPanel } from './ord-contractors-panel';
 import { OrdContractsPanel } from './ord-contracts-panel';
+import { OrdMarkedPostsPanel } from './ord-marked-posts-panel';
 import { OrdReportsPanel } from './ord-reports-panel';
 
-type OrdTab = 'connection' | 'contractors' | 'contracts' | 'reports';
+type OrdTab = 'connection' | 'contractors' | 'contracts' | 'registry' | 'reports';
 
 type OrdSettingsPanelProps = {
   workspaceId: string;
@@ -47,6 +48,9 @@ export function OrdSettingsPanel({ workspaceId, initialTab = 'connection' }: Ord
           <TabsTrigger value="connection">{t('tabs.connection')}</TabsTrigger>
           <TabsTrigger value="contractors">{t('tabs.contractors')}</TabsTrigger>
           <TabsTrigger value="contracts">{t('tabs.contracts')}</TabsTrigger>
+          <TabsTrigger value="registry" data-testid="ord-tab-registry">
+            {t('tabs.registry')}
+          </TabsTrigger>
           <TabsTrigger value="reports" data-testid="ord-tab-reports">
             {t('tabs.reports')}
           </TabsTrigger>
@@ -62,6 +66,10 @@ export function OrdSettingsPanel({ workspaceId, initialTab = 'connection' }: Ord
 
         <TabsContent value="contracts" className="pt-4">
           <OrdContractsPanel workspaceId={workspaceId} />
+        </TabsContent>
+
+        <TabsContent value="registry" className="pt-4">
+          <OrdMarkedPostsPanel workspaceId={workspaceId} />
         </TabsContent>
 
         <TabsContent value="reports" className="pt-4">

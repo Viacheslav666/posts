@@ -96,6 +96,9 @@ test.describe('Ad marking & ORD editor (FE-12)', () => {
     await inn.fill('7707083893');
     await page.getByTestId('ad-advertiser-name').fill('ООО Посты');
     await page.getByTestId('ad-kpp').fill('770701001');
+    await page.getByTestId('ad-address').fill('Москва, ул. Примерная, 1');
+    await page.getByTestId('ad-amount').fill('1500');
+    await page.getByTestId('ad-contract-amount').fill('1500');
     await page.getByTestId('ad-contract-date').fill('2026-01-15');
     await page.getByTestId('ad-kktu').selectOption('1.1.1');
 

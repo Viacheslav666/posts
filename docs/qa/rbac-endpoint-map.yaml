@@ -1541,6 +1541,26 @@ endpoints:
   action: ord.contractors.manage
   pathParams:
     workspaceId: '{workspaceId}'
+- operationId: ordDadataPartyLookup
+  method: GET
+  path: /api/v1/workspaces/{workspaceId}/ord/dadata/party
+  implementedHint: true
+  rbac: matrix
+  action: ord.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+  query:
+    workspaceId: '{workspaceId}'
+- operationId: ordMarkedPostsList
+  method: GET
+  path: /api/v1/workspaces/{workspaceId}/ord/marked-posts
+  implementedHint: true
+  rbac: matrix
+  action: ord.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+  query:
+    workspaceId: '{workspaceId}'
 - operationId: ordReportsList
   method: GET
   path: /api/v1/workspaces/{workspaceId}/ord/reports

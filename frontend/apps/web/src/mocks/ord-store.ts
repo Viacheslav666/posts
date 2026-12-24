@@ -6,7 +6,9 @@ import type {
   OrdContract,
   OrdContractor,
   OrdCreativeStatus,
+  OrdDadataPartyLookupResponse,
   OrdEridCheckResponse,
+  OrdMarkedPostRow,
   OrdProvider,
   OrdRegisterCreativeResponse,
   OrdReportRow,
@@ -344,6 +346,12 @@ export function createOrdContractor(
   if (!isValidInn(inn)) {
     return { code: 'ad_inn_invalid', detail: 'INN checksum failed' };
   }
+  if (!body.name?.trim()) {
+    return { code: 'ord_validation_failed', detail: 'name is required' };
+  }
+  if (!body.address?.trim()) {
+    return { code: 'ord_validation_failed', detail: 'address is required' };
+  }
   if (!isValidKktuCountry(body.countryOksm)) {
     // country optional on create; validate when provided
   }
@@ -440,11 +448,88 @@ export function validateAdMarking(ad: AdMarking | undefined | null): OrdContract
   if (!isValidInn(ad.inn ?? '')) {
     return { code: 'ad_inn_invalid', detail: 'INN checksum failed' };
   }
+  if (!ad.address?.trim() && !ad.isForeign) {
+    return { code: 'ord_validation_failed', detail: 'address is required' };
+  }
+  if (ad.amount == null || ad.amount <= 0) {
+    return { code: 'ord_validation_failed', detail: 'amount is required' };
+  }
+  if (ad.contractAmount == null || ad.contractAmount <= 0) {
+    return { code: 'ord_validation_failed', detail: 'contractAmount is required' };
+  }
   const codes = ad.kktuCodes ?? [];
   if (codes.length < 1 || codes.some((code) => !isValidKktuCode(code))) {
     return { code: 'ord_validation_failed', detail: 'At least one valid KKTU code is required' };
   }
   return null;
+}
+
+export function lookupOrdPartyByInn(inn: string): OrdDadataPartyLookupResponse {
+  const digits = normalizeInn(inn);
+  if (digits === '7707083893') {
+    return {
+      available: true,
+      found: true,
+      inn: digits,
+      kpp: '770701001',
+      name: 'ООО Посты',
+      address: 'Москва, ул. Примерная, 1',
+      orgType: 'juridical',
+    };
+  }
+  return {
+    available: false,
+    found: false,
+    inn: digits,
+    message: 'DaData key is not configured; fill requisites manually',
+  };
+}
+
+export function listOrdMarkedPosts(
+  workspaceId: string,
+  filters?: {
+    q?: string;
+    markingStatus?: string;
+    autoDeleteStatus?: string;
+    channelId?: string;
+  },
+): OrdMarkedPostRow[] {
+  const query = (filters?.q ?? '').trim().toLowerCase();
+  return state.creatives
+    .filter((item) => item.workspaceId === workspaceId)
+    .map((item) => {
+      const publishedAt = item.registeredAt;
+      const autoDeleteAt = publishedAt
+        ? new Date(new Date(publishedAt).getTime() + 30 * 24 * 60 * 60 * 1000).toISOString()
+        : undefined;
+      return {
+        creativeId: item.id,
+        postId: item.postId,
+        publicationId: item.postId,
+        channelId: '019a0000-chan-7000-8000-000000000001',
+        channelTitle: item.provider === 'yandex_ord' ? 'Демо канал Яндекс' : 'Демо канал VK',
+        network: item.provider === 'yandex_ord' ? 'telegram' : 'vk',
+        erid: item.erid,
+        markingStatus: item.status,
+        advertiserName: 'ООО Посты',
+        advertiserInn: '7707083893',
+        provider: item.provider,
+        publishedAt,
+        autoDeleteAfterPeriod: true,
+        displayPeriodDays: 30,
+        autoDeleteAt,
+        autoDeleteStatus: 'pending',
+      } satisfies OrdMarkedPostRow;
+    })
+    .filter((row) => !filters?.markingStatus || row.markingStatus === filters.markingStatus)
+    .filter((row) => !filters?.autoDeleteStatus || row.autoDeleteStatus === filters.autoDeleteStatus)
+    .filter((row) => !filters?.channelId || row.channelId === filters.channelId)
+    .filter((row) => {
+      if (!query) return true;
+      return [row.erid, row.channelTitle, row.advertiserName, row.advertiserInn, row.network]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(query));
+    });
 }
 
 export function getCreativeForPost(postId: string): StoredOrdCreative | undefined {

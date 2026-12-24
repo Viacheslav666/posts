@@ -375,14 +375,7 @@ public class YandexOrdProvider implements OrdProvider {
         if (orgType == null || orgType.isBlank()) {
             return "ul";
         }
-        return switch (orgType.toLowerCase(Locale.ROOT)) {
-            case "physical", "fl" -> "fl";
-            case "ip" -> "ip";
-            case "juridical", "ul" -> "ul";
-            case "foreign_physical", "ffl" -> "ffl";
-            case "foreign_juridical", "ful" -> "ful";
-            default -> orgType;
-        };
+        return ru.posts.ord.api.OrgTypes.toYandexOrd(orgType);
     }
 
     private static String mapContractType(String type) {

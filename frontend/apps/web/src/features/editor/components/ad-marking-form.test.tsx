@@ -68,6 +68,8 @@ describe('AdMarkingForm', () => {
       expect(screen.getByTestId('ad-kktu')).toBeInTheDocument();
     });
     expect(await screen.findByRole('option', { name: /1\.1\.1/ })).toBeInTheDocument();
+    expect(screen.getByTestId('ad-org-type').querySelector('option[value="self_employed"]')).not.toBeNull();
+    expect(screen.getByTestId('ad-dadata-fill')).toBeInTheDocument();
   });
 
   it('exposes six placement modes and vk_menu warning', async () => {

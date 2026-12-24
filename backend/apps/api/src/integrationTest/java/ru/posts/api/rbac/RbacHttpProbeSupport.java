@@ -755,6 +755,7 @@ final class RbacHttpProbeSupport {
                 node.put("kpp", "770701001");
                 node.put("name", "RBAC Probe Contractor");
                 node.put("orgType", "juridical");
+                node.put("address", "Москва, ул. Тверская, 1");
                 yield node.toString();
             }
             case "ordContractorsUpdate" -> {
@@ -767,6 +768,8 @@ final class RbacHttpProbeSupport {
                 node.put("contractorId", UUID.randomUUID().toString());
                 node.put("externalId", "rbac-contract-" + UUID.randomUUID());
                 node.put("provider", "vk_ord");
+                node.put("amount", 100);
+                node.put("dateStart", "2026-01-15");
                 node.put("selfPromo", false);
                 yield node.toString();
             }
