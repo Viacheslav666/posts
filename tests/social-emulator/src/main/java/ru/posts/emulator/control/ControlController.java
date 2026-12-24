@@ -34,6 +34,7 @@ public class ControlController {
     private final ru.posts.emulator.telegram.TelegramWebhookStore webhookStore;
     private final ru.posts.emulator.max.MaxSubscriptionStore subscriptionStore;
     private final HttpHitCounter httpHitCounter;
+    private final ru.posts.emulator.vk.CommunityMessagesStore communityMessagesStore;
 
     public ControlController(
             ScenarioService scenarioService,
@@ -45,7 +46,8 @@ public class ControlController {
             ru.posts.emulator.vk.VkCallbackServerStore callbackServerStore,
             ru.posts.emulator.telegram.TelegramWebhookStore webhookStore,
             ru.posts.emulator.max.MaxSubscriptionStore subscriptionStore,
-            HttpHitCounter httpHitCounter) {
+            HttpHitCounter httpHitCounter,
+            ru.posts.emulator.vk.CommunityMessagesStore communityMessagesStore) {
         this.scenarioService = scenarioService;
         this.postStore = postStore;
         this.moderationStore = moderationStore;
@@ -56,6 +58,7 @@ public class ControlController {
         this.webhookStore = webhookStore;
         this.subscriptionStore = subscriptionStore;
         this.httpHitCounter = httpHitCounter;
+        this.communityMessagesStore = communityMessagesStore;
     }
 
     @GetMapping("/health")
@@ -84,6 +87,7 @@ public class ControlController {
         webhookStore.reset();
         subscriptionStore.reset();
         httpHitCounter.reset();
+        communityMessagesStore.reset();
         if (resetScenario) {
             scenarioService.reset();
         }

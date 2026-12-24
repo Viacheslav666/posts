@@ -1422,6 +1422,86 @@ endpoints:
   action: audit.view
   pathParams:
     workspaceId: '{workspaceId}'
+- operationId: communityMessagesCommunitiesList
+  method: GET
+  path: /api/v1/workspaces/{workspaceId}/community-messages/communities
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: communityMessagesCommunitiesConnect
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/community-messages/communities
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: communityMessagesCommunitiesDisconnect
+  method: DELETE
+  path: /api/v1/workspaces/{workspaceId}/community-messages/communities/{connectionId}
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
+    connectionId: '{connectionId}'
+- operationId: communityMessagesConversationsList
+  method: GET
+  path: /api/v1/workspaces/{workspaceId}/community-messages/communities/{connectionId}/conversations
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+    connectionId: '{connectionId}'
+- operationId: communityMessagesHistory
+  method: GET
+  path: /api/v1/workspaces/{workspaceId}/community-messages/communities/{connectionId}/conversations/{peerId}/messages
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+    connectionId: '{connectionId}'
+    peerId: '42'
+- operationId: communityMessagesSend
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/community-messages/communities/{connectionId}/conversations/{peerId}/messages
+  implementedHint: true
+  rbac: matrix
+  action: posts.create
+  pathParams:
+    workspaceId: '{workspaceId}'
+    connectionId: '{connectionId}'
+    peerId: '42'
+- operationId: communityMessagesMarkRead
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/community-messages/communities/{connectionId}/conversations/{peerId}/read
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+    connectionId: '{connectionId}'
+    peerId: '42'
+- operationId: communityMessagesOauthCallback
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/community-messages/oauth/callback
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: communityMessagesOauthStart
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/community-messages/oauth/start
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
 - operationId: invitationsList
   method: GET
   path: /api/v1/workspaces/{workspaceId}/invitations
