@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CHANNEL_IDS } from '@/mocks/channel-store';
-import { listRules, resetGrabberStore } from '@/mocks/grabber-store';
+import { getRule, listRules, resetGrabberStore, RULE_IDS } from '@/mocks/grabber-store';
 import { DEFAULT_PROJECT_ID, PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
 import { setAccessToken } from '@/shared/api-client';
 import { renderWithProviders } from '@/test/render';
@@ -236,5 +236,99 @@ describe('RuleForm (FE-14)', () => {
       reupload_video: true,
     });
     expect(saved?.config?.filters).toMatchObject({ skip_if_no_visual_media: true });
+  });
+
+  it('saves with configVersion after a background grabber run bumped JPA version', async () => {
+    const user = userEvent.setup();
+    const stored = getRule(RULE_IDS.vkActive);
+    expect(stored).toBeDefined();
+    stored!.version = 9;
+    stored!.configVersion = 3;
+
+    const patches: Array<{ version?: number }> = [];
+    server.use(
+      http.patch('*/api/v1/ingest/rules/:ruleId', async ({ request }) => {
+        const body = (await request.json()) as { version?: number };
+        patches.push(body);
+        stored!.configVersion = (stored!.configVersion ?? 1) + 1;
+        stored!.version = (stored!.version ?? 1) + 1;
+        return HttpResponse.json(stored);
+      }),
+    );
+
+    renderWithProviders(
+      <RuleForm
+        workspaceId={PERSONAL_WORKSPACE_ID}
+        project={{ id: DEFAULT_PROJECT_ID, workspaceId: PERSONAL_WORKSPACE_ID, name: 'Основной' }}
+        channels={channels}
+        rule={stored}
+      />,
+    );
+
+    await user.click(screen.getByTestId('grabber-rule-submit'));
+
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]?.version).toBe(3);
+    expect(push).toHaveBeenCalled();
+  });
+
+  it('shows a Russian toast and refreshes configVersion after 409', async () => {
+    const user = userEvent.setup();
+    const stored = getRule(RULE_IDS.vkActive);
+    expect(stored).toBeDefined();
+    stored!.version = 4;
+    stored!.configVersion = 1;
+
+    let patchCount = 0;
+    let conflictOnce = true;
+    server.use(
+      http.get('*/api/v1/ingest/rules/:ruleId', () => HttpResponse.json(stored)),
+      http.patch('*/api/v1/ingest/rules/:ruleId', async ({ request }) => {
+        const body = (await request.json()) as { version?: number };
+        patchCount += 1;
+        if (conflictOnce) {
+          conflictOnce = false;
+          stored!.configVersion = 2;
+          stored!.version = 5;
+          return HttpResponse.json(
+            {
+              title: 'Conflict',
+              detail: 'Rule version mismatch',
+              status: 409,
+              code: 'optimistic_lock_conflict',
+            },
+            { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+          );
+        }
+        expect(body.version).toBe(2);
+        stored!.configVersion = (stored!.configVersion ?? 1) + 1;
+        return HttpResponse.json(stored);
+      }),
+    );
+
+    renderWithProviders(
+      <RuleForm
+        workspaceId={PERSONAL_WORKSPACE_ID}
+        project={{ id: DEFAULT_PROJECT_ID, workspaceId: PERSONAL_WORKSPACE_ID, name: 'Основной' }}
+        channels={channels}
+        rule={{ ...stored!, configVersion: 1, version: 4 }}
+      />,
+    );
+
+    await user.click(screen.getByTestId('grabber-rule-submit'));
+
+    expect(
+      await screen.findByText('Настройки правила обновились. Страница обновлена, попробуйте сохранить ещё раз.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Rule version mismatch')).not.toBeInTheDocument();
+
+    await waitFor(() => expect(stored!.configVersion).toBe(2));
+    await waitFor(async () => {
+      if (push.mock.calls.length === 0) {
+        await user.click(screen.getByTestId('grabber-rule-submit'));
+      }
+      expect(push).toHaveBeenCalled();
+    });
+    expect(patchCount).toBeGreaterThanOrEqual(2);
   });
 });

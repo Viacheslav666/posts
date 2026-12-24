@@ -3,7 +3,7 @@
 import { Button, Skeleton, toast } from '@posts/ui';
 import { useTranslations } from 'next-intl';
 
-import { getErrorMessage } from '@/shared/lib/errors';
+import { getLocalizedErrorMessage } from '@/shared/lib/errors';
 
 import { displayPlanName, groupCount } from '../group-label';
 import { useBillingPlans, useChangePlanMutation } from '../hooks/use-billing-queries';
@@ -77,7 +77,7 @@ export function PlanPicker({ workspaceId, currentPlanCode, canManage }: PlanPick
                         toast({
                           variant: 'destructive',
                           title: t('errorTitle'),
-                          description: getErrorMessage(error),
+                          description: getLocalizedErrorMessage(error),
                         }),
                     });
                   }}

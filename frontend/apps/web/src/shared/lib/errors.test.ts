@@ -5,6 +5,7 @@ import {
   AppError,
   BILLING_FROZEN_CODE,
   getErrorMessage,
+  getLocalizedErrorMessage,
   INGEST_RESPONSIBILITY_REQUIRED_CODE,
   INGEST_SSRF_BLOCKED_CODE,
   INSUFFICIENT_PERMISSIONS_CODE,
@@ -12,9 +13,11 @@ import {
   isIngestResponsibilityRequired,
   isIngestSsrfBlocked,
   isInsufficientPermissions,
+  isOptimisticLockConflict,
   isPlanLimitExceeded,
   isPromoInvalid,
   isTwoFactorRequired,
+  OPTIMISTIC_LOCK_CONFLICT_CODE,
   PLAN_LIMIT_EXCEEDED_CODE,
   PROMO_INVALID_CODE,
   toApiProblemError,
@@ -82,6 +85,64 @@ describe('ApiProblemError', () => {
         toApiProblemError({ code: PROMO_INVALID_CODE, detail: 'bad promo', status: 400 }),
       ),
     ).toBe(true);
+  });
+
+  it('localizes grabber and billing problem details', () => {
+    expect(
+      getLocalizedErrorMessage(
+        toApiProblemError({
+          code: OPTIMISTIC_LOCK_CONFLICT_CODE,
+          detail: 'Rule version mismatch',
+          status: 409,
+        }),
+      ),
+    ).toBe('Настройки правила обновились. Страница обновлена, попробуйте сохранить ещё раз.');
+    expect(
+      isOptimisticLockConflict(
+        toApiProblemError({
+          code: OPTIMISTIC_LOCK_CONFLICT_CODE,
+          detail: 'Rule version mismatch',
+          status: 409,
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      getLocalizedErrorMessage(
+        toApiProblemError({
+          code: 'validation_failed',
+          detail: 'Insufficient balance for one day',
+          status: 402,
+        }),
+      ),
+    ).toBe('Недостаточно средств на балансе для оплаты одного дня тарифа. Пополните баланс.');
+    expect(
+      getLocalizedErrorMessage(
+        toApiProblemError({
+          code: PLAN_LIMIT_EXCEEDED_CODE,
+          detail: 'Too many connected groups for this plan',
+          status: 409,
+        }),
+      ),
+    ).toBe('Слишком много подключённых групп для этого тарифа.');
+    expect(
+      getLocalizedErrorMessage(
+        toApiProblemError({ code: 'not_found', detail: 'Plan not found', status: 404 }),
+      ),
+    ).toBe('Тариф не найден.');
+    expect(
+      getLocalizedErrorMessage(
+        toApiProblemError({ code: 'validation_failed', detail: 'Plan is inactive', status: 400 }),
+      ),
+    ).toBe('Этот тариф сейчас недоступен.');
+    expect(
+      getLocalizedErrorMessage(
+        toApiProblemError({
+          code: 'validation_failed',
+          detail: 'Plan is not available in balance mode',
+          status: 400,
+        }),
+      ),
+    ).toBe('Этот тариф недоступен при оплате с баланса.');
   });
 
   it('detects ingest SSRF / responsibility codes', () => {

@@ -50,6 +50,27 @@ export const INGEST_ATTRIBUTION_REQUIRED_CODE = 'ingest_attribution_required';
 export const INGEST_RATE_LIMITED_CODE = 'ingest_rate_limited';
 export const INGEST_VALIDATION_FAILED_CODE = 'ingest_validation_failed';
 
+/** Optimistic lock conflict (`Rule version mismatch`). */
+export const OPTIMISTIC_LOCK_CONFLICT_CODE = 'optimistic_lock_conflict';
+
+const LOCALIZED_ERROR_DETAILS: Record<string, string> = {
+  'Rule version mismatch':
+    'Настройки правила обновились. Страница обновлена, попробуйте сохранить ещё раз.',
+  'Rule version conflict':
+    'Настройки правила обновились. Страница обновлена, попробуйте сохранить ещё раз.',
+  'Insufficient balance for one day':
+    'Недостаточно средств на балансе для оплаты одного дня тарифа. Пополните баланс.',
+  'Too many connected groups for this plan': 'Слишком много подключённых групп для этого тарифа.',
+  'Plan not found': 'Тариф не найден.',
+  'Plan is inactive': 'Этот тариф сейчас недоступен.',
+  'Plan is not available in balance mode': 'Этот тариф недоступен при оплате с баланса.',
+};
+
+const LOCALIZED_ERROR_CODES: Record<string, string> = {
+  [OPTIMISTIC_LOCK_CONFLICT_CODE]:
+    'Настройки правила обновились. Страница обновлена, попробуйте сохранить ещё раз.',
+};
+
 export function isApiProblemError(error: unknown): error is ApiProblemError {
   return error instanceof ApiProblemError;
 }
@@ -86,6 +107,10 @@ export function isPromoInvalid(error: unknown): boolean {
   return isApiProblemError(error) && error.code === PROMO_INVALID_CODE;
 }
 
+export function isOptimisticLockConflict(error: unknown): boolean {
+  return isApiProblemError(error) && error.code === OPTIMISTIC_LOCK_CONFLICT_CODE;
+}
+
 /** Limit key from ProblemDetail extras when present (channels, seats, …). */
 export function getPlanLimitKey(error: unknown): string | undefined {
   if (!isApiProblemError(error)) {
@@ -103,6 +128,23 @@ export function getErrorMessage(error: unknown, fallback = 'Unexpected error'): 
     return error;
   }
   return fallback;
+}
+
+/** Maps known API English details and problem codes to Russian UI copy. */
+export function getLocalizedErrorMessage(error: unknown, fallback = 'Unexpected error'): string {
+  if (isApiProblemError(error)) {
+    const byCode = LOCALIZED_ERROR_CODES[error.code];
+    if (byCode) {
+      return byCode;
+    }
+    const detail = error.problem.detail || error.message;
+    const byDetail = LOCALIZED_ERROR_DETAILS[detail];
+    if (byDetail) {
+      return byDetail;
+    }
+  }
+  const raw = getErrorMessage(error, fallback);
+  return LOCALIZED_ERROR_DETAILS[raw] ?? raw;
 }
 
 export function toApiProblemError(error: unknown, status?: number): ApiProblemError {

@@ -186,7 +186,11 @@ public final class IngestDtos {
             UUID targetChannelId,
             List<@NotNull UUID> targetChannelIds,
             @Valid GrabberConfig config,
-            @NotNull Integer version) {}
+            @Schema(
+                            description =
+                                    "Optimistic lock token: current GrabberRule.configVersion. Background grabber runs do not change this value.")
+                    @NotNull
+                    Integer version) {}
 
     @Schema(name = "GrabberRule")
     public record GrabberRule(

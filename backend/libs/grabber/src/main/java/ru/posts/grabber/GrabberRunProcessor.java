@@ -401,6 +401,7 @@ public class GrabberRunProcessor {
                         && historyFinished
                         && !scan.sources().isEmpty()) {
                     rule.getConfig().put("import_history", false);
+                    rule.setConfigVersion(rule.getConfigVersion() + 1);
                 }
                 rule.setLastRunAt(now);
                 rule.setConsecutiveFailures(0);
@@ -1159,6 +1160,7 @@ public class GrabberRunProcessor {
     private void saveRule(AutomationRuleEntity rule) {
         AutomationRuleEntity saved = ruleRepository.saveAndFlush(rule);
         rule.setVersion(saved.getVersion());
+        rule.setConfigVersion(saved.getConfigVersion());
     }
 
     private boolean rateLimited(AutomationRuleEntity rule, Instant now) {

@@ -1091,7 +1091,7 @@ final class RbacHttpProbeSupport {
         item.setUpdatedAt(now);
         grabberItemRepository.save(item);
 
-        return new SeededGrabber(rule.getId(), item.getId(), rule.getVersion());
+        return new SeededGrabber(rule.getId(), item.getId(), rule.getConfigVersion());
     }
 
     private SeededCrosspost insertCrosspost(UUID workspaceId, UUID projectId, UUID channelId, UUID ownerId) {
