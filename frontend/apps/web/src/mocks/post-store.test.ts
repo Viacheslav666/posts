@@ -78,4 +78,23 @@ describe('post-store MSW', () => {
     expect(failed?.adMarking?.erid).toBe('test-erid-mock-0001');
     expect(failed?.contentKind).toBe('post');
   });
+
+  it('lists published calendar posts and filters advertising items', () => {
+    const from = new Date(Date.now() - 7 * 86400000).toISOString();
+    const to = new Date(Date.now() + 14 * 86400000).toISOString();
+    const items = listCalendar({ workspaceId: PERSONAL_WORKSPACE_ID, from, to });
+    expect(items.some((item) => item.id === POST_IDS.published)).toBe(true);
+    const publishedNoSchedule = items.find((item) => item.id === POST_IDS.publishedNoSchedule);
+    expect(publishedNoSchedule?.publishedAt).toBeTruthy();
+    expect(publishedNoSchedule?.scheduledAt).toBe(publishedNoSchedule?.publishedAt);
+    expect(publishedNoSchedule?.channelTitles?.length).toBeGreaterThan(0);
+
+    const ads = listCalendar({ workspaceId: PERSONAL_WORKSPACE_ID, from, to, ad: true });
+    expect(ads.every((item) => item.ad)).toBe(true);
+    expect(ads.some((item) => item.id === POST_IDS.failed)).toBe(true);
+
+    const regular = listCalendar({ workspaceId: PERSONAL_WORKSPACE_ID, from, to, ad: false });
+    expect(regular.every((item) => !item.ad)).toBe(true);
+    expect(regular.some((item) => item.id === POST_IDS.published)).toBe(true);
+  });
 });

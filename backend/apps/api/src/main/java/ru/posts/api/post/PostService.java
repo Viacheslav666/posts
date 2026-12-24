@@ -63,6 +63,7 @@ public interface PostService {
             ApiEnums.Network network,
             ApiEnums.PostStatus status,
             PostDtos.ContentKind contentKind,
+            Boolean ad,
             String timezone);
 
     PostDtos.Post moveCalendar(

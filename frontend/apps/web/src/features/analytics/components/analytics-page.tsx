@@ -26,6 +26,7 @@ import {
 import {
   aggregateTopErrors,
   isAnalyticsYearEmpty,
+  publishedPostsYearTotal,
   toNetworkOutcomeSeries,
   toVolumeSeries,
 } from '../model/aggregate';
@@ -75,6 +76,7 @@ export function AnalyticsPage({ workspaceId }: AnalyticsPageProps) {
     [analyticsQuery.data?.months],
   );
   const isEmpty = isAnalyticsYearEmpty(analyticsQuery.data);
+  const publishedTotal = publishedPostsYearTotal(analyticsQuery.data?.months);
 
   const handleRetry = useCallback(
     (publicationId: string) => {
@@ -166,6 +168,13 @@ export function AnalyticsPage({ workspaceId }: AnalyticsPageProps) {
 
       {!analyticsQuery.isLoading && !analyticsQuery.isError && !isEmpty && analyticsQuery.data ? (
         <>
+          <section
+            className="rounded-xl border border-border bg-card/40 p-4"
+            data-testid="analytics-published-total"
+          >
+            <p className="text-sm text-muted-foreground">{t('publishedTotalLabel')}</p>
+            <p className="text-3xl font-semibold tabular-nums text-foreground">{publishedTotal}</p>
+          </section>
           <PostsVolumeChart data={volume} />
           <NetworksOutcomeChart data={networkOutcomes} />
           <OrdRevenueTable months={analyticsQuery.data.months ?? []} />

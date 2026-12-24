@@ -17,7 +17,7 @@ import type {
   UpdatePostRequest,
 } from '@posts/api-client';
 
-import { CHANNEL_IDS } from './channel-store';
+import { CHANNEL_IDS, getChannel } from './channel-store';
 import {
   DEFAULT_PROJECT_ID,
   DEMO_USER_ID,
@@ -31,6 +31,7 @@ export const POST_IDS = {
   paused: '019a0000-post-7000-8000-000000000003',
   published: '019a0000-post-7000-8000-000000000004',
   draft: '019a0000-post-7000-8000-000000000005',
+  publishedNoSchedule: '019a0000-post-7000-8000-000000000008',
   weekAhead: '019a0000-post-7000-8000-000000000006',
   storyVk: '019a0000-post-7000-8000-000000000007',
 } as const;
@@ -42,6 +43,7 @@ export const PUBLICATION_IDS = {
   pausedTg: '019a0000-publ-7000-8000-000000000004',
   publishedOk: '019a0000-publ-7000-8000-000000000005',
   weekVk: '019a0000-publ-7000-8000-000000000006',
+  publishedNoScheduleVk: '019a0000-publ-7000-8000-000000000007',
 } as const;
 
 export type PostStatus = NonNullable<Post['status']>;
@@ -145,6 +147,21 @@ function createInitialState(): PostStoreState {
       channelIds: [CHANNEL_IDS.okBrand],
       networks: ['ok'],
       baseContent: { text: 'Спасибо за неделю с нами!' },
+      ad: false,
+    },
+    {
+      id: POST_IDS.publishedNoSchedule,
+      workspaceId: PERSONAL_WORKSPACE_ID,
+      projectId: DEFAULT_PROJECT_ID,
+      authorId: DEMO_USER_ID,
+      title: 'Опубликовано без даты плана',
+      status: 'published',
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+      channelIds: [CHANNEL_IDS.vkNews],
+      networks: ['vk'],
+      baseContent: { text: 'Пост ушёл в группу без scheduledAt.' },
       ad: false,
     },
     {
@@ -256,6 +273,20 @@ function createInitialState(): PostStoreState {
       publishedAt: hoursFromNow(-26),
       remotePostId: 'ok-12345',
       remoteUrl: 'https://ok.ru/group/posts/12345',
+      attempts: 1,
+      createdAt: now,
+    },
+    {
+      id: PUBLICATION_IDS.publishedNoScheduleVk,
+      workspaceId: PERSONAL_WORKSPACE_ID,
+      postId: POST_IDS.publishedNoSchedule,
+      channelId: CHANNEL_IDS.vkNews,
+      network: 'vk',
+      state: 'succeeded',
+      runAt: hoursFromNow(-20),
+      publishedAt: hoursFromNow(-20),
+      remotePostId: 'vk-67890',
+      remoteUrl: 'https://vk.com/wall-1_67890',
       attempts: 1,
       createdAt: now,
     },
@@ -550,29 +581,47 @@ export type CalendarFilters = {
   network?: string;
   status?: string;
   contentKind?: 'post' | 'story';
+  ad?: boolean;
 };
+
+function calendarInstant(post: StoredPost): string | undefined {
+  const publishedAt = state.publications
+    .filter((publication) => publication.postId === post.id && publication.state === 'succeeded')
+    .map((publication) => publication.publishedAt)
+    .filter((value): value is string => Boolean(value))
+    .sort()
+    .at(-1);
+  return publishedAt ?? post.scheduledAt;
+}
 
 export function listCalendar(filters: CalendarFilters): CalendarItem[] {
   return state.posts
     .filter((post) => {
       if (post.workspaceId !== filters.workspaceId) return false;
-      if (!post.scheduledAt) return false;
-      if (post.scheduledAt < filters.from || post.scheduledAt > filters.to) return false;
+      const at = calendarInstant(post);
+      if (!at) return false;
+      if (at < filters.from || at >= filters.to) return false;
       if (filters.projectId && post.projectId !== filters.projectId) return false;
       if (filters.channelId && !post.channelIds.includes(filters.channelId)) return false;
       if (filters.authorId && post.authorId !== filters.authorId) return false;
       if (filters.network && !post.networks.includes(filters.network as Network)) return false;
       if (filters.status && post.status !== filters.status) return false;
       if (filters.contentKind && (post.contentKind ?? 'post') !== filters.contentKind) return false;
+      if (filters.ad === true && !post.ad) return false;
+      if (filters.ad === false && post.ad) return false;
       return post.status !== 'draft' && post.status !== 'archived';
     })
     .map((post) => ({
       id: post.id,
       title: post.title,
-      scheduledAt: post.scheduledAt,
+      scheduledAt: calendarInstant(post),
+      publishedAt: calendarInstant(post) && post.status === 'published' ? calendarInstant(post) : undefined,
       status: post.status,
       projectId: post.projectId,
       channelIds: post.channelIds,
+      channelTitles: post.channelIds
+        .map((channelId) => getChannel(channelId)?.title)
+        .filter((title): title is string => Boolean(title)),
       networks: post.networks,
       authorId: post.authorId,
       ad: post.ad,

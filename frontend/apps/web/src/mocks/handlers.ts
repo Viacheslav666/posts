@@ -1481,6 +1481,12 @@ export const handlers = [
       status: url.searchParams.get('status') ?? undefined,
       contentKind:
         contentKind === 'post' || contentKind === 'story' ? contentKind : undefined,
+      ad:
+        url.searchParams.get('ad') === 'true'
+          ? true
+          : url.searchParams.get('ad') === 'false'
+            ? false
+            : undefined,
     });
     return HttpResponse.json(items);
   }),

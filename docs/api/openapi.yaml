@@ -1795,7 +1795,8 @@ paths:
       description: |
         Returns 12 months of counts (regular / ad / repost), per-network succeeded/failed
         publications, top errors (with retry link), and ORD ad revenue (with VAT, without VAT,
-        VAT, 3% fee). Data comes from `analytics_posts_monthly` (Europe/Moscow buckets).
+        VAT, 3% fee). Published counts use succeeded publications and
+        `COALESCE(published_at, run_at)` in Europe/Moscow month buckets.
         Requires `analytics.view`.
       operationId: analyticsPostsGet
       parameters:
@@ -4700,6 +4701,11 @@ paths:
           enum:
           - post
           - story
+      - in: query
+        name: ad
+        required: false
+        schema:
+          type: boolean
       - example: Europe/Moscow
         in: query
         name: timezone
@@ -17399,6 +17405,11 @@ components:
           items:
             type: string
             format: uuid
+        channelTitles:
+          type: array
+          description: Channel / group titles aligned with channelIds
+          items:
+            type: string
         contentKind:
           type: string
           enum:
@@ -17421,6 +17432,11 @@ components:
         projectId:
           type: string
           format: uuid
+        publishedAt:
+          type: string
+          format: date-time
+          description: "Latest succeeded publication time, when the post is already\
+            \ published"
         scheduledAt:
           type: string
           format: date-time

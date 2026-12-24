@@ -751,6 +751,7 @@ public class PostServiceImpl implements PostService {
             ApiEnums.Network network,
             ApiEnums.PostStatus status,
             PostDtos.ContentKind contentKind,
+            Boolean ad,
             String timezone) {
         WorkspaceMembership membership = access.requirePermission(workspaceId, userId, "calendar.view");
         if (from == null || to == null) {
@@ -764,7 +765,7 @@ public class PostServiceImpl implements PostService {
         if (projectId != null) {
             access.requireVisibleProject(membership, projectId);
         }
-        List<PostEntity> posts = new ArrayList<>(postRepository.search(
+        List<PostEntity> posts = new ArrayList<>(postRepository.searchCalendar(
                 workspaceId,
                 from,
                 to,
@@ -773,23 +774,28 @@ public class PostServiceImpl implements PostService {
                 authorId,
                 channelId,
                 network == null ? null : network.name(),
-                null));
+                ad));
         posts = new ArrayList<>(filterVisibleProjects(membership, posts));
         if (contentKind != null) {
             posts = posts.stream()
                     .filter(p -> contentKind.name().equals(p.getContentKind() == null ? "post" : p.getContentKind()))
                     .collect(Collectors.toCollection(ArrayList::new));
         }
-        posts.sort(Comparator.comparing(PostEntity::getScheduledAt, Comparator.nullsLast(Comparator.naturalOrder())));
         Map<UUID, List<PostVariantEntity>> variantsByPost = loadVariants(posts);
+        Map<UUID, List<PublicationEntity>> publicationsByPost = loadPublications(posts);
+        Map<UUID, String> channelTitles = loadChannelTitles(variantsByPost);
         List<PostDtos.CalendarItem> items = new ArrayList<>(posts.size());
         for (PostEntity post : posts) {
-            if (post.getScheduledAt() == null) {
+            List<PostVariantEntity> variants = variantsByPost.getOrDefault(post.getId(), List.of());
+            List<PublicationEntity> publications = publicationsByPost.getOrDefault(post.getId(), List.of());
+            Instant displayAt = CalendarPlacement.displayAt(post.getScheduledAt(), publications);
+            if (displayAt == null) {
                 continue;
             }
-            List<PostVariantEntity> variants = variantsByPost.getOrDefault(post.getId(), List.of());
-            items.add(toCalendarItem(post, variants));
+            items.add(toCalendarItem(post, variants, publications, channelTitles, displayAt));
         }
+        items.sort(Comparator.comparing(
+                PostDtos.CalendarItem::scheduledAt, Comparator.nullsLast(Comparator.naturalOrder())));
         return List.copyOf(items);
     }
 
@@ -1097,6 +1103,34 @@ public class PostServiceImpl implements PostService {
                 .collect(Collectors.groupingBy(PostVariantEntity::getPostId));
     }
 
+    private Map<UUID, List<PublicationEntity>> loadPublications(List<PostEntity> posts) {
+        if (posts.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> ids = posts.stream().map(PostEntity::getId).toList();
+        return publicationRepository.findByPostIdIn(ids).stream()
+                .collect(Collectors.groupingBy(PublicationEntity::getPostId));
+    }
+
+    private Map<UUID, String> loadChannelTitles(Map<UUID, List<PostVariantEntity>> variantsByPost) {
+        List<UUID> channelIds = variantsByPost.values().stream()
+                .flatMap(List::stream)
+                .map(PostVariantEntity::getChannelId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (channelIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, String> titles = new LinkedHashMap<>();
+        for (ChannelEntity channel : channelRepository.findAllById(channelIds)) {
+            if (channel.getTitle() != null && !channel.getTitle().isBlank()) {
+                titles.put(channel.getId(), channel.getTitle());
+            }
+        }
+        return titles;
+    }
+
     private void sortPosts(List<PostEntity> posts, PostDtos.PostSort sort) {
         PostDtos.PostSort effective = sort == null ? PostDtos.PostSort.scheduledAt_desc : sort;
         Comparator<PostEntity> cmp =
@@ -1181,7 +1215,12 @@ public class PostServiceImpl implements PostService {
                 post.getUpdatedAt());
     }
 
-    private PostDtos.CalendarItem toCalendarItem(PostEntity post, List<PostVariantEntity> variants) {
+    private PostDtos.CalendarItem toCalendarItem(
+            PostEntity post,
+            List<PostVariantEntity> variants,
+            List<PublicationEntity> publications,
+            Map<UUID, String> channelTitles,
+            Instant displayAt) {
         List<ApiEnums.Network> networks = variants.stream()
                 .map(v -> ApiEnums.Network.valueOf(v.getNetwork()))
                 .distinct()
@@ -1190,15 +1229,22 @@ public class PostServiceImpl implements PostService {
                 .map(PostVariantEntity::getChannelId)
                 .distinct()
                 .toList();
+        List<String> titles = channelIds.stream()
+                .map(channelTitles::get)
+                .filter(title -> title != null && !title.isBlank())
+                .toList();
         PostDtos.AdMarkingSummary adMarking = post.isAd() ? new PostDtos.AdMarkingSummary(true, null, null) : null;
+        Instant publishedAt = CalendarPlacement.latestPublishedAt(publications);
         return new PostDtos.CalendarItem(
                 post.getId(),
                 post.getTitle(),
                 ApiEnums.PostStatus.valueOf(post.getStatus()),
-                post.getScheduledAt(),
+                displayAt,
+                publishedAt,
                 networks,
                 post.getProjectId(),
                 channelIds,
+                titles,
                 PostDtos.ContentKind.valueOf(post.getContentKind() == null ? "post" : post.getContentKind()),
                 post.isAd(),
                 adMarking,

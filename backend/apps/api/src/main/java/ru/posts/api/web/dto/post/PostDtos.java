@@ -354,9 +354,14 @@ public final class PostDtos {
             String title,
             ApiEnums.PostStatus status,
             Instant scheduledAt,
+            @Schema(
+                            nullable = true,
+                            description = "Latest succeeded publication time, when the post is already published")
+                    Instant publishedAt,
             List<ApiEnums.Network> networks,
             UUID projectId,
             List<UUID> channelIds,
+            @Schema(description = "Channel / group titles aligned with channelIds") List<String> channelTitles,
             ContentKind contentKind,
             boolean ad,
             @Schema(nullable = true) AdMarkingSummary adMarking,

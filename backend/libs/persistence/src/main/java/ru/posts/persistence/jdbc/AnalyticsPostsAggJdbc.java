@@ -159,8 +159,9 @@ public class AnalyticsPostsAggJdbc {
                         FROM publications p
                         JOIN posts po ON po.id = p.post_id
                         WHERE p.workspace_id = :workspaceId
-                          AND p.run_at >= :fromTs
-                          AND p.run_at < :toTs
+                          AND p.state = 'succeeded'
+                          AND COALESCE(p.published_at, p.run_at) >= :fromTs
+                          AND COALESCE(p.published_at, p.run_at) < :toTs
                         """)
                 .param("workspaceId", workspaceId)
                 .param("fromTs", Timestamp.from(from))
