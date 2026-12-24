@@ -154,6 +154,8 @@ export const queryKeys = {
     contractors: (workspaceId: string) =>
       [...queryKeys.ord.all(workspaceId), 'contractors'] as const,
     contracts: (workspaceId: string) => [...queryKeys.ord.all(workspaceId), 'contracts'] as const,
+    markedPosts: (workspaceId: string, filters?: Record<string, unknown>) =>
+      [...queryKeys.ord.all(workspaceId), 'marked-posts', filters ?? {}] as const,
     reports: (workspaceId: string, filters?: Record<string, unknown>) =>
       [...queryKeys.ord.all(workspaceId), 'reports', filters ?? {}] as const,
     creative: (workspaceId: string, postId: string) =>

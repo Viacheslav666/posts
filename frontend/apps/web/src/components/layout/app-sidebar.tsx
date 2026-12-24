@@ -16,7 +16,6 @@ import {
   Megaphone,
   MessageSquarePlus,
   MessagesSquare,
-  PenLine,
   Radio,
   Search,
   Settings,
@@ -57,7 +56,6 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   calendar: CalendarDays,
   inbox: Inbox,
   messenger: MessagesSquare,
-  'create-post': PenLine,
   'create-story': Sparkles,
   posts: Megaphone,
   stories: Sparkles,
@@ -140,9 +138,11 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
   const pinned = favorites
     .map((id) => items.find((item) => item.id === id))
     .filter((item): item is NavItem => Boolean(item));
-  const p0 = items.filter((item) => item.priority === 'p0');
-  const p1 = items.filter((item) => item.priority === 'p1');
-  const p2 = items.filter((item) => item.priority === 'p2');
+  const mainItems = items.filter((item) => item.placement !== 'bottom');
+  const bottomItems = items.filter((item) => item.placement === 'bottom');
+  const p0 = mainItems.filter((item) => item.priority === 'p0');
+  const p1 = mainItems.filter((item) => item.priority === 'p1');
+  const p2 = mainItems.filter((item) => item.priority === 'p2');
   const openItem = items.find((item) => item.id === openId);
 
   const closeMenu = () => {
@@ -348,6 +348,10 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
         ) : null}
         <div data-testid="nav-p0">{p0.map(renderItem)}</div>
         <div data-testid="nav-p1">{p1.map(renderItem)}</div>
+        {bottomItems.length > 0 ? (
+          <div role="separator" className="my-2 border-t border-border" data-testid="nav-bottom-divider" />
+        ) : null}
+        <div data-testid="nav-bottom">{bottomItems.map(renderItem)}</div>
         {p2.length > 0 ? <div role="separator" className="my-2 border-t border-border" data-testid="nav-p2-divider" /> : null}
         <div data-testid="nav-p2">{p2.map(renderItem)}</div>
       </nav>

@@ -13,10 +13,11 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 
+import { DadataFillButton } from '@/features/ord/components/dadata-fill-button';
+import { KktuPicker } from '@/features/ord/components/kktu-picker';
 import {
   useCalculateOrdVat,
   useOrdContractors,
-  useOrdKktu,
   useOrdOksm,
 } from '@/features/ord/hooks/use-ord-queries';
 import {
@@ -27,6 +28,7 @@ import {
   type AdFieldErrors,
   validateAdMarkingClient,
 } from '@/features/ord/lib/ad-marking-validation';
+import { isOrdOrgType, ORD_ORG_TYPES } from '@/features/ord/lib/org-types';
 import { calculateVatBreakdown, VAT_RATES } from '@/features/ord/lib/vat-calculator';
 import { useCan } from '@/shared/hooks/use-can';
 import { isValidInn } from '@/shared/lib/inn';
@@ -115,19 +117,11 @@ export function AdMarkingForm({
   const t = useTranslations('editor.ad');
   const canScheduleAd = useCan('posts.ad.schedule', workspaceId);
   const contractorsQuery = useOrdContractors(workspaceId, enabled);
-  const [kktuQuery, setKktuQuery] = useState('');
-  const [kktuDebounced, setKktuDebounced] = useState('');
-  const kktuDictQuery = useOrdKktu(enabled, kktuDebounced);
   const oksmQuery = useOrdOksm(enabled && Boolean(ad.isForeign));
   const vatMutation = useCalculateOrdVat();
 
   const [amountVatServer, setAmountVatServer] = useState<VatBreakdown | null>(null);
   const [contractVatServer, setContractVatServer] = useState<VatBreakdown | null>(null);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setKktuDebounced(kktuQuery.trim()), 250);
-    return () => window.clearTimeout(timer);
-  }, [kktuQuery]);
 
   const patch = (partial: Partial<AdMarking>) => onAdChange({ ...ad, ...partial });
 
@@ -142,8 +136,12 @@ export function AdMarkingForm({
     'innInvalid',
     'innPhysical12',
     'innJuridical10',
+    'orgTypeRequired',
     'orgTypeUnsupported',
     'kppRequired',
+    'addressRequired',
+    'amountRequired',
+    'contractAmountRequired',
     'kktuRequired',
     'oksmRequired',
     'foreignIdRequired',
@@ -391,6 +389,22 @@ export function AdMarkingForm({
                   {resolveError('inn') ?? t('innInvalid')}
                 </span>
               ) : null}
+              <DadataFillButton
+                workspaceId={workspaceId}
+                inn={innValue}
+                testId="ad-dadata-fill"
+                onFound={(party) => {
+                  patch({
+                    advertiserName: party.name ?? ad.advertiserName,
+                    kpp: party.kpp ?? ad.kpp,
+                    address: party.address ?? ad.address,
+                    orgType: isOrdOrgType(party.orgType)
+                      ? party.orgType
+                      : ad.orgType,
+                    inn: party.inn ?? ad.inn,
+                  });
+                }}
+              />
             </label>
 
             <label className="flex flex-col gap-1 text-sm">
@@ -404,11 +418,11 @@ export function AdMarkingForm({
                   patch({ orgType: event.target.value as AdMarking['orgType'] })
                 }
               >
-                <option value="physical">{t('orgTypes.physical')}</option>
-                <option value="ip">{t('orgTypes.ip')}</option>
-                <option value="juridical">{t('orgTypes.juridical')}</option>
-                <option value="foreign_physical">{t('orgTypes.foreign_physical')}</option>
-                <option value="foreign_juridical">{t('orgTypes.foreign_juridical')}</option>
+                {ORD_ORG_TYPES.map((value) => (
+                  <option key={value} value={value}>
+                    {t(`orgTypes.${value}`)}
+                  </option>
+                ))}
               </select>
               <FieldError message={resolveError('orgType')} />
             </label>
@@ -502,32 +516,12 @@ export function AdMarkingForm({
               </>
             ) : null}
 
-            <div className="flex flex-col gap-1 text-sm sm:col-span-2">
-              <span>{t('kktu')}</span>
-              <Input
-                value={kktuQuery}
-                aria-label={t('kktuSearch')}
-                placeholder={t('kktuSearch')}
-                data-testid="ad-kktu-search"
-                onChange={(event) => setKktuQuery(event.target.value)}
-              />
-              <select
-                className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+            <div className="sm:col-span-2">
+              <KktuPicker
                 value={ad.kktuCodes?.[0] ?? ''}
-                aria-label={t('kktu')}
-                aria-invalid={Boolean(resolveError('kktuCodes'))}
-                data-testid="ad-kktu"
-                onChange={(event) =>
-                  patch({ kktuCodes: event.target.value ? [event.target.value] : [] })
-                }
-              >
-                <option value="">{t('kktuPlaceholder')}</option>
-                {(kktuDictQuery.data ?? []).map((item) => (
-                  <option key={item.code} value={item.code}>
-                    {item.code} — {item.name}
-                  </option>
-                ))}
-              </select>
+                invalid={Boolean(resolveError('kktuCodes'))}
+                onChange={(code) => patch({ kktuCodes: code ? [code] : [] })}
+              />
               <FieldError message={resolveError('kktuCodes')} />
             </div>
 
@@ -539,9 +533,11 @@ export function AdMarkingForm({
                 step="0.01"
                 value={ad.amount ?? 0}
                 aria-label={t('amount')}
+                aria-invalid={Boolean(resolveError('amount'))}
                 data-testid="ad-amount"
                 onChange={(event) => patch({ amount: Number(event.target.value) || 0 })}
               />
+              <FieldError message={resolveError('amount')} />
             </label>
 
             <label className="flex flex-col gap-1 text-sm">
@@ -552,9 +548,11 @@ export function AdMarkingForm({
                 step="0.01"
                 value={ad.contractAmount ?? 0}
                 aria-label={t('contractAmount')}
+                aria-invalid={Boolean(resolveError('contractAmount'))}
                 data-testid="ad-contract-amount"
                 onChange={(event) => patch({ contractAmount: Number(event.target.value) || 0 })}
               />
+              <FieldError message={resolveError('contractAmount')} />
             </label>
 
             <label className="flex flex-col gap-1 text-sm">

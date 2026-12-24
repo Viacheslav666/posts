@@ -42,5 +42,6 @@ describe('OrdSettingsPanel', () => {
       expect(screen.getByTestId('ord-connection-form')).toBeInTheDocument();
     });
     expect(screen.getByTestId('ord-settings-page')).toBeInTheDocument();
+    expect(screen.getByTestId('ord-tab-registry')).toBeInTheDocument();
   });
 });

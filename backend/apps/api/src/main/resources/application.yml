@@ -162,6 +162,9 @@ posts:
   ord:
     vk:
       base-url: ${POSTS_ORD_VK_BASE_URL:https://api-sandbox.ord.vk.com}
+  dadata:
+    api-key: ${POSTS_DADATA_API_KEY:}
+    base-url: ${POSTS_DADATA_BASE_URL:https://suggestions.dadata.ru}
   billing:
     model: balance
     grace-days: 3

@@ -1,13 +1,17 @@
 import type {
+  CreateOrdContractRequest,
   CreateOrdContractorRequest,
+  OrdContract,
   OrdConnection,
   OrdConnectionPage,
   OrdConnectionTestResponse,
   OrdContractPage,
   OrdContractor,
   OrdContractorPage,
+  OrdDadataPartyLookupResponse,
   OrdEridCheckRequest,
   OrdEridCheckResponse,
+  OrdMarkedPostPage,
   OrdProvider,
   OrdReportRowPage,
   OrdReportRunRequest,
@@ -97,11 +101,61 @@ export async function updateOrdContractor(
   );
 }
 
+export async function createOrdContract(
+  workspaceId: string,
+  body: CreateOrdContractRequest,
+): Promise<OrdContract> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/workspaces/{workspaceId}/ord/contracts', {
+      params: { path: { workspaceId } },
+      body,
+    }),
+  );
+}
+
 export async function listOrdContracts(workspaceId: string): Promise<OrdContractPage> {
   const client = getApiClient();
   return unwrapApi(
     await client.GET('/api/v1/workspaces/{workspaceId}/ord/contracts', {
       params: { path: { workspaceId } },
+    }),
+  );
+}
+
+export async function lookupOrdPartyByInn(
+  workspaceId: string,
+  inn: string,
+): Promise<OrdDadataPartyLookupResponse> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.GET('/api/v1/workspaces/{workspaceId}/ord/dadata/party', {
+      params: { path: { workspaceId }, query: { inn } },
+    }),
+  );
+}
+
+export async function listOrdMarkedPosts(
+  workspaceId: string,
+  filters?: {
+    q?: string;
+    markingStatus?: string;
+    autoDeleteStatus?: string;
+    channelId?: string;
+  },
+): Promise<OrdMarkedPostPage> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.GET('/api/v1/workspaces/{workspaceId}/ord/marked-posts', {
+      params: {
+        path: { workspaceId },
+        query: {
+          q: filters?.q,
+          markingStatus: filters?.markingStatus,
+          autoDeleteStatus: filters?.autoDeleteStatus,
+          channelId: filters?.channelId,
+        },
+      },
     }),
   );
 }

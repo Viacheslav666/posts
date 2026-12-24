@@ -5,7 +5,7 @@ type OrdSettingsPageProps = {
   searchParams: Promise<{ tab?: string | string[] }>;
 };
 
-const TABS = ['connection', 'contractors', 'contracts', 'reports'] as const;
+const TABS = ['connection', 'contractors', 'contracts', 'registry', 'reports'] as const;
 
 export default async function OrdSettingsPage({ params, searchParams }: OrdSettingsPageProps) {
   const { workspace } = await params;
