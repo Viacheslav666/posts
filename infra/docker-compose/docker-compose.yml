@@ -352,6 +352,8 @@ services:
       <<: *spring-local-deps
       SERVER_PORT: "8080"
       SPRING_APPLICATION_NAME: posts-ingest
+      POSTS_RATELIMIT_ENABLED: "true"
+      POSTS_RATELIMIT_REDIS_URI: redis://redis:6379
     depends_on:
       postgres:
         condition: service_healthy

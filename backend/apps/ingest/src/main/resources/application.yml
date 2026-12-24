@@ -61,6 +61,7 @@ posts:
       retry-attempts: 3
       retry-backoff-ms: 500
   ratelimit:
+    enabled: ${POSTS_RATELIMIT_ENABLED:true}
     redis-uri: redis://${POSTS_REDIS_HOST:localhost}:${POSTS_REDIS_PORT:6379}
     networks:
       vk:
