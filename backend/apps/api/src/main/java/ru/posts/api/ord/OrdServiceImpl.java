@@ -960,6 +960,9 @@ public class OrdServiceImpl implements OrdService {
     @Transactional(readOnly = true)
     public OrdDtos.OrdDadataPartyLookupResponse lookupPartyByInn(UUID userId, UUID workspaceId, String inn) {
         access.requirePermission(workspaceId, userId, "ord.view");
+        if (inn == null || inn.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "inn is required");
+        }
         return dadataPartyClient.lookup(inn);
     }
 

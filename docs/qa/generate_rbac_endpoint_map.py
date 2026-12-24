@@ -558,6 +558,7 @@ WORKSPACE_QUERY_OPS = {
 # Extra query params beyond workspaceId (probe fixtures / required OpenAPI params).
 EXTRA_QUERY = {
     "ingestItemsExport": {"format": "csv"},
+    "ordDadataPartyLookup": {"inn": "7707083893"},
 }
 
 

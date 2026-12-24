@@ -403,6 +403,9 @@ final class RbacHttpProbeSupport {
         if ("notificationWebPushUnsubscribe".equals(endpoint.operationId())) {
             out.putIfAbsent("endpoint", "https://example.com/push/rbac-probe");
         }
+        if ("ordDadataPartyLookup".equals(endpoint.operationId())) {
+            out.putIfAbsent("inn", "7707083893");
+        }
         return out;
     }
 

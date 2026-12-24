@@ -1551,6 +1551,7 @@ endpoints:
     workspaceId: '{workspaceId}'
   query:
     workspaceId: '{workspaceId}'
+    inn: '7707083893'
 - operationId: ordMarkedPostsList
   method: GET
   path: /api/v1/workspaces/{workspaceId}/ord/marked-posts
