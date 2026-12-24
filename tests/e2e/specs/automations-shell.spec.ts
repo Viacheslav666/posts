@@ -67,9 +67,10 @@ test.describe('Automations shell (FE-21)', () => {
       test.skip(true, 'Auth session unavailable in this environment');
     }
 
-    await expect(page.getByTestId('nav-automations-suggest')).toBeVisible();
+    await expect(page.getByTestId('nav-automations-suggest')).toHaveCount(0);
     await expect(page.getByTestId('nav-automations-antispam')).toBeVisible();
     await expect(page.getByTestId('nav-automations-crosspost')).toBeVisible();
+    await expect(page.getByTestId('nav-bottom')).toBeVisible();
   });
 
   test('hub has no critical a11y violations', async ({ page }) => {

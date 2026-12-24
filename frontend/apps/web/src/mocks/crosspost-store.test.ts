@@ -44,6 +44,30 @@ describe('crosspost-store (FE-24 MSW)', () => {
     }
   });
 
+  it('creates a rule with several destination channels', () => {
+    const result = createCrosspostRule(PERSONAL_WORKSPACE_ID, DEFAULT_PROJECT_ID, {
+      name: 'VK → TG + Max multi',
+      sourceChannelId: CHANNEL_IDS.vkNews,
+      targets: [{ targetChannelId: CHANNEL_IDS.tgNews }, { targetChannelId: CHANNEL_IDS.maxBrand }],
+    });
+    expect('id' in result).toBe(true);
+    if ('id' in result) {
+      expect(result.targets?.map((target) => target.targetChannelId)).toEqual([
+        CHANNEL_IDS.tgNews,
+        CHANNEL_IDS.maxBrand,
+      ]);
+    }
+  });
+
+  it('rejects duplicate destination channels', () => {
+    const result = createCrosspostRule(PERSONAL_WORKSPACE_ID, DEFAULT_PROJECT_ID, {
+      name: 'Dup',
+      sourceChannelId: CHANNEL_IDS.vkNews,
+      targets: [{ targetChannelId: CHANNEL_IDS.tgNews }, { targetChannelId: CHANNEL_IDS.tgNews }],
+    });
+    expect('code' in result && result.code === 'validation_failed').toBe(true);
+  });
+
   it('rejects source equal to target', () => {
     const result = createCrosspostRule(PERSONAL_WORKSPACE_ID, DEFAULT_PROJECT_ID, {
       name: 'Bad',
