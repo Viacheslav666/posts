@@ -11,7 +11,8 @@ public class PublisherProperties {
     private Duration claimLockTtl = Duration.ofMinutes(5);
     private int prefetch = 50;
     private int maxAttempts = 8;
-    private Duration maxAgeAfterRunAt = Duration.ofMinutes(60);
+    private Duration maxAgeAfterRunAt = Duration.ofHours(12);
+    private final Vk vk = new Vk();
 
     public String network() {
         return network;
@@ -59,5 +60,42 @@ public class PublisherProperties {
 
     public void setMaxAgeAfterRunAt(Duration maxAgeAfterRunAt) {
         this.maxAgeAfterRunAt = maxAgeAfterRunAt;
+    }
+
+    public Vk getVk() {
+        return vk;
+    }
+
+    public Vk vk() {
+        return vk;
+    }
+
+    public static final class Vk {
+        private Duration minIntervalBetweenGroups = Duration.ZERO;
+        private int dailyWallPostLimit = 0;
+
+        public Duration minIntervalBetweenGroups() {
+            return minIntervalBetweenGroups;
+        }
+
+        public Duration getMinIntervalBetweenGroups() {
+            return minIntervalBetweenGroups;
+        }
+
+        public void setMinIntervalBetweenGroups(Duration minIntervalBetweenGroups) {
+            this.minIntervalBetweenGroups = minIntervalBetweenGroups;
+        }
+
+        public int dailyWallPostLimit() {
+            return dailyWallPostLimit;
+        }
+
+        public int getDailyWallPostLimit() {
+            return dailyWallPostLimit;
+        }
+
+        public void setDailyWallPostLimit(int dailyWallPostLimit) {
+            this.dailyWallPostLimit = dailyWallPostLimit;
+        }
     }
 }

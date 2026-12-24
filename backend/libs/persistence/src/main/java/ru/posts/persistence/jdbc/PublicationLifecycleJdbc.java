@@ -230,6 +230,36 @@ public class PublicationLifecycleJdbc {
                 .update();
     }
 
+    /**
+     * Parks a publication after the local or Redis limiter refused a slot. The claim already
+     * incremented {@code attempts}; this rolls that increment back so the wait is not a publish
+     * attempt and the next pass does not run {@code wall.get} reconciliation.
+     */
+    @Transactional
+    public void deferWithoutAttempt(
+            UUID id, Instant runAt, Instant nextAttemptAt, String errorCode, String errorMessage) {
+        jdbcClient
+                .sql(
+                        """
+                        UPDATE publications
+                        SET state = 'failed_retryable',
+                            attempts = GREATEST(attempts - 1, 0),
+                            next_attempt_at = :nextAttemptAt,
+                            error_code = :errorCode,
+                            error_message = :errorMessage,
+                            locked_by = NULL,
+                            locked_until = NULL
+                        WHERE id = :id AND run_at = :runAt
+                        """)
+                .param("id", id)
+                .param("runAt", Timestamp.from(runAt))
+                .param("nextAttemptAt", Timestamp.from(nextAttemptAt))
+                .param("errorCode", errorCode)
+                .param("errorMessage", truncate(errorMessage, 1000))
+                .update();
+        PostStatusRefresher.refreshByPublication(jdbcClient, id, runAt);
+    }
+
     @Transactional
     public void markFailedRetryable(
             UUID id, Instant runAt, Instant nextAttemptAt, String errorCode, String errorMessage) {

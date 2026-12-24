@@ -400,6 +400,14 @@ class TcPubExtendedIT extends AbstractPipelineIT {
                 assertThat(jdbcTemplate.queryForObject(
                                 "SELECT error_code FROM publications WHERE id = ?", String.class, publicationId))
                         .isEqualTo("rate_limited");
+                assertThat(jdbcTemplate.queryForObject(
+                                "SELECT attempts FROM publications WHERE id = ?", Integer.class, publicationId))
+                        .isZero();
+                assertThat(jdbcTemplate.queryForObject(
+                                "SELECT count(*) FROM publication_attempts WHERE publication_id = ?",
+                                Integer.class,
+                                publicationId))
+                        .isZero();
             });
 
             jdbcTemplate.update(

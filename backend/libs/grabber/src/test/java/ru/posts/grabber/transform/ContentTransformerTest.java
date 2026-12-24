@@ -156,6 +156,58 @@ class ContentTransformerTest {
     }
 
     @Test
+    @DisplayName("strip links removes source URLs; attribution permalink is added afterwards")
+    void stripLinksKeepsSourceAttributionUrl() {
+        Map<String, Object> config = GrabberConfigSupport.withDefaults(Map.of(
+                "transform",
+                Map.of("strip_all_links", true),
+                "attribution",
+                Map.of("enabled", true, "template", "Источник: {source_name} — {source_url}")));
+        MacroExpander.Context ctx = MacroExpander.Context.of("Новости", "-123", "wall-123_9");
+        ContentTransformer.TransformResult transformed = ContentTransformer.transform(
+                "Смотрите clck.ru/3WeiDW и https://example.com/page и «Путешествуем.РФ»",
+                List.of(Map.of("type", "link", "url", "https://example.com/page"), Map.of("type", "photo")),
+                config,
+                ctx);
+        assertThat(transformed.text())
+                .doesNotContain("clck.ru")
+                .doesNotContain("example.com")
+                .doesNotContain("Путешествуем")
+                .contains("Смотрите");
+        assertThat(transformed.attachments()).extracting(a -> a.get("type")).containsExactly("photo");
+
+        String published = ContentTransformer.withAttribution(
+                transformed.text(), config, "Новости района", "https://vk.com/wall-123_9");
+        assertThat(published).contains("https://vk.com/wall-123_9");
+        assertThat(published).contains("Источник: Новости района");
+        assertThat(published).doesNotContain("clck.ru").doesNotContain("example.com/page");
+    }
+
+    @Test
+    void stripLinksThenLinkToSourceKeepsGrabberPermalink() {
+        Map<String, Object> config = GrabberConfigSupport.withDefaults(Map.of(
+                "transform", Map.of("strip_all_links", true, "link_to_source", true),
+                "attribution", Map.of("enabled", true, "template", "Источник: {source_name}")));
+        MacroExpander.Context ctx = MacroExpander.Context.of("Новости", "-1", "wall-1_2");
+        ContentTransformer.TransformResult transformed =
+                ContentTransformer.transform("Текст https://spam.example/x", List.of(), config, ctx);
+        assertThat(transformed.text()).doesNotContain("spam.example");
+        assertThat(transformed.text()).contains("https://vk.com/wall-1_2");
+    }
+
+    @Test
+    void stripMentionsRemovesVkWikiMentions() {
+        Map<String, Object> config =
+                GrabberConfigSupport.withDefaults(Map.of("transform", Map.of("strip_mentions", true)));
+        String text = ContentTransformer.transform("Привет [id1|Иван] и [club2|Клуб], @admin", config);
+        assertThat(text)
+                .doesNotContain("[id1|Иван]")
+                .doesNotContain("[club2|Клуб]")
+                .doesNotContain("@admin");
+        assertThat(text).contains("Привет");
+    }
+
+    @Test
     void linkToSourceDoesNotDuplicateAttributionUrl() {
         Map<String, Object> config = GrabberConfigSupport.withDefaults(Map.of(
                 "transform", Map.of("link_to_source", true),

@@ -14,6 +14,7 @@ dependencies {
     implementation(project(":libs:social-inbound"))
     implementation(project(":libs:antispam"))
     implementation(project(":libs:social-vk"))
+    implementation(project(":libs:ratelimit"))
 
     implementation(libs.spring.boot.starter.web)
     implementation(libs.spring.boot.starter.data.jpa)

@@ -18,6 +18,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
+import ru.posts.persistence.jdbc.AccountMediaCacheJdbc;
 import ru.posts.persistence.jdbc.ChannelMediaCacheJdbc;
 import ru.posts.persistence.jdbc.MediaAssetLoadJdbc;
 import ru.posts.persistence.jdbc.PublicationClaim;
@@ -52,6 +53,7 @@ public class MediaPublishSupport {
 
     private final MediaAssetLoadJdbc mediaAssetLoadJdbc;
     private final ChannelMediaCacheJdbc channelMediaCacheJdbc;
+    private final AccountMediaCacheJdbc accountMediaCacheJdbc;
     private final ObjectMapper objectMapper;
     private final ObjectProvider<S3Client> s3Client;
     private final PublisherS3Properties s3Properties;
@@ -59,15 +61,19 @@ public class MediaPublishSupport {
     public MediaPublishSupport(
             MediaAssetLoadJdbc mediaAssetLoadJdbc,
             ChannelMediaCacheJdbc channelMediaCacheJdbc,
+            AccountMediaCacheJdbc accountMediaCacheJdbc,
             ObjectMapper objectMapper,
             ObjectProvider<S3Client> s3Client,
             PublisherS3Properties s3Properties) {
         this.mediaAssetLoadJdbc = mediaAssetLoadJdbc;
         this.channelMediaCacheJdbc = channelMediaCacheJdbc;
+        this.accountMediaCacheJdbc = accountMediaCacheJdbc;
         this.objectMapper = objectMapper;
         this.s3Client = s3Client;
         this.s3Properties = s3Properties;
     }
+
+    public record EnrichResult(PostVariantContent content, boolean usedAccountCachedMedia) {}
 
     /** Options + fingerprint only (safe for findExisting / UNKNOWN_OUTCOME). */
     public PostVariantContent withOptionsMeta(PublicationClaim claim, PostVariantContent base) {
@@ -85,9 +91,18 @@ public class MediaPublishSupport {
 
     public PostVariantContent enrich(
             PublicationClaim claim, PostVariantContent base, SocialAdapter adapter, ChannelContext ctx) {
+        return enrichDetailed(claim, base, adapter, ctx, true).content();
+    }
+
+    public EnrichResult enrichDetailed(
+            PublicationClaim claim,
+            PostVariantContent base,
+            SocialAdapter adapter,
+            ChannelContext ctx,
+            boolean allowAccountCache) {
         PostVariantContent withMeta = withOptionsMeta(claim, base);
         if ("story".equals(claim.contentKind())) {
-            return enrichStory(claim, withMeta);
+            return new EnrichResult(enrichStory(claim, withMeta), false);
         }
         Map<String, Object> meta = new LinkedHashMap<>(withMeta.meta());
 
@@ -95,15 +110,27 @@ public class MediaPublishSupport {
         List<MediaAssetRef> assets = loadAssets(claim.workspaceId(), mediaIds);
         List<String> attachments = new ArrayList<>();
         List<MediaAssetRef> pendingUpload = new ArrayList<>();
+        boolean usedAccountCachedMedia = false;
+        UUID socialAccountId = ctx == null ? null : ctx.socialAccountId();
 
         for (MediaAssetRef asset : assets) {
-            Optional<ChannelMediaCacheJdbc.CachedMedia> cached =
-                    channelMediaCacheJdbc.find(claim.channelId(), UUID.fromString(asset.id()));
-            if (cached.isPresent()) {
-                attachments.add(cached.get().remoteRef());
-            } else {
-                pendingUpload.add(asset);
+            UUID assetId = UUID.fromString(asset.id());
+            Optional<ChannelMediaCacheJdbc.CachedMedia> channelCached =
+                    channelMediaCacheJdbc.find(claim.channelId(), assetId);
+            if (channelCached.isPresent()) {
+                attachments.add(channelCached.get().remoteRef());
+                continue;
             }
+            if (allowAccountCache && socialAccountId != null && accountMediaCacheJdbc != null) {
+                Optional<AccountMediaCacheJdbc.CachedMedia> accountCached =
+                        accountMediaCacheJdbc.find(socialAccountId, assetId);
+                if (accountCached.isPresent()) {
+                    attachments.add(accountCached.get().remoteRef());
+                    usedAccountCachedMedia = true;
+                    continue;
+                }
+            }
+            pendingUpload.add(asset);
         }
 
         boolean inlineMediaPublish =
@@ -118,17 +145,18 @@ public class MediaPublishSupport {
                 meta.put(PostVariantMeta.MEDIA, pendingWithBytes);
             }
         } else {
+            Instant expires = Instant.now().plus(7, ChronoUnit.DAYS);
             for (MediaAssetRef asset : pendingUpload) {
                 MediaAssetRef withBytes = ensureBytes(asset);
                 RemoteMediaRef remote = adapter.uploadMedia(ctx, withBytes);
                 if (remote != null && remote.attachmentId() != null) {
                     attachments.add(remote.attachmentId());
-                    channelMediaCacheJdbc.upsert(
-                            claim.channelId(),
-                            UUID.fromString(asset.id()),
-                            remote.attachmentId(),
-                            remote.kind() == null ? "other" : normalizeCacheKind(remote.kind()),
-                            Instant.now().plus(7, ChronoUnit.DAYS));
+                    String kind = remote.kind() == null ? "other" : normalizeCacheKind(remote.kind());
+                    UUID assetId = UUID.fromString(asset.id());
+                    channelMediaCacheJdbc.upsert(claim.channelId(), assetId, remote.attachmentId(), kind, expires);
+                    if (allowAccountCache && socialAccountId != null && accountMediaCacheJdbc != null) {
+                        accountMediaCacheJdbc.upsert(socialAccountId, assetId, remote.attachmentId(), kind, expires);
+                    }
                 }
             }
         }
@@ -139,7 +167,17 @@ public class MediaPublishSupport {
         if (!attachments.isEmpty()) {
             meta.put(PostVariantMeta.ATTACHMENTS, attachments);
         }
-        return withMeta.withMeta(meta);
+        return new EnrichResult(withMeta.withMeta(meta), usedAccountCachedMedia);
+    }
+
+    /** Drops account-level cache rows so the next enrich uploads into the target group. */
+    public void dropAccountCache(PublicationClaim claim, ChannelContext ctx) {
+        if (claim == null || ctx == null || ctx.socialAccountId() == null || accountMediaCacheJdbc == null) {
+            return;
+        }
+        for (UUID mediaId : parseMediaIds(claim.mediaIdsJson())) {
+            accountMediaCacheJdbc.delete(ctx.socialAccountId(), mediaId);
+        }
     }
 
     /**

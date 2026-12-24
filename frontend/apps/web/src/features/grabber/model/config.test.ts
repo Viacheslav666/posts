@@ -33,6 +33,7 @@ describe('grabber config helpers', () => {
       sourceIdsText: '-100',
       userResponsibilityAccepted: true,
       excludeLinks: true,
+      stripAllLinks: true,
       skipIfHomoglyphs: true,
       skipIfCaps: true,
       skipIfNoPhoto: true,
@@ -74,6 +75,9 @@ describe('grabber config helpers', () => {
     });
 
     expect(restored.excludeLinks).toBe(true);
+    expect(restored.stripAllLinks).toBe(true);
+    expect(config.filters).toMatchObject({ exclude_links: true });
+    expect(config.transform).toMatchObject({ strip_all_links: true, strip_links: true });
     expect(restored.skipIfHomoglyphs).toBe(true);
     expect(restored.skipIfNoPhoto).toBe(true);
     expect(restored.skipIfHasPoll).toBe(true);

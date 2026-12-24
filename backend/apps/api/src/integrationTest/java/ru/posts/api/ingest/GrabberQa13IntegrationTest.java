@@ -215,6 +215,45 @@ class GrabberQa13IntegrationTest {
                 .isTrue();
     }
 
+    @Test
+    @DisplayName("QA-13: exclude_links catches bare clck.ru, IDN .РФ and link attachments")
+    void excludeLinksBareAndIdn() throws Exception {
+        Fixture fx = bootstrap();
+        stubVkWall(
+                """
+                {"response":{"count":3,"items":[
+                  {"id":401,"owner_id":-123,"text":"Маршрут: «Путешествуем.РФ» и clck.ru/3WeiDW","marked_as_ads":0,"attachments":[]},
+                  {"id":402,"owner_id":-123,"text":"конец.Начало без ссылки","marked_as_ads":0,"attachments":[]},
+                  {"id":403,"owner_id":-123,"text":"карточка","marked_as_ads":0,"attachments":[{"type":"link","link":{"url":"https://example.com","title":"Ex"}}]}
+                ]}}
+                """);
+        JsonNode rule = createActiveRule(
+                fx,
+                Map.of(
+                        "sourceIds",
+                        List.of("-123"),
+                        "scanIntervalMinutes",
+                        15,
+                        "filters",
+                        Map.of("exclude_ads", false, "exclude_reposts", false, "exclude_links", true)));
+        UUID ruleId = UUID.fromString(rule.get("id").asText());
+        runProcessor.process(ruleId, null, "manual", "qa13-links");
+        List<GrabberItemEntity> items = itemRepository.findByRuleIdOrderByDetectedAtDesc(ruleId);
+        assertThat(items).hasSize(3);
+        assertThat(items.stream()
+                        .filter(i -> i.getRemotePostId().endsWith("_401")
+                                || i.getRemotePostId().endsWith("_403"))
+                        .allMatch(
+                                i -> "filtered_out".equals(i.getStatus()) && "exclude_links".equals(i.getSkipReason())))
+                .isTrue();
+        GrabberItemEntity kept = items.stream()
+                .filter(i -> i.getRemotePostId().endsWith("_402"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(kept.getStatus()).isEqualTo("pending_moderation");
+        assertThat(kept.getSkipReason()).isNull();
+    }
+
     private void stubVkWall(String body) {
         wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/method/wall.get"))
                 .willReturn(aResponse()

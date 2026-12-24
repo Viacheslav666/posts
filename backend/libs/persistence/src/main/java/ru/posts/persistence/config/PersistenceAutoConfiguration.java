@@ -13,6 +13,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
+import ru.posts.persistence.jdbc.AccountMediaCacheJdbc;
 import ru.posts.persistence.jdbc.AnalyticsPostsAggJdbc;
 import ru.posts.persistence.jdbc.AntispamLogJdbc;
 import ru.posts.persistence.jdbc.AutomationRuleClaimJdbc;
@@ -101,6 +102,12 @@ public class PersistenceAutoConfiguration {
     @ConditionalOnMissingBean(ChannelMediaCacheJdbc.class)
     ChannelMediaCacheJdbc channelMediaCacheJdbc(DataSource dataSource) {
         return new ChannelMediaCacheJdbc(JdbcClient.create(dataSource));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(AccountMediaCacheJdbc.class)
+    AccountMediaCacheJdbc accountMediaCacheJdbc(DataSource dataSource) {
+        return new AccountMediaCacheJdbc(JdbcClient.create(dataSource));
     }
 
     @Bean
