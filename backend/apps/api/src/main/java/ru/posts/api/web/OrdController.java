@@ -269,6 +269,35 @@ public class OrdController {
         return ordService.listCreatives(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, provider, status);
     }
 
+    @GetMapping("/workspaces/{workspaceId}/ord/marked-posts")
+    @Operation(operationId = "ordMarkedPostsList", summary = "Registry of marked posts with ERID and autodelete status")
+    @ApiResponse(responseCode = "200", description = "Marked posts page")
+    public CursorPage.OrdMarkedPostPage listMarkedPosts(
+            @PathVariable UUID workspaceId,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String markingStatus,
+            @RequestParam(required = false) String autoDeleteStatus,
+            @RequestParam(required = false) UUID channelId) {
+        return ordService.listMarkedPosts(
+                SecurityAuthSupport.requirePrincipal().userId(),
+                workspaceId,
+                q,
+                markingStatus,
+                autoDeleteStatus,
+                channelId);
+    }
+
+    @GetMapping("/workspaces/{workspaceId}/ord/dadata/party")
+    @Operation(operationId = "ordDadataPartyLookup", summary = "Lookup party requisites by INN via DaData proxy")
+    @ApiResponse(
+            responseCode = "200",
+            description = "Lookup result; available=false when DaData key is missing",
+            content = @Content(schema = @Schema(implementation = OrdDtos.OrdDadataPartyLookupResponse.class)))
+    public OrdDtos.OrdDadataPartyLookupResponse lookupParty(@PathVariable UUID workspaceId, @RequestParam String inn) {
+        return ordService.lookupPartyByInn(
+                SecurityAuthSupport.requirePrincipal().userId(), workspaceId, inn);
+    }
+
     @PostMapping("/ord/erid/check")
     @Operation(operationId = "ordEridCheck", summary = "Check ERID status in ORD provider")
     @ApiResponse(

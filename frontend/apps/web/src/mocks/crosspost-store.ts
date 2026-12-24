@@ -331,6 +331,9 @@ export function createCrosspostRule(
   if (targetIds.length === 0) {
     return { status: 400, code: 'validation_failed', detail: 'At least one target required' };
   }
+  if (new Set(targetIds).size !== targetIds.length) {
+    return { status: 400, code: 'validation_failed', detail: 'Target channels must be unique' };
+  }
 
   const targets: CrosspostTarget[] = [];
   for (const req of body.targets ?? []) {
@@ -388,6 +391,10 @@ export function patchCrosspostRule(
   let targets = rule.targets;
   if (body.targets) {
     const next: CrosspostTarget[] = [];
+    const patchTargetIds = body.targets.map((req) => req.targetChannelId);
+    if (new Set(patchTargetIds).size !== patchTargetIds.length) {
+      return { status: 400, code: 'validation_failed', detail: 'Target channels must be unique' };
+    }
     for (const req of body.targets) {
       const channel = getChannel(req.targetChannelId);
       if (!channel) {

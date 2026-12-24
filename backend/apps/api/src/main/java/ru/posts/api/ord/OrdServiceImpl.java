@@ -20,11 +20,13 @@ import ru.posts.api.auth.ClientRequestContext;
 import ru.posts.api.channel.WorkspaceTokenVault;
 import ru.posts.api.error.ApiException;
 import ru.posts.api.error.ProblemCodes;
+import ru.posts.api.ord.dadata.DadataPartyClient;
 import ru.posts.api.web.dto.common.CursorPage;
 import ru.posts.api.web.dto.ord.OrdDtos;
 import ru.posts.api.workspace.AuditRecorder;
 import ru.posts.api.workspace.WorkspaceAccessService;
 import ru.posts.common.uuid.UuidV7;
+import ru.posts.ord.api.AdMarkingDefaults;
 import ru.posts.ord.api.CreativeRegistrationResult;
 import ru.posts.ord.api.EridCheckResult;
 import ru.posts.ord.api.OrdApiException;
@@ -34,6 +36,7 @@ import ru.posts.ord.api.OrdCredentials;
 import ru.posts.ord.api.OrdErrorClass;
 import ru.posts.ord.api.OrdPersonRequest;
 import ru.posts.ord.api.OrdProvider;
+import ru.posts.ord.api.OrgTypes;
 import ru.posts.ord.reporting.OrdPlatformService;
 import ru.posts.ord.reporting.OrdReportResult;
 import ru.posts.ord.reporting.OrdReportRunner;
@@ -49,6 +52,7 @@ import ru.posts.persistence.entity.OrdPlatformEntity;
 import ru.posts.persistence.entity.OutboxEntity;
 import ru.posts.persistence.entity.PostEntity;
 import ru.posts.persistence.entity.PostVariantEntity;
+import ru.posts.persistence.jdbc.OrdMarkedPostRegistryJdbc;
 import ru.posts.persistence.repository.OrdConnectionRepository;
 import ru.posts.persistence.repository.OrdContractRepository;
 import ru.posts.persistence.repository.OrdContractorRepository;
@@ -88,6 +92,8 @@ public class OrdServiceImpl implements OrdService {
     private final OutboxRepository outboxRepository;
     private final OrdReportRunner reportRunner;
     private final OrdPlatformService platformService;
+    private final OrdMarkedPostRegistryJdbc markedPostRegistryJdbc;
+    private final DadataPartyClient dadataPartyClient;
 
     public OrdServiceImpl(
             WorkspaceAccessService access,
@@ -108,7 +114,9 @@ public class OrdServiceImpl implements OrdService {
             ObjectMapper objectMapper,
             OutboxRepository outboxRepository,
             OrdReportRunner reportRunner,
-            OrdPlatformService platformService) {
+            OrdPlatformService platformService,
+            OrdMarkedPostRegistryJdbc markedPostRegistryJdbc,
+            DadataPartyClient dadataPartyClient) {
         this.access = access;
         this.tokenVault = tokenVault;
         this.auditRecorder = auditRecorder;
@@ -128,6 +136,8 @@ public class OrdServiceImpl implements OrdService {
         this.outboxRepository = outboxRepository;
         this.reportRunner = reportRunner;
         this.platformService = platformService;
+        this.markedPostRegistryJdbc = markedPostRegistryJdbc;
+        this.dadataPartyClient = dadataPartyClient;
     }
 
     @Override
@@ -294,6 +304,7 @@ public class OrdServiceImpl implements OrdService {
             throw new ApiException(
                     HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.AD_INN_INVALID, "INN must be 10 or 12 digits");
         }
+        requireContractorFields(request.orgType(), request.inn(), request.kpp(), request.name(), request.address());
         String kpp = request.kpp() == null ? "" : request.kpp().trim();
         contractorRepository
                 .findByWorkspaceIdAndInnAndKpp(workspaceId, request.inn().trim(), kpp)
@@ -372,6 +383,8 @@ public class OrdServiceImpl implements OrdService {
         if (request.address() != null) {
             entity.setAddress(blankToNull(request.address()));
         }
+        requireContractorFields(
+                entity.getOrgType(), entity.getInn(), entity.getKpp(), entity.getName(), entity.getAddress());
         entity.setUpdatedAt(Instant.now());
         contractorRepository.save(entity);
         auditRecorder.record(
@@ -400,6 +413,14 @@ public class OrdServiceImpl implements OrdService {
             UUID userId, UUID workspaceId, OrdDtos.CreateOrdContractRequest request, ClientRequestContext ctx) {
         access.requirePermission(workspaceId, userId, "ord.contractors.manage");
         requireContractor(workspaceId, request.contractorId());
+        if (request.amount() == null || request.amount().signum() < 0) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.ORD_VALIDATION_FAILED, "amount is required");
+        }
+        if (!Boolean.TRUE.equals(request.selfPromo()) && request.dateStart() == null) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.ORD_VALIDATION_FAILED, "dateStart is required");
+        }
         contractRepository
                 .findByWorkspaceIdAndProviderAndExternalId(
                         workspaceId, request.provider().name(), request.externalId())
@@ -917,6 +938,35 @@ public class OrdServiceImpl implements OrdService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public CursorPage.OrdMarkedPostPage listMarkedPosts(
+            UUID userId, UUID workspaceId, String q, String markingStatus, String autoDeleteStatus, UUID channelId) {
+        access.requirePermission(workspaceId, userId, "ord.view");
+        String query = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
+        List<OrdDtos.OrdMarkedPostRow> items = markedPostRegistryJdbc.list(workspaceId).stream()
+                .map(this::toMarkedPostRow)
+                .filter(row ->
+                        markingStatus == null || markingStatus.isBlank() || markingStatus.equals(row.markingStatus()))
+                .filter(row -> autoDeleteStatus == null
+                        || autoDeleteStatus.isBlank()
+                        || autoDeleteStatus.equals(row.autoDeleteStatus()))
+                .filter(row -> channelId == null || channelId.equals(row.channelId()))
+                .filter(row -> query.isEmpty() || matchesMarkedPost(row, query))
+                .toList();
+        return new CursorPage.OrdMarkedPostPage(items, null, false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public OrdDtos.OrdDadataPartyLookupResponse lookupPartyByInn(UUID userId, UUID workspaceId, String inn) {
+        access.requirePermission(workspaceId, userId, "ord.view");
+        if (inn == null || inn.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "inn is required");
+        }
+        return dadataPartyClient.lookup(inn);
+    }
+
+    @Override
     public OrdDtos.OrdEridCheckResponse checkErid(
             UUID userId, OrdDtos.OrdEridCheckRequest request, ClientRequestContext ctx) {
         access.requirePermission(request.workspaceId(), userId, "ord.view");
@@ -1221,5 +1271,97 @@ public class OrdServiceImpl implements OrdService {
             return null;
         }
         return value.trim();
+    }
+
+    private void requireContractorFields(String orgType, String inn, String kpp, String name, String address) {
+        if (name == null || name.isBlank()) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.ORD_VALIDATION_FAILED, "name is required");
+        }
+        if (orgType == null || orgType.isBlank() || !OrgTypes.isSupported(orgType)) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.ORD_VALIDATION_FAILED, "Unsupported orgType");
+        }
+        if (address == null || address.isBlank()) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.ORD_VALIDATION_FAILED, "address is required");
+        }
+        String digits = inn == null ? "" : inn.trim();
+        if (OrgTypes.isPhysicalLike(orgType) && digits.length() != 12) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.AD_INN_INVALID, "physical/IP require 12-digit INN");
+        }
+        if (OrgTypes.JURIDICAL.equals(orgType) && digits.length() != 10) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.AD_INN_INVALID, "juridical requires 10-digit INN");
+        }
+        if (OrgTypes.JURIDICAL.equals(orgType) && (kpp == null || kpp.isBlank())) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    ProblemCodes.ORD_VALIDATION_FAILED,
+                    "KPP is required for juridical");
+        }
+    }
+
+    private OrdDtos.OrdMarkedPostRow toMarkedPostRow(OrdMarkedPostRegistryJdbc.MarkedPostRow row) {
+        Instant publishedAt = row.publishedAt() != null ? row.publishedAt() : row.displayStartedAt();
+        int days =
+                row.displayPeriodDays() > 0 ? row.displayPeriodDays() : AdMarkingDefaults.DEFAULT_DISPLAY_PERIOD_DAYS;
+        Instant autoDeleteAt = null;
+        if (row.autoDeleteAfterPeriod() && publishedAt != null) {
+            autoDeleteAt = publishedAt.plusSeconds(days * AdMarkingDefaults.SECONDS_PER_DAY);
+        }
+        return new OrdDtos.OrdMarkedPostRow(
+                row.creativeId(),
+                row.postId(),
+                row.publicationId(),
+                row.channelId(),
+                row.channelTitle(),
+                row.network(),
+                row.erid(),
+                row.markingStatus(),
+                row.advertiserName(),
+                row.advertiserInn(),
+                row.provider() == null ? null : OrdDtos.OrdProviderCode.valueOf(row.provider()),
+                publishedAt,
+                row.autoDeleteAfterPeriod(),
+                days,
+                autoDeleteAt,
+                resolveAutoDeleteStatus(row, autoDeleteAt),
+                row.displayEndedAt());
+    }
+
+    private static String resolveAutoDeleteStatus(OrdMarkedPostRegistryJdbc.MarkedPostRow row, Instant autoDeleteAt) {
+        if (!row.autoDeleteAfterPeriod()) {
+            return "skipped";
+        }
+        if (row.displayEndedAt() != null || "succeeded".equals(row.deleteActionState())) {
+            return "deleted";
+        }
+        if ("failed_permanent".equals(row.deleteActionState()) || "failed_retryable".equals(row.deleteActionState())) {
+            return "failed";
+        }
+        if (row.deleteActionState() != null) {
+            return "scheduled";
+        }
+        if (row.publishedAt() == null && row.displayStartedAt() == null) {
+            return "not_published";
+        }
+        if (autoDeleteAt != null && autoDeleteAt.isBefore(Instant.now())) {
+            return "due";
+        }
+        return "pending";
+    }
+
+    private static boolean matchesMarkedPost(OrdDtos.OrdMarkedPostRow row, String query) {
+        return containsIgnoreCase(row.erid(), query)
+                || containsIgnoreCase(row.channelTitle(), query)
+                || containsIgnoreCase(row.advertiserName(), query)
+                || containsIgnoreCase(row.advertiserInn(), query)
+                || containsIgnoreCase(row.network(), query);
+    }
+
+    private static boolean containsIgnoreCase(String value, String query) {
+        return value != null && value.toLowerCase(Locale.ROOT).contains(query);
     }
 }

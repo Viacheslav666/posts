@@ -165,6 +165,8 @@ ACTION: dict[str, str | None] = {
     "ordReportsList": "ord.view",
     "ordReportsExport": "ord.view",
     "ordCreativesList": "ord.view",
+    "ordMarkedPostsList": "ord.view",
+    "ordDadataPartyLookup": "ord.view",
     "ordEridCheck": "ord.view",
     "ordInvoicesDelete": "ord.reports.run",
     "analyticsPostsGet": "analytics.view",
@@ -391,6 +393,8 @@ IMPLEMENTED = {
     "ordReportsList",
     "ordReportsExport",
     "ordCreativesList",
+    "ordMarkedPostsList",
+    "ordDadataPartyLookup",
     "ordEridCheck",
     "ordInvoicesDelete",
     "ingestRulesList",
@@ -545,6 +549,8 @@ WORKSPACE_QUERY_OPS = {
     "channelSetsCreate",
     "ordReportsRun",
     "ordCreativesList",
+    "ordMarkedPostsList",
+    "ordDadataPartyLookup",
     "ingestPreview",
     "storiesBatch",
 }
@@ -552,6 +558,7 @@ WORKSPACE_QUERY_OPS = {
 # Extra query params beyond workspaceId (probe fixtures / required OpenAPI params).
 EXTRA_QUERY = {
     "ingestItemsExport": {"format": "csv"},
+    "ordDadataPartyLookup": {"inn": "7707083893"},
 }
 
 

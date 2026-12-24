@@ -10,7 +10,6 @@ export type NavIcon =
   | 'calendar'
   | 'inbox'
   | 'messenger'
-  | 'create-post'
   | 'create-story'
   | 'posts'
   | 'stories'
@@ -45,6 +44,8 @@ export type NavItem = NavNode & {
   badge?: NavBadgeKey;
   testId?: string;
   children?: NavNode[];
+  /** Bottom block: automations and media sit under the main sections. */
+  placement?: 'main' | 'bottom';
 };
 
 export type NavAccess = {
@@ -120,7 +121,6 @@ export function buildNav(workspaceId: string): NavItem[] {
   const posts = path(workspaceId, '/posts');
   const stories = path(workspaceId, '/stories');
   const grabber = path(workspaceId, '/automations/grabber');
-  const suggest = path(workspaceId, '/automations/suggest');
   const antispam = path(workspaceId, '/automations/antispam');
   const crosspost = path(workspaceId, '/automations/crosspost');
   const ord = path(workspaceId, '/ord');
@@ -190,46 +190,6 @@ export function buildNav(workspaceId: string): NavItem[] {
       ],
     },
     {
-      id: 'create-post',
-      label: 'Создать пост',
-      href: path(workspaceId, '/posts/new'),
-      priority: 'p0',
-      icon: 'create-post',
-      permission: 'posts.view',
-      synonyms: ['новый пост', 'написать'],
-      children: [
-        {
-          id: 'post-now',
-          label: 'Пост сейчас',
-          href: path(workspaceId, '/posts/new'),
-          permission: 'posts.create',
-          synonyms: ['опубликовать'],
-        },
-        {
-          id: 'post-schedule',
-          label: 'Запланировать пост',
-          href: path(workspaceId, '/posts/new'),
-          permission: 'posts.schedule',
-          synonyms: ['отложить пост'],
-        },
-        { id: 'post-drafts', label: 'Черновики', href: `${posts}?status=draft`, permission: 'posts.view', synonyms: ['draft'] },
-        {
-          id: 'post-templates',
-          label: 'Шаблоны',
-          href: soon(workspaceId, 'post-templates'),
-          permission: 'posts.view',
-          synonyms: ['шаблон поста'],
-        },
-        {
-          id: 'post-history',
-          label: 'История публикаций',
-          href: `${posts}?status=published`,
-          permission: 'posts.view',
-          synonyms: ['опубликованные посты'],
-        },
-      ],
-    },
-    {
       id: 'create-story',
       label: 'Создать историю',
       href: path(workspaceId, '/stories/new'),
@@ -282,8 +242,22 @@ export function buildNav(workspaceId: string): NavItem[] {
       priority: 'p0',
       icon: 'posts',
       permission: 'posts.view',
-      synonyms: ['публикации', 'posts'],
+      synonyms: ['публикации', 'posts', 'создать пост', 'новый пост', 'написать'],
       children: [
+        {
+          id: 'posts-create',
+          label: 'Создать пост',
+          href: path(workspaceId, '/posts/new'),
+          permission: 'posts.create',
+          synonyms: ['новый пост', 'написать', 'опубликовать'],
+        },
+        {
+          id: 'posts-schedule',
+          label: 'Запланировать пост',
+          href: path(workspaceId, '/posts/new'),
+          permission: 'posts.schedule',
+          synonyms: ['отложить пост'],
+        },
         { id: 'posts-all', label: 'Все посты', href: posts, permission: 'posts.view' },
         { id: 'posts-scheduled', label: 'Запланированные', href: `${posts}?status=scheduled`, permission: 'posts.view' },
         { id: 'posts-published', label: 'Опубликованные', href: `${posts}?status=published`, permission: 'posts.view' },
@@ -318,23 +292,27 @@ export function buildNav(workspaceId: string): NavItem[] {
       ],
     },
     {
-      id: 'communities',
-      label: 'Мои сообщества',
-      href: soon(workspaceId, 'communities'),
+      id: 'channels',
+      label: 'Группы',
+      href: path(workspaceId, '/channels'),
       priority: 'p0',
-      icon: 'communities',
+      icon: 'channels',
       permission: 'channels.view',
-      synonyms: ['сообщества', 'группы'],
+      synonyms: ['каналы', 'подключения', 'channels', 'сообщества', 'мои сообщества', 'группы'],
       children: [
-        { id: 'communities-table', label: 'Все сообщества', href: soon(workspaceId, 'communities-table'), synonyms: ['таблица'] },
-        { id: 'communities-grid', label: 'Плитка', href: soon(workspaceId, 'communities-grid'), synonyms: ['иконки'] },
+        { id: 'channels-list', label: 'Список групп', href: path(workspaceId, '/channels'), permission: 'channels.view' },
         {
-          id: 'communities-stats',
-          label: 'Агрегаты и динамика',
-          href: soon(workspaceId, 'communities-stats'),
-          synonyms: ['динамика'],
+          id: 'channels-connect',
+          label: 'Подключения',
+          href: path(workspaceId, '/channels/connect'),
+          permission: 'channels.manage',
         },
-        { id: 'communities-export', label: 'Экспорт', href: soon(workspaceId, 'communities-export') },
+        {
+          id: 'channels-settings',
+          label: 'Настройки',
+          href: soon(workspaceId, 'channels-settings'),
+          permission: 'channels.manage',
+        },
       ],
     },
     {
@@ -376,6 +354,7 @@ export function buildNav(workspaceId: string): NavItem[] {
       permission: 'automations.view',
       testId: 'nav-automations-group',
       synonyms: ['автоматизация', 'сценарии'],
+      placement: 'bottom',
       children: [
         {
           id: 'automations-scenarios',
@@ -403,14 +382,6 @@ export function buildNav(workspaceId: string): NavItem[] {
           href: grabber,
           permission: 'automations.view',
           synonyms: ['grabber'],
-        },
-        {
-          id: 'automations-suggest',
-          label: 'Предложка',
-          href: suggest,
-          permission: 'automations.view',
-          flag: 'suggest',
-          synonyms: ['предложка'],
         },
         {
           id: 'automations-antispam',
@@ -441,30 +412,6 @@ export function buildNav(workspaceId: string): NavItem[] {
         { id: 'grabber-sources', label: 'Источники', href: `${grabber}?tab=rules`, permission: 'automations.view' },
         { id: 'grabber-jobs', label: 'Задания', href: `${grabber}?tab=queue`, permission: 'automations.view' },
         { id: 'grabber-results', label: 'Результаты', href: `${grabber}?tab=queue`, permission: 'automations.view' },
-      ],
-    },
-    {
-      id: 'suggest',
-      label: 'Предложка',
-      href: suggest,
-      priority: 'p1',
-      icon: 'suggest',
-      permission: 'automations.view',
-      flag: 'suggest',
-      badge: 'suggest',
-      testId: 'nav-automations-suggest',
-      synonyms: ['предложка', 'suggest', 'модерация'],
-      children: [
-        { id: 'suggest-new', label: 'Новые', href: suggest, permission: 'automations.view', synonyms: ['новые предложения'] },
-        {
-          id: 'suggest-moderation',
-          label: 'На модерации',
-          href: suggest,
-          permission: 'automations.view',
-          synonyms: ['модерация'],
-        },
-        { id: 'suggest-rejected', label: 'Отклонённые', href: suggest, permission: 'automations.view' },
-        { id: 'suggest-settings', label: 'Настройки', href: suggest, permission: 'automations.manage' },
       ],
     },
     {
@@ -561,36 +508,13 @@ export function buildNav(workspaceId: string): NavItem[] {
       ],
     },
     {
-      id: 'channels',
-      label: 'Группы',
-      href: path(workspaceId, '/channels'),
-      priority: 'p1',
-      icon: 'channels',
-      permission: 'channels.view',
-      synonyms: ['каналы', 'подключения', 'channels'],
-      children: [
-        { id: 'channels-list', label: 'Список групп', href: path(workspaceId, '/channels'), permission: 'channels.view' },
-        {
-          id: 'channels-connect',
-          label: 'Подключения',
-          href: path(workspaceId, '/channels/connect'),
-          permission: 'channels.manage',
-        },
-        {
-          id: 'channels-settings',
-          label: 'Настройки',
-          href: soon(workspaceId, 'channels-settings'),
-          permission: 'channels.manage',
-        },
-      ],
-    },
-    {
       id: 'media',
       label: 'Медиатека',
       href: path(workspaceId, '/media'),
       priority: 'p1',
       icon: 'media',
       permission: 'media.view',
+      placement: 'bottom',
       synonyms: ['файлы', 'медиа', 'media'],
       children: [
         { id: 'media-files', label: 'Файлы', href: path(workspaceId, '/media'), permission: 'media.view' },
@@ -682,6 +606,10 @@ export function buildNav(workspaceId: string): NavItem[] {
   ];
 }
 
+function isSoonHref(href: string): boolean {
+  return href.includes('/soon/');
+}
+
 function nodeAllowed(node: NavNode, access: NavAccess): boolean {
   if (node.flag && !access.flags[node.flag]) {
     return false;
@@ -695,10 +623,12 @@ function nodeAllowed(node: NavNode, access: NavAccess): boolean {
 export function filterNav(items: NavItem[], access: NavAccess): NavItem[] {
   const visible: NavItem[] = [];
   for (const item of items) {
-    if (!nodeAllowed(item, access)) {
+    if (!nodeAllowed(item, access) || isSoonHref(item.href)) {
       continue;
     }
-    const children = (item.children ?? []).filter((child) => nodeAllowed(child, access));
+    const children = (item.children ?? []).filter(
+      (child) => nodeAllowed(child, access) && !isSoonHref(child.href),
+    );
     if (item.children && item.children.length > 0 && children.length === 0) {
       continue;
     }
@@ -846,7 +776,7 @@ export function requestCreateWorkspace(): void {
   window.dispatchEvent(new Event(OPEN_CREATE_WORKSPACE_EVENT));
 }
 
-/** Longest matching path wins so /posts/new highlights «Создать пост», not «Посты». */
+/** Longest matching path wins so nested routes highlight the owning section. */
 export function activeItemId(items: NavItem[], pathname: string): string | null {
   let best: { id: string; length: number } | null = null;
   for (const item of items) {

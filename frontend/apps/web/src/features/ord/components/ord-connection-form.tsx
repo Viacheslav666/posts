@@ -25,7 +25,10 @@ import {
   useTestOrdConnection,
   useUpsertOrdConnection,
 } from '../hooks/use-ord-queries';
+import { isOrdOrgType } from '../lib/org-types';
 import { VAT_RATES } from '../lib/vat-calculator';
+import { DadataFillButton } from './dadata-fill-button';
+import { OrgTypeSelect } from './org-type-select';
 import {
   ORD_CONNECTION_ROLES,
   ORD_PROVIDERS,
@@ -105,7 +108,7 @@ export function OrdConnectionForm({ workspaceId }: OrdConnectionFormProps) {
       apiKey: '',
       publisherInn: activeConnection?.publisherInn ?? '',
       publisherName: activeConnection?.publisherName ?? '',
-      orgType: activeConnection?.orgType ?? 'juridical',
+      orgType: isOrdOrgType(activeConnection?.orgType) ? activeConnection.orgType : 'juridical',
       phone: activeConnection?.phone ?? '',
       address: activeConnection?.address ?? '',
       vatRate: (activeConnection?.vatRate as OrdConnectionFormValues['vatRate']) ?? 'without_vat',
@@ -261,12 +264,25 @@ export function OrdConnectionForm({ workspaceId }: OrdConnectionFormProps) {
       <FormField
         label={t('connection.publisherInn')}
         inputMode="numeric"
+        data-testid="ord-publisher-inn"
         error={
           errors.publisherInn
             ? t(`validation.${errors.publisherInn.message as 'publisherInnRequired'}`)
             : undefined
         }
         {...register('publisherInn')}
+      />
+      <DadataFillButton
+        workspaceId={workspaceId}
+        inn={watch('publisherInn')}
+        testId="ord-connection-dadata"
+        onFound={(party) => {
+          if (party.name) setValue('publisherName', party.name, { shouldValidate: true });
+          if (party.address) setValue('address', party.address, { shouldValidate: true });
+          if (isOrdOrgType(party.orgType)) {
+            setValue('orgType', party.orgType, { shouldValidate: true });
+          }
+        }}
       />
 
       <FormField
@@ -279,15 +295,29 @@ export function OrdConnectionForm({ workspaceId }: OrdConnectionFormProps) {
         {...register('publisherName')}
       />
 
-      <FormField
-        label={t('connection.orgType')}
-        error={
-          errors.orgType
-            ? t(`validation.${errors.orgType.message as 'orgTypeRequired'}`)
-            : undefined
-        }
-        {...register('orgType')}
-      />
+      <div className="space-y-1.5">
+        <label htmlFor="ord-org-type" className="text-sm font-medium text-foreground">
+          {t('connection.orgType')}
+        </label>
+        <Controller
+          control={control}
+          name="orgType"
+          render={({ field }) => (
+            <OrgTypeSelect
+              id="ord-org-type"
+              value={field.value}
+              invalid={Boolean(errors.orgType)}
+              testId="ord-org-type"
+              onChange={field.onChange}
+            />
+          )}
+        />
+        {errors.orgType ? (
+          <p role="alert" className="text-xs text-destructive">
+            {t('validation.orgTypeRequired')}
+          </p>
+        ) : null}
+      </div>
 
       <FormField
         label={t('connection.address')}

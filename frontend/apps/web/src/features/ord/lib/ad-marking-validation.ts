@@ -4,15 +4,10 @@ import { isValidInn, normalizeInn } from '@/shared/lib/inn';
 import { isApiProblemError } from '@/shared/lib/errors';
 
 import { AD_PLACEMENTS } from './ad-marker-preview';
+import { isPhysicalLikeOrgType, ORD_ORG_TYPES } from './org-types';
 import { VAT_RATES } from './vat-calculator';
 
-const ORG_TYPES = new Set([
-  'physical',
-  'ip',
-  'juridical',
-  'foreign_physical',
-  'foreign_juridical',
-]);
+const ORG_TYPES = new Set<string>(ORD_ORG_TYPES);
 
 const CUSTOMER_ROLES = new Set(['advertiser', 'agency', 'publisher', 'ors']);
 
@@ -39,20 +34,28 @@ export function validateAdMarkingClient(ad: AdMarking): AdFieldErrors {
     }
   } else if (!isValidInn(inn)) {
     errors.inn = 'innInvalid';
-  } else if (
-    (ad.orgType === 'physical' || ad.orgType === 'ip') &&
-    inn.length !== 12
-  ) {
+  } else if (isPhysicalLikeOrgType(ad.orgType) && inn.length !== 12) {
     errors.inn = 'innPhysical12';
   } else if (ad.orgType === 'juridical' && inn.length !== 10) {
     errors.inn = 'innJuridical10';
   }
 
-  if (ad.orgType && !ORG_TYPES.has(ad.orgType)) {
+  if (!ad.orgType) {
+    errors.orgType = 'orgTypeRequired';
+  } else if (!ORG_TYPES.has(ad.orgType)) {
     errors.orgType = 'orgTypeUnsupported';
   }
   if (ad.orgType === 'juridical' && !ad.kpp?.trim()) {
     errors.kpp = 'kppRequired';
+  }
+  if (!foreign && !ad.address?.trim()) {
+    errors.address = 'addressRequired';
+  }
+  if (ad.amount == null || Number.isNaN(ad.amount) || ad.amount <= 0) {
+    errors.amount = 'amountRequired';
+  }
+  if (ad.contractAmount == null || Number.isNaN(ad.contractAmount) || ad.contractAmount <= 0) {
+    errors.contractAmount = 'contractAmountRequired';
   }
   if (!ad.kktuCodes?.length) {
     errors.kktuCodes = 'kktuRequired';

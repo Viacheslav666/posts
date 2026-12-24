@@ -46,9 +46,20 @@ describe('filterNav', () => {
     const groups = items.find((item) => item.id === 'channels');
     expect(groups?.label).toBe('Группы');
     expect(groups?.children?.[0]?.label).toBe('Список групп');
-    for (const query of ['группы', 'каналы']) {
+    expect(items.find((item) => item.id === 'communities')).toBeUndefined();
+    for (const query of ['группы', 'каналы', 'сообщества']) {
       expect(searchNav(items, query).some((hit) => hit.id === 'channels')).toBe(true);
     }
+  });
+
+  it('keeps post creation inside the Posts section', () => {
+    const items = filterNav(buildNav(WORKSPACE), access([...VIEWER, 'posts.create', 'posts.schedule']));
+    expect(items.map((item) => item.id)).not.toContain('create-post');
+    const posts = items.find((item) => item.id === 'posts');
+    expect(posts?.children?.map((child) => child.id)).toContain('posts-create');
+    expect(searchNav(items, 'создать пост').some((hit) => hit.id === 'posts' || hit.id === 'posts-create')).toBe(
+      true,
+    );
   });
 
   it('hides billing and create actions a viewer cannot use', () => {
@@ -56,17 +67,23 @@ describe('filterNav', () => {
     const ids = visible.map((item) => item.id);
     expect(ids).not.toContain('billing');
     expect(ids).not.toContain('scripts');
+    expect(ids).not.toContain('inbox');
+    expect(ids).not.toContain('messenger');
+    expect(ids).not.toContain('suggest');
     expect(ids.indexOf('dashboard')).toBeLessThan(ids.indexOf('analytics'));
-    expect(ids.indexOf('media')).toBeLessThan(ids.indexOf('projects'));
+    expect(ids.indexOf('automations')).toBeGreaterThan(ids.indexOf('analytics'));
+    expect(visible.find((item) => item.id === 'automations')?.placement).toBe('bottom');
+    expect(visible.find((item) => item.id === 'media')?.placement).toBe('bottom');
 
-    const createPost = visible.find((item) => item.id === 'create-post');
-    const childIds = createPost?.children?.map((child) => child.id) ?? [];
-    expect(childIds).not.toContain('post-now');
-    expect(childIds).not.toContain('post-schedule');
-    expect(childIds).toContain('post-drafts');
+    const posts = visible.find((item) => item.id === 'posts');
+    const childIds = posts?.children?.map((child) => child.id) ?? [];
+    expect(childIds).not.toContain('posts-create');
+    expect(childIds).not.toContain('posts-schedule');
+    expect(childIds).toContain('posts-drafts');
 
     const ord = visible.find((item) => item.id === 'ord');
     expect(ord?.children?.map((child) => child.id)).not.toContain('ord-reports');
+    expect(ord?.children?.map((child) => child.id)).not.toContain('ord-campaigns');
   });
 
   it('hides flagged automations when the feature is off', () => {
@@ -77,6 +94,7 @@ describe('filterNav', () => {
     const childIds = automations?.children?.map((child) => child.id) ?? [];
     expect(childIds).toContain('automations-grabber');
     expect(childIds).not.toContain('automations-suggest');
+    expect(childIds).not.toContain('automations-funnels');
   });
 });
 
@@ -93,7 +111,7 @@ describe('menu behaviour helpers', () => {
       access([...VIEWER, 'posts.create', 'billing.view', 'automations.manage']),
     );
     const hits = searchNav(items, 'предложка');
-    expect(hits.some((hit) => hit.id === 'suggest')).toBe(true);
+    expect(hits.some((hit) => hit.id === 'suggest')).toBe(false);
     const drafts = searchNav(items, 'черновики');
     expect(drafts.some((hit) => hit.parentLabel === 'Посты')).toBe(true);
     expect(drafts.some((hit) => hit.parentLabel === 'Истории')).toBe(true);

@@ -3056,6 +3056,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/ord/dadata/party": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lookup party requisites by INN via DaData proxy */
+        get: operations["ordDadataPartyLookup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/ord/marked-posts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Registry of marked posts with ERID and autodelete status */
+        get: operations["ordMarkedPostsList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspaceId}/ord/reports": {
         parameters: {
             query?: never;
@@ -3379,10 +3413,10 @@ export interface components {
              */
             oksmCountry?: string;
             /**
-             * @description physical | ip | juridical | foreign_physical | foreign_juridical
+             * @description physical | ip | juridical | self_employed | foreign_physical | foreign_juridical
              * @enum {string}
              */
-            orgType?: "physical" | "ip" | "juridical" | "foreign_physical" | "foreign_juridical";
+            orgType?: "physical" | "ip" | "juridical" | "self_employed" | "foreign_physical" | "foreign_juridical";
             phone?: string;
             /**
              * @description Preferred placement mode (BE-25)
@@ -4347,7 +4381,7 @@ export interface components {
             role: "owner" | "admin" | "editor" | "author" | "viewer";
         };
         CreateOrdContractRequest: {
-            amount?: number;
+            amount: number;
             /** Format: uuid */
             contractorId: string;
             /** Format: date */
@@ -4365,7 +4399,7 @@ export interface components {
             vatRate?: string;
         };
         CreateOrdContractorRequest: {
-            address?: string;
+            address: string;
             countryOksm?: string;
             inn: string;
             kpp?: string;
@@ -5348,6 +5382,17 @@ export interface components {
             registeredAt?: string;
             status?: string;
         };
+        OrdDadataPartyLookupResponse: {
+            address?: string;
+            available?: boolean;
+            found?: boolean;
+            inn?: string;
+            kpp?: string;
+            message?: string;
+            name?: string;
+            ogrn?: string;
+            orgType?: string;
+        };
         OrdEridCheckRequest: {
             erid: string;
             /**
@@ -5365,6 +5410,42 @@ export interface components {
             /** Format: uuid */
             localCreativeId?: string;
             status?: string;
+        };
+        OrdMarkedPostPage: {
+            hasMore?: boolean;
+            items?: components["schemas"]["OrdMarkedPostRow"][];
+            nextCursor?: string;
+        };
+        OrdMarkedPostRow: {
+            advertiserInn?: string;
+            advertiserName?: string;
+            autoDeleteAfterPeriod?: boolean;
+            /** Format: date-time */
+            autoDeleteAt?: string;
+            autoDeleteStatus?: string;
+            /** Format: uuid */
+            channelId?: string;
+            channelTitle?: string;
+            /** Format: uuid */
+            creativeId?: string;
+            /** Format: date-time */
+            displayEndedAt?: string;
+            /** Format: int32 */
+            displayPeriodDays?: number;
+            erid?: string;
+            markingStatus?: string;
+            network?: string;
+            /** Format: uuid */
+            postId?: string;
+            /**
+             * @description ORD provider identifier
+             * @enum {string}
+             */
+            provider?: "vk_ord" | "yandex_ord";
+            /** Format: uuid */
+            publicationId?: string;
+            /** Format: date-time */
+            publishedAt?: string;
         };
         OrdRegisterCreativeResponse: {
             erid?: string;
@@ -24877,6 +24958,183 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrdContract"];
+                };
+            };
+            /** @description Validation failed (`validation_failed`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unauthorized (`unauthorized`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not found or IDOR (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`, `idempotency_conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Stub — not implemented yet (BE-3) */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    ordDadataPartyLookup: {
+        parameters: {
+            query: {
+                inn: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lookup result; available=false when DaData key is missing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrdDadataPartyLookupResponse"];
+                };
+            };
+            /** @description Validation failed (`validation_failed`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unauthorized (`unauthorized`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not found or IDOR (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`, `idempotency_conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Stub — not implemented yet (BE-3) */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    ordMarkedPostsList: {
+        parameters: {
+            query?: {
+                q?: string;
+                markingStatus?: string;
+                autoDeleteStatus?: string;
+                channelId?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Marked posts page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrdMarkedPostPage"];
                 };
             };
             /** @description Validation failed (`validation_failed`) */

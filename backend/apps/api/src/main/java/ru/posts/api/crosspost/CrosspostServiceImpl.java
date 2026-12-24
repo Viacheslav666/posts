@@ -5,8 +5,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
@@ -272,7 +274,12 @@ public class CrosspostServiceImpl implements CrosspostService {
             return;
         }
         Instant now = Instant.now();
+        Set<UUID> seen = new HashSet<>();
         for (CrosspostDtos.TargetRequest t : targets) {
+            if (t.targetChannelId() == null || !seen.add(t.targetChannelId())) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Target channels must be unique");
+            }
             if (t.targetChannelId().equals(rule.getSourceChannelId())) {
                 throw new ApiException(
                         HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Source and target must differ");

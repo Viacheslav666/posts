@@ -1,6 +1,7 @@
 'use client';
 
 import type {
+  CreateOrdContractRequest,
   CreateOrdContractorRequest,
   OrdEridCheckRequest,
   OrdProvider,
@@ -16,6 +17,7 @@ import { queryKeys } from '@/shared/api-client';
 import {
   calculateOrdVat,
   checkOrdErid,
+  createOrdContract,
   createOrdContractor,
   deleteOrdInvoice,
   exportOrdReports,
@@ -23,8 +25,10 @@ import {
   listOrdContractors,
   listOrdContracts,
   listOrdKktu,
+  listOrdMarkedPosts,
   listOrdOksm,
   listOrdReports,
+  lookupOrdPartyByInn,
   runOrdReport,
   testOrdConnection,
   updateOrdContractor,
@@ -108,6 +112,41 @@ export function useOrdContracts(workspaceId: string, enabled = true) {
     queryKey: queryKeys.ord.contracts(workspaceId),
     queryFn: () => listOrdContracts(workspaceId),
     enabled,
+  });
+}
+
+export function useCreateOrdContract(workspaceId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreateOrdContractRequest) => createOrdContract(workspaceId, body),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.ord.contracts(workspaceId),
+      });
+    },
+  });
+}
+
+export function useOrdDadataLookup(workspaceId: string) {
+  return useMutation({
+    mutationFn: (inn: string) => lookupOrdPartyByInn(workspaceId, inn),
+  });
+}
+
+export function useOrdMarkedPosts(
+  workspaceId: string,
+  filters?: {
+    q?: string;
+    markingStatus?: string;
+    autoDeleteStatus?: string;
+    channelId?: string;
+  },
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: queryKeys.ord.markedPosts(workspaceId, filters),
+    queryFn: () => listOrdMarkedPosts(workspaceId, filters),
+    enabled: Boolean(workspaceId) && enabled,
   });
 }
 

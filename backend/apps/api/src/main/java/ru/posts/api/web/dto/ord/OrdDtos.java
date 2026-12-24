@@ -105,7 +105,7 @@ public final class OrdDtos {
             @NotBlank String orgType,
             String countryOksm,
             String phone,
-            String address) {}
+            @NotBlank String address) {}
 
     @Schema(name = "UpdateOrdContractorRequest")
     public record UpdateOrdContractorRequest(
@@ -135,7 +135,7 @@ public final class OrdDtos {
             String serial,
             LocalDate dateStart,
             LocalDate dateEnd,
-            BigDecimal amount,
+            @NotNull @DecimalMin("0") BigDecimal amount,
             String vatRate,
             @NotNull OrdProviderCode provider,
             Boolean selfPromo) {}
@@ -271,8 +271,16 @@ public final class OrdDtos {
             @Schema(description = "INN — 10 or 12 digits with checksum; foreign ids when isForeign") String inn,
             @Schema(description = "KPP; required for juridical") String kpp,
             @Schema(
-                            description = "physical | ip | juridical | foreign_physical | foreign_juridical",
-                            allowableValues = {"physical", "ip", "juridical", "foreign_physical", "foreign_juridical"})
+                            description =
+                                    "physical | ip | juridical | self_employed | foreign_physical | foreign_juridical",
+                            allowableValues = {
+                                "physical",
+                                "ip",
+                                "juridical",
+                                "self_employed",
+                                "foreign_physical",
+                                "foreign_juridical"
+                            })
                     String orgType,
             @DecimalMin("0") BigDecimal amount,
             @DecimalMin("0") BigDecimal contractAmount,
@@ -325,4 +333,36 @@ public final class OrdDtos {
                                     "Warnings such as vk_menu_unsupported fallback; filled on preview/register responses",
                             nullable = true)
                     List<String> warnings) {}
+
+    @Schema(name = "OrdDadataPartyLookupResponse")
+    public record OrdDadataPartyLookupResponse(
+            boolean available,
+            boolean found,
+            String inn,
+            String kpp,
+            String name,
+            String address,
+            String orgType,
+            String ogrn,
+            String message) {}
+
+    @Schema(name = "OrdMarkedPostRow")
+    public record OrdMarkedPostRow(
+            UUID creativeId,
+            UUID postId,
+            UUID publicationId,
+            UUID channelId,
+            String channelTitle,
+            String network,
+            String erid,
+            String markingStatus,
+            String advertiserName,
+            String advertiserInn,
+            OrdProviderCode provider,
+            Instant publishedAt,
+            boolean autoDeleteAfterPeriod,
+            int displayPeriodDays,
+            Instant autoDeleteAt,
+            String autoDeleteStatus,
+            Instant displayEndedAt) {}
 }

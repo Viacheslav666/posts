@@ -30,6 +30,54 @@ class AdMarkingValidatorTest {
     }
 
     @Test
+    void requiresAddressAndAcceptsSelfEmployed() {
+        OrdDtos.AdMarking missingAddress = sample("500100732259", "self_employed");
+        OrdDtos.AdMarking noAddress = new OrdDtos.AdMarking(
+                missingAddress.advertiserName(),
+                missingAddress.inn(),
+                missingAddress.kpp(),
+                missingAddress.orgType(),
+                missingAddress.amount(),
+                missingAddress.contractAmount(),
+                missingAddress.contractDate(),
+                missingAddress.contractDateEnd(),
+                missingAddress.contractSerial(),
+                missingAddress.kktuCodes(),
+                missingAddress.oksmCountry(),
+                missingAddress.vatRate(),
+                missingAddress.roles(),
+                missingAddress.isForeign(),
+                missingAddress.foreignInn(),
+                missingAddress.foreignRegNumber(),
+                missingAddress.foreignEpayment(),
+                missingAddress.phone(),
+                null,
+                missingAddress.description(),
+                missingAddress.markingType(),
+                missingAddress.placement(),
+                missingAddress.selfPromo(),
+                missingAddress.socialAd(),
+                missingAddress.socialAdQuota(),
+                missingAddress.executor(),
+                missingAddress.customerRole(),
+                missingAddress.provider(),
+                missingAddress.displayPeriodDays(),
+                missingAddress.autoDeleteAfterPeriod(),
+                missingAddress.contractorId(),
+                missingAddress.erid(),
+                missingAddress.amountVat(),
+                missingAddress.contractAmountVat(),
+                missingAddress.warnings());
+        assertThatThrownBy(() -> AdMarkingValidator.requireValidWhenAd(true, noAddress))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getCode())
+                .isEqualTo(ProblemCodes.ORD_VALIDATION_FAILED);
+
+        assertThatCode(() -> AdMarkingValidator.requireValidWhenAd(true, missingAddress))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
     void rejectsInvalidInn() {
         OrdDtos.AdMarking marking = sample("123", "juridical");
         assertThatThrownBy(() -> AdMarkingValidator.requireValidWhenAd(true, marking))
@@ -134,7 +182,7 @@ class AdMarkingValidatorTest {
                 null,
                 null,
                 null,
-                null,
+                "Москва, ул. Тверская, 1",
                 null,
                 "0",
                 OrdDtos.MarkingPlacement.text_start,

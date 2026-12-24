@@ -28,6 +28,7 @@ import ru.posts.ord.api.OrdProvider;
 import ru.posts.ord.api.OrdProviderId;
 import ru.posts.ord.api.OrdStatisticsItem;
 import ru.posts.ord.api.OrdStatisticsRequest;
+import ru.posts.ord.api.OrgTypes;
 
 /**
  * VK ORD HTTP adapter.
@@ -97,7 +98,7 @@ public class VkOrdProvider implements OrdProvider {
             person.roles().forEach(roles::add);
         }
         ObjectNode juridical = body.putObject("juridical_details");
-        putText(juridical, "type", person.orgType());
+        putText(juridical, "type", OrgTypes.toVkOrd(person.orgType()));
         putText(juridical, "inn", person.inn());
         putText(juridical, "phone", person.phone());
         if (person.kpp() != null && !person.kpp().isBlank()) {

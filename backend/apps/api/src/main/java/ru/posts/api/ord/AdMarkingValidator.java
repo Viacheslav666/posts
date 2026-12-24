@@ -11,13 +11,12 @@ import ru.posts.api.web.dto.common.ApiEnums;
 import ru.posts.api.web.dto.ord.OrdDtos;
 import ru.posts.api.web.dto.post.PostDtos;
 import ru.posts.ord.api.MarkingPlacement;
+import ru.posts.ord.api.OrgTypes;
 import ru.posts.ord.api.VatRate;
 
 /** Validates ad marking payload and network-specific post options (BE-15 / BE-25). */
 public final class AdMarkingValidator {
 
-    private static final Set<String> ORG_TYPES =
-            Set.of("physical", "ip", "juridical", "foreign_physical", "foreign_juridical");
     private static final Set<String> CUSTOMER_ROLES = Set.of("advertiser", "agency", "publisher", "ors");
 
     private AdMarkingValidator() {}
@@ -55,7 +54,11 @@ public final class AdMarkingValidator {
                     ProblemCodes.AD_INN_INVALID,
                     foreign ? "Foreign tax id is required" : "INN must be 10 or 12 digits with valid checksum");
         }
-        if (marking.orgType() != null && !marking.orgType().isBlank() && !ORG_TYPES.contains(marking.orgType())) {
+        if (marking.orgType() == null || marking.orgType().isBlank()) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.ORD_VALIDATION_FAILED, "orgType is required");
+        }
+        if (!OrgTypes.isSupported(marking.orgType())) {
             throw new ApiException(
                     HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.ORD_VALIDATION_FAILED, "Unsupported orgType");
         }
@@ -66,13 +69,13 @@ public final class AdMarkingValidator {
                     ProblemCodes.ORD_VALIDATION_FAILED,
                     "KPP is required for juridical");
         }
-        if ("physical".equals(marking.orgType()) || "ip".equals(marking.orgType())) {
+        if (OrgTypes.isPhysicalLike(marking.orgType())) {
             String inn = marking.inn() == null ? "" : marking.inn().trim();
             if (!foreign && inn.length() != 12) {
                 throw new ApiException(
                         HttpStatus.UNPROCESSABLE_ENTITY,
                         ProblemCodes.AD_INN_INVALID,
-                        "physical/IP require 12-digit INN");
+                        "physical/IP/self-employed require 12-digit INN");
             }
         }
         if ("juridical".equals(marking.orgType()) && !foreign) {
@@ -83,6 +86,18 @@ public final class AdMarkingValidator {
                         ProblemCodes.AD_INN_INVALID,
                         "juridical requires 10-digit INN");
             }
+        }
+        if (!foreign && (marking.address() == null || marking.address().isBlank())) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.ORD_VALIDATION_FAILED, "address is required");
+        }
+        if (marking.amount() == null || marking.amount().signum() < 0) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.ORD_VALIDATION_FAILED, "amount is required");
+        }
+        if (marking.contractAmount() == null || marking.contractAmount().signum() < 0) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.ORD_VALIDATION_FAILED, "contractAmount is required");
         }
         if (marking.kktuCodes() == null || marking.kktuCodes().isEmpty()) {
             throw new ApiException(
