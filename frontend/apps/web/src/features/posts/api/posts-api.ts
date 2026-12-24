@@ -4,6 +4,7 @@ import type {
   Post,
   PostActionRequest,
   PostPage,
+  SchedulePostRequest,
   Publication,
   PublicationAttempt,
   PublicationPage,
@@ -81,6 +82,26 @@ export async function deletePost(postId: string): Promise<void> {
   if (!result.response.ok) {
     unwrapApi(result);
   }
+}
+
+export async function schedulePost(postId: string, body: SchedulePostRequest): Promise<Post> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/posts/{postId}/schedule', {
+      params: { path: { postId } },
+      body,
+    }),
+  );
+}
+
+export async function publishPostNow(postId: string, body: PostActionRequest): Promise<Post> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/posts/{postId}/publish-now', {
+      params: { path: { postId } },
+      body,
+    }),
+  );
 }
 
 export async function pausePost(postId: string, body: PostActionRequest): Promise<Post> {

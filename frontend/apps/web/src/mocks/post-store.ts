@@ -91,6 +91,20 @@ function createInitialState(): PostStoreState {
       channelIds: [CHANNEL_IDS.vkNews, CHANNEL_IDS.tgNews],
       networks: ['vk', 'tg'],
       baseContent: { text: 'Доброе утро! Новости бренда за сутки.' },
+      variants: [
+        {
+          id: '019a0000-nvar-7000-8000-000000000001',
+          channelId: CHANNEL_IDS.vkNews,
+          network: 'vk',
+          content: { text: 'Доброе утро! Новости бренда за сутки.' },
+        },
+        {
+          id: '019a0000-nvar-7000-8000-000000000002',
+          channelId: CHANNEL_IDS.tgNews,
+          network: 'tg',
+          content: { text: 'Доброе утро! Новости бренда за сутки.' },
+        },
+      ],
       ad: false,
       adMarking: { enabled: false },
     },
@@ -637,6 +651,39 @@ export function moveCalendarItem(
   }
 
   return { ...post };
+}
+
+export function schedulePost(
+  postId: string,
+  body: { scheduledAt: string; version: number; timezone?: string },
+): StoredPost | { conflict: true } | { invalid: string } | null {
+  const post = getPost(postId);
+  if (!post) return null;
+  if (post.version !== body.version) return { conflict: true };
+  if (!body.scheduledAt) return { invalid: 'scheduledAt is required' };
+  post.scheduledAt = body.scheduledAt;
+  if (body.timezone) post.timezone = body.timezone;
+  post.status = 'scheduled';
+  post.version = (post.version ?? 0) + 1;
+  post.updatedAt = new Date().toISOString();
+  for (const pub of state.publications) {
+    if (pub.postId === postId && (pub.state === 'pending' || pub.state === 'queued' || pub.state === 'cancelled')) {
+      pub.state = 'pending';
+      pub.runAt = body.scheduledAt;
+    }
+  }
+  return { ...post };
+}
+
+export function publishNowPost(
+  postId: string,
+  version: number,
+): StoredPost | { conflict: true } | { invalid: string } | null {
+  const post = getPost(postId);
+  if (!post) return null;
+  if (post.version !== version) return { conflict: true };
+  if (post.status !== 'scheduled') return { invalid: 'Only scheduled posts can be published now' };
+  return schedulePost(postId, { scheduledAt: new Date().toISOString(), version });
 }
 
 export function pausePost(postId: string, version: number): StoredPost | { conflict: true } | null {

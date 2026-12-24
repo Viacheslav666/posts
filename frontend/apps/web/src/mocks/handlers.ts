@@ -226,6 +226,8 @@ import {
   listPublicationsForPost,
   moveCalendarItem,
   pausePost,
+  publishNowPost,
+  schedulePost,
   resumePost,
   retryPublication,
   toApiPost,
@@ -2103,6 +2105,44 @@ export const handlers = [
       return problem(404, 'not_found', 'Post not found', 'Not found');
     }
     return HttpResponse.json({ message: 'deleted' });
+  }),
+
+  http.post('/api/v1/posts/:postId/schedule', async ({ request, params }) => {
+    const unauthorized = requireBearer(request);
+    if (unauthorized) return unauthorized;
+    const denied = requirePermission(request, 'posts.schedule');
+    if (denied) return denied;
+    const body = (await request.json()) as { scheduledAt: string; version: number; timezone?: string };
+    const result = schedulePost(String(params.postId), {
+      scheduledAt: body.scheduledAt,
+      version: body.version,
+      timezone: body.timezone,
+    });
+    if (!result) return problem(404, 'not_found', 'Post not found', 'Not found');
+    if ('conflict' in result) {
+      return problem(409, 'optimistic_lock_conflict', 'Post version conflict', 'Conflict');
+    }
+    if ('invalid' in result) {
+      return problem(422, 'validation_failed', result.invalid, 'Validation failed');
+    }
+    return HttpResponse.json(toApiPost(result));
+  }),
+
+  http.post('/api/v1/posts/:postId/publish-now', async ({ request, params }) => {
+    const unauthorized = requireBearer(request);
+    if (unauthorized) return unauthorized;
+    const denied = requirePermission(request, 'posts.schedule');
+    if (denied) return denied;
+    const body = (await request.json()) as PostActionRequest;
+    const result = publishNowPost(String(params.postId), body.version);
+    if (!result) return problem(404, 'not_found', 'Post not found', 'Not found');
+    if ('conflict' in result) {
+      return problem(409, 'optimistic_lock_conflict', 'Post version conflict', 'Conflict');
+    }
+    if ('invalid' in result) {
+      return problem(409, 'conflict', result.invalid, 'Conflict');
+    }
+    return HttpResponse.json(toApiPost(result));
   }),
 
   http.post('/api/v1/posts/:postId/pause', async ({ request, params }) => {

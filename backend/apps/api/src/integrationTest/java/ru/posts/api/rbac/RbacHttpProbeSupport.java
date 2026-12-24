@@ -685,7 +685,7 @@ final class RbacHttpProbeSupport {
                 node.put("timezone", "Europe/Moscow");
                 yield node.toString();
             }
-            case "postsPause", "postsResume" -> {
+            case "postsPause", "postsResume", "postsPublishNow" -> {
                 var node = objectMapper.createObjectNode();
                 node.put("version", ids.postVersion());
                 yield node.toString();

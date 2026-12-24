@@ -156,6 +156,34 @@ class ContentTransformerTest {
     }
 
     @Test
+    void linkToSourceDoesNotDuplicateAttributionUrl() {
+        Map<String, Object> config = GrabberConfigSupport.withDefaults(Map.of(
+                "transform", Map.of("link_to_source", true),
+                "attribution", Map.of("enabled", true, "template", "Источник: {source_name} — {source_url}")));
+        MacroExpander.Context ctx = MacroExpander.Context.of("Новости", "-179558469", "wall-179558469_7189");
+        ContentTransformer.TransformResult transformed =
+                ContentTransformer.transform("Текст поста", List.of(), config, ctx);
+        assertThat(transformed.text()).doesNotContain("https://vk.com/wall-179558469_7189");
+        String published = ContentTransformer.withAttribution(
+                transformed.text(), config, "Новости района", "https://vk.com/wall-179558469_7189");
+        assertThat(published).isEqualTo("Текст поста\n\nИсточник: Новости района — https://vk.com/wall-179558469_7189");
+        assertThat(published.split("https://vk.com/wall-179558469_7189", -1)).hasSize(2);
+        String again = ContentTransformer.withAttribution(
+                published, config, "Новости района", "https://vk.com/wall-179558469_7189");
+        assertThat(again).isEqualTo(published);
+    }
+
+    @Test
+    void linkToSourceStillAppendsWhenAttributionHasNoUrl() {
+        Map<String, Object> config = GrabberConfigSupport.withDefaults(Map.of(
+                "transform", Map.of("link_to_source", true),
+                "attribution", Map.of("enabled", true, "template", "Источник: {source_name}")));
+        MacroExpander.Context ctx = MacroExpander.Context.of("Новости", "-1", "wall-1_2");
+        ContentTransformer.TransformResult transformed = ContentTransformer.transform("Текст", List.of(), config, ctx);
+        assertThat(transformed.text()).contains("https://vk.com/wall-1_2");
+    }
+
+    @Test
     void transformIsIdempotentForLegacyAttachedAttachments() {
         Map<String, Object> config = GrabberConfigSupport.withDefaults(Map.of(
                 "transform", Map.of("attached_attachments", List.of(Map.of("type", "photo", "id", "photo-1_9")))));

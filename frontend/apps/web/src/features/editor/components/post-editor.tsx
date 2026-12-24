@@ -1,6 +1,6 @@
 'use client';
 
-import type { CreatePostRequest, OrdProvider } from '@posts/api-client';
+import type { CreatePostRequest, OrdProvider, UpdatePostRequest } from '@posts/api-client';
 import {
   hasBlockingValidationErrors,
   stripTags,
@@ -10,7 +10,9 @@ import {
   type TiptapNode,
 } from '@posts/domain';
 import { Button, toast } from '@posts/ui';
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 
 import {
@@ -28,10 +30,13 @@ import { PlanLimitPaywall } from '@/features/billing/components/plan-limit-paywa
 import { isValidInn } from '@/shared/lib/inn';
 import { isBillingFrozen, isPlanLimitExceeded } from '@/shared/lib/errors';
 import { useCan } from '@/shared/hooks/use-can';
+import { queryKeys } from '@/shared/api-client';
 
 import { postStatusLabelRu } from '@/features/posts/model/status-labels';
 import { getPost } from '@/features/posts/api/posts-api';
-import { createPost, registerPostOrd } from '../api/posts-api';
+import { createPost, registerPostOrd, updatePost } from '../api/posts-api';
+import { publishPostNow } from '@/features/posts/api/posts-api';
+import { postToDraft } from '../lib/post-to-draft';
 
 async function pollPublicationStatus(postId: string, onTerminal: (status: string) => void) {
   for (let attempt = 0; attempt < 8; attempt += 1) {
@@ -80,6 +85,7 @@ import { VkStringAttachmentsField } from './vk-string-attachments-field';
 type PostEditorProps = {
   workspaceId: string;
   draftId?: string;
+  postId?: string;
 };
 
 function createDraft(workspaceId: string, draftId: string): EditorDraft {
@@ -209,17 +215,20 @@ function buildCreateRequest(
   };
 }
 
-export function PostEditor({ workspaceId, draftId = 'new' }: PostEditorProps) {
+export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorProps) {
   const t = useTranslations('editor');
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const [draft, setDraft] = useState<EditorDraft | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [postVersion, setPostVersion] = useState<number | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [registering, setRegistering] = useState(false);
   const [adFieldErrors, setAdFieldErrors] = useState<AdFieldErrors>({});
   const [showPaywall, setShowPaywall] = useState(false);
   const deleteAfterManualRef = useRef(false);
   const prevAdAutoRef = useRef(false);
-  const [, startTransition] = useTransition();
   const capabilitiesQuery = useNetworkCapabilities();
   const { channels, isLoading: channelsLoading } = useWorkspaceChannels(workspaceId);
   const ordConnections = useOrdConnections(workspaceId, true);
@@ -253,6 +262,28 @@ export function PostEditor({ workspaceId, draftId = 'new' }: PostEditorProps) {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
+      if (postId) {
+        try {
+          const post = await getPost(postId);
+          if (cancelled) {
+            return;
+          }
+          if (post.status !== 'scheduled' && post.status !== 'draft' && post.status !== 'paused') {
+            setLoadError(t('notEditableBody'));
+            setHydrated(true);
+            return;
+          }
+          setDraft(postToDraft(post, workspaceId));
+          setPostVersion(post.version ?? 1);
+          setHydrated(true);
+        } catch (error) {
+          if (!cancelled) {
+            setLoadError(error instanceof Error ? error.message : t('notEditableBody'));
+            setHydrated(true);
+          }
+        }
+        return;
+      }
       const stored = await loadDraft(workspaceId, draftId);
       if (cancelled) {
         return;
@@ -266,9 +297,12 @@ export function PostEditor({ workspaceId, draftId = 'new' }: PostEditorProps) {
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, draftId]);
+  }, [workspaceId, draftId, postId, t]);
 
   useEffect(() => {
+    if (postId) {
+      return;
+    }
     if (!draft || channels.length === 0) {
       return;
     }
@@ -281,7 +315,7 @@ export function PostEditor({ workspaceId, draftId = 'new' }: PostEditorProps) {
         ? { ...current, selectedChannelIds: defaults, updatedAt: new Date().toISOString() }
         : current,
     );
-  }, [channels, draft]);
+  }, [channels, draft, postId]);
 
   const { status, lastSavedAt } = useDraftAutosave(draft, hydrated);
 
@@ -369,43 +403,39 @@ export function PostEditor({ workspaceId, draftId = 'new' }: PostEditorProps) {
   }, [draft]);
 
   const updateBase = useCallback((payload: { html: string; doc: TiptapNode }) => {
-    startTransition(() => {
-      setDraft((current) =>
-        current
-          ? {
-              ...current,
-              baseHtml: payload.html,
-              baseDoc: payload.doc,
-              updatedAt: new Date().toISOString(),
-            }
-          : current,
-      );
-    });
+    setDraft((current) =>
+      current
+        ? {
+            ...current,
+            baseHtml: payload.html,
+            baseDoc: payload.doc,
+            updatedAt: new Date().toISOString(),
+          }
+        : current,
+    );
   }, []);
 
   const updateVariantContent = useCallback(
     (network: NetworkId, payload: { html: string; doc: TiptapNode }) => {
-      startTransition(() => {
-        setDraft((current) => {
-          if (!current) {
-            return current;
-          }
-          const existing = current.variants.find((item) => item.network === network);
-          const nextVariant: EditorVariant = {
-            network,
-            overridden: true,
-            html: payload.html,
-            doc: payload.doc,
-          };
-          const variants = existing
-            ? current.variants.map((item) => (item.network === network ? nextVariant : item))
-            : [...current.variants, nextVariant];
-          return {
-            ...current,
-            variants,
-            updatedAt: new Date().toISOString(),
-          };
-        });
+      setDraft((current) => {
+        if (!current) {
+          return current;
+        }
+        const existing = current.variants.find((item) => item.network === network);
+        const nextVariant: EditorVariant = {
+          network,
+          overridden: true,
+          html: payload.html,
+          doc: payload.doc,
+        };
+        const variants = existing
+          ? current.variants.map((item) => (item.network === network ? nextVariant : item))
+          : [...current.variants, nextVariant];
+        return {
+          ...current,
+          variants,
+          updatedAt: new Date().toISOString(),
+        };
       });
     },
     [],
@@ -473,20 +503,58 @@ export function PostEditor({ workspaceId, draftId = 'new' }: PostEditorProps) {
     setSubmitting(true);
     try {
       const body = buildCreateRequest(draft, channels, mode);
-      const post = await createPost(body);
+      let post;
+      if (postId && postVersion != null) {
+        const updateBody: UpdatePostRequest = {
+          title: body.title,
+          baseContent: body.baseContent,
+          scheduledAt: body.scheduledAt,
+          timezone: body.timezone,
+          recurrence: body.recurrence,
+          stopAt: body.stopAt,
+          removeAfterPublish: body.removeAfterPublish,
+          repost: body.repost,
+          ad: body.ad,
+          adMarking: body.adMarking,
+          variants: body.variants,
+          version: postVersion,
+        };
+        post = await updatePost(postId, updateBody);
+        setPostVersion(post.version ?? postVersion + 1);
+        if (mode === 'now' && post.id && post.version != null) {
+          post = await publishPostNow(post.id, { version: post.version });
+          setPostVersion(post.version ?? postVersion + 2);
+        }
+      } else {
+        post = await createPost(body);
+      }
       toast({
         title:
-          mode === 'draft'
-            ? t('actions.draftSaved')
-            : mode === 'now'
+          postId
+            ? mode === 'now'
               ? t('actions.sent')
-              : t('actions.scheduled'),
+              : t('editSaved')
+            : mode === 'draft'
+              ? t('actions.draftSaved')
+              : mode === 'now'
+                ? t('actions.sent')
+                : t('actions.scheduled'),
         description: post.title ?? post.id,
       });
       if (mode === 'now' && post.id) {
         void pollPublicationStatus(post.id, (status) => {
           toast({ title: postStatusLabelRu(status) });
         });
+      }
+      if (postId && post.id) {
+        await queryClient.invalidateQueries({
+          queryKey: queryKeys.posts.detail(workspaceId, post.id),
+        });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.posts.all(workspaceId) });
+        await queryClient.invalidateQueries({
+          queryKey: queryKeys.publications.byPost(workspaceId, post.id),
+        });
+        router.push(`/app/${workspaceId}/posts/${post.id}`);
       }
     } catch (error) {
       if (isPlanLimitExceeded(error) || isBillingFrozen(error)) {
@@ -544,8 +612,18 @@ export function PostEditor({ workspaceId, draftId = 'new' }: PostEditorProps) {
     }
   };
 
+  if (loadError) {
+    return (
+      <p className="text-sm text-destructive" role="alert">
+        {loadError}
+      </p>
+    );
+  }
+
   if (!draft || !hydrated) {
-    return <p className="text-sm text-muted-foreground">{t('loading')}</p>;
+    return (
+      <p className="text-sm text-muted-foreground">{postId ? t('loadingPost') : t('loading')}</p>
+    );
   }
 
   const editingVariant =
@@ -571,7 +649,7 @@ export function PostEditor({ workspaceId, draftId = 'new' }: PostEditorProps) {
       ) : null}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{postId ? t('editTitle') : t('title')}</h1>
           <AutosaveIndicator status={status} lastSavedAt={lastSavedAt} />
         </div>
         <div className="flex flex-wrap gap-2">

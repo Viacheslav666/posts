@@ -17,6 +17,7 @@ import ru.posts.common.uuid.UuidV7;
 import ru.posts.grabber.ai.GrabberAiRewriteService;
 import ru.posts.grabber.config.GrabberConfigSupport;
 import ru.posts.grabber.config.GrabberProperties;
+import ru.posts.grabber.fetch.SourceNames;
 import ru.posts.grabber.media.GrabberMediaResolver;
 import ru.posts.grabber.notify.GrabberSettingReporter;
 import ru.posts.grabber.ssrf.UrlRedactor;
@@ -136,8 +137,10 @@ public class GrabberPostFactory {
 
         String sourceText = sourceText(item);
         String signerName = signerName(item);
+        String sourceName = SourceNames.displayName(
+                item.getSourceName(), item.getSourceId(), item.getRawPayload(), rule.getConfig());
         MacroExpander.Context macroCtx =
-                MacroExpander.Context.of(item.getSourceName(), item.getSourceId(), item.getRemotePostId(), sourceText);
+                MacroExpander.Context.of(sourceName, item.getSourceId(), item.getRemotePostId(), sourceText);
         UUID actor = actorId == null ? rule.getCreatedBy() : actorId;
         GrabberAiRewriteService.Attempt ai;
         ContentTransformer.TransformResult transformed;
@@ -513,8 +516,10 @@ public class GrabberPostFactory {
     private String finish(
             AutomationRuleEntity rule, GrabberItemEntity item, String body, String signerName, UUID actor) {
         String signed = applyAuthorSignature(rule, item, body, signerName, actor);
-        String text = ContentTransformer.withAttribution(
-                signed, rule.getConfig(), item.getSourceName(), item.getSourcePermalink());
+        String sourceName = SourceNames.displayName(
+                item.getSourceName(), item.getSourceId(), item.getRawPayload(), rule.getConfig());
+        String text =
+                ContentTransformer.withAttribution(signed, rule.getConfig(), sourceName, item.getSourcePermalink());
         return text == null ? "" : text;
     }
 

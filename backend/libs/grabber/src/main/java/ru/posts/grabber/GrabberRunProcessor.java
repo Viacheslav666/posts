@@ -27,6 +27,7 @@ import ru.posts.grabber.dispatch.GrabberAttemptLostException;
 import ru.posts.grabber.fetch.GrabberSourceStatus;
 import ru.posts.grabber.fetch.RssFetcher;
 import ru.posts.grabber.fetch.SourceCandidate;
+import ru.posts.grabber.fetch.SourceNames;
 import ru.posts.grabber.fetch.VkSourceSync;
 import ru.posts.grabber.fetch.VkWallFetcher;
 import ru.posts.grabber.fetch.WebsiteFetcher;
@@ -278,7 +279,8 @@ public class GrabberRunProcessor {
                 }
 
                 MacroExpander.Context macroCtx = MacroExpander.Context.of(
-                        candidate.sourceName(),
+                        SourceNames.displayName(
+                                candidate.sourceName(), candidate.sourceId(), candidate.rawPayload(), rule.getConfig()),
                         candidate.sourceId(),
                         candidate.remotePostId(),
                         candidate.contentText());
@@ -969,7 +971,8 @@ public class GrabberRunProcessor {
         item.setSourceId(candidate.sourceId());
         item.setRemotePostId(candidate.remotePostId());
         item.setSourcePermalink(candidate.sourcePermalink());
-        item.setSourceName(candidate.sourceName());
+        item.setSourceName(SourceNames.displayName(
+                candidate.sourceName(), candidate.sourceId(), candidate.rawPayload(), rule.getConfig()));
         item.setContentText(candidate.contentText());
         item.setContentHtml(candidate.contentHtml());
         item.setAttachmentsJson(candidate.attachments() == null ? List.of() : candidate.attachments());

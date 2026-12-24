@@ -250,9 +250,10 @@ public class VkWallFetcher {
             return WallPage.malformed("items is not an array");
         }
         Map<Long, String> profileNames = profileNames(response.path("profiles"));
+        Map<Long, String> groupNames = groupNames(response.path("groups"));
         List<SourceCandidate> out = new ArrayList<>();
         for (JsonNode item : items) {
-            out.add(mapItem(sourceId, item, profileNames));
+            out.add(mapItem(sourceId, item, profileNames, groupNames));
         }
         return WallPage.ok(out);
     }
@@ -274,6 +275,21 @@ public class VkWallFetcher {
         return value.replaceAll("(?i)access_token=[^&\\s]+", "access_token=[redacted]");
     }
 
+    private static Map<Long, String> groupNames(JsonNode groups) {
+        Map<Long, String> names = new HashMap<>();
+        if (groups == null || !groups.isArray()) {
+            return names;
+        }
+        for (JsonNode group : groups) {
+            long id = group.path("id").asLong(0);
+            String name = group.path("name").asText("").trim();
+            if (id != 0 && !name.isEmpty()) {
+                names.put(id, name);
+            }
+        }
+        return names;
+    }
+
     private static Map<Long, String> profileNames(JsonNode profiles) {
         Map<Long, String> names = new HashMap<>();
         if (profiles == null || !profiles.isArray()) {
@@ -291,7 +307,8 @@ public class VkWallFetcher {
         return names;
     }
 
-    private SourceCandidate mapItem(String sourceId, JsonNode item, Map<Long, String> profileNames) {
+    private SourceCandidate mapItem(
+            String sourceId, JsonNode item, Map<Long, String> profileNames, Map<Long, String> groupNames) {
         long ownerId = item.path("owner_id").asLong();
         long postId = item.path("id").asLong();
         String remotePostId = "wall" + ownerId + "_" + postId;
@@ -335,12 +352,17 @@ public class VkWallFetcher {
             raw.put("signer_name", signerName);
         }
         String ownerKey = ownerId == 0 ? sourceId : Long.toString(ownerId);
+        String communityName = communityName(ownerId, sourceId, groupNames);
+        if (communityName != null) {
+            raw.put("source_name", communityName);
+            raw.put("group_name", communityName);
+        }
         return new SourceCandidate(
                 "vk",
                 ownerKey,
                 remotePostId,
                 permalink,
-                sourceId,
+                SourceNames.displayName(communityName, sourceId, raw, null),
                 text,
                 null,
                 attachments,
@@ -352,6 +374,26 @@ public class VkWallFetcher {
                 signed,
                 fromGroup,
                 raw);
+    }
+
+    private static String communityName(long ownerId, String sourceId, Map<Long, String> groupNames) {
+        if (groupNames == null || groupNames.isEmpty()) {
+            return null;
+        }
+        if (ownerId != 0) {
+            String byOwner = groupNames.get(Math.abs(ownerId));
+            if (byOwner != null && !byOwner.isBlank()) {
+                return byOwner;
+            }
+        }
+        if (sourceId != null && sourceId.matches("-?\\d+")) {
+            try {
+                return groupNames.get(Math.abs(Long.parseLong(sourceId)));
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     /**

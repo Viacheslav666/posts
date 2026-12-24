@@ -37,6 +37,8 @@ public interface PostService {
 
     PostDtos.Post schedule(UUID userId, UUID postId, PostDtos.SchedulePostRequest request, ClientRequestContext ctx);
 
+    PostDtos.Post publishNow(UUID userId, UUID postId, PostDtos.PostActionRequest request, ClientRequestContext ctx);
+
     PostDtos.Post pause(UUID userId, UUID postId, PostDtos.PostActionRequest request, ClientRequestContext ctx);
 
     PostDtos.Post resume(UUID userId, UUID postId, PostDtos.PostActionRequest request, ClientRequestContext ctx);
