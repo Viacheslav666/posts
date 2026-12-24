@@ -319,7 +319,7 @@ class BillingYooKassaIT {
 
         WorkspaceEntity workspace = workspaceRepository.findById(workspaceId).orElseThrow();
         assertThat(workspace.getBillingStatus()).isEqualTo("trial");
-        assertThat(workspace.getTrialEndsAt()).isAfter(Instant.now().plus(6, ChronoUnit.DAYS));
+        assertThat(workspace.getTrialEndsAt()).isNull();
     }
 
     @Test

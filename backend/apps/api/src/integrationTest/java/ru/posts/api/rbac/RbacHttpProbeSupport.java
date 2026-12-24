@@ -761,6 +761,14 @@ final class RbacHttpProbeSupport {
                 node.put("address", "Москва, ул. Тверская, 1");
                 yield node.toString();
             }
+            case "ordInnMemoryUpsert" -> {
+                var node = objectMapper.createObjectNode();
+                node.put("inn", "7707083893");
+                node.put("advertiserName", "RBAC Probe Advertiser");
+                node.put("orgType", "juridical");
+                node.putArray("kktuCodes").add("1.1.1");
+                yield node.toString();
+            }
             case "ordContractorsUpdate" -> {
                 var node = objectMapper.createObjectNode();
                 node.put("name", "RBAC Probe Contractor Updated");

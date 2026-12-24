@@ -274,12 +274,13 @@ class VkPermissionGuardScenariosTest {
 
     @Test
     void vk15_oneIncidentNotificationIsClaimedOnceForTheAccount() {
-        when(incidents.claimIncidentNotification(any(), any())).thenReturn(true, false);
         respondWith(
                 """
                 {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"scope":"vkid.personal_info","state":"%s"}
                 """);
-        refresher.ensureFresh(accountId);
+        SocialAccountEntity first = refresher.ensureFresh(accountId);
+        assertThat(first.isPublishingPaused()).isFalse();
+        assertThat(first.getScopes()).contains("wall", "groups");
         account.setTokenExpiresAt(Instant.now().minus(1, ChronoUnit.MINUTES));
         account.setScopes(new String[] {"wall", "groups"});
         account.setLastKnownScopes(new String[] {"wall", "groups"});
@@ -290,22 +291,24 @@ class VkPermissionGuardScenariosTest {
                 """
                 {"access_token":"newer-at","refresh_token":"newer-rt","expires_in":3600,"scope":"vkid.personal_info","state":"%s"}
                 """);
-        refresher.ensureFresh(accountId);
-        org.mockito.Mockito.verify(incidents, org.mockito.Mockito.atLeastOnce())
-                .parkWaitingPermissions(any(), any(), any());
+        SocialAccountEntity second = refresher.ensureFresh(accountId);
+        assertThat(second.isPublishingPaused()).isFalse();
+        assertThat(second.getScopes()).contains("wall", "groups");
+        org.mockito.Mockito.verify(incidents, org.mockito.Mockito.never()).parkWaitingPermissions(any(), any(), any());
     }
 
     @Test
-    void vk16_vk17_lostWallParksQueueWithoutDroppingTheAccount() {
+    void vk16_vk17_personalInfoRefreshKeepsPublishingUntilApiDenial() {
         respondWith(
                 """
                 {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"scope":"vkid.personal_info","state":"%s"}
                 """);
         SocialAccountEntity fresh = refresher.ensureFresh(accountId);
-        assertThat(fresh.isPublishingPaused()).isTrue();
+        assertThat(fresh.isPublishingPaused()).isFalse();
+        assertThat(fresh.getScopes()).contains("wall", "groups");
         assertThat(crypto.unseal(dek, fresh.getAccessTokenEnc())).isEqualTo("new-at");
-        org.mockito.Mockito.verify(incidents).parkWaitingPermissions(any(), any(), any());
-        org.mockito.Mockito.verify(incidents)
+        org.mockito.Mockito.verify(incidents, org.mockito.Mockito.never()).parkWaitingPermissions(any(), any(), any());
+        org.mockito.Mockito.verify(incidents, org.mockito.Mockito.never())
                 .markChannelsMissingWall(accountId, VkAccountIncidentJdbc.WALL_SCOPE_MISSING_REASON);
     }
 

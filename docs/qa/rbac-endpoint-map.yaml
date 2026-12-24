@@ -1552,6 +1552,36 @@ endpoints:
   query:
     workspaceId: '{workspaceId}'
     inn: '7707083893'
+- operationId: ordInnMemoryList
+  method: GET
+  path: /api/v1/workspaces/{workspaceId}/ord/inn-memory
+  implementedHint: true
+  rbac: matrix
+  action: ord.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+  query:
+    workspaceId: '{workspaceId}'
+- operationId: ordInnMemoryUpsert
+  method: PUT
+  path: /api/v1/workspaces/{workspaceId}/ord/inn-memory
+  implementedHint: true
+  rbac: matrix
+  action: ord.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: ordInnMemoryGet
+  method: GET
+  path: /api/v1/workspaces/{workspaceId}/ord/inn-memory/{inn}
+  implementedHint: true
+  rbac: matrix
+  action: ord.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+    inn: '7707083893'
+  query:
+    workspaceId: '{workspaceId}'
+    inn: '7707083893'
 - operationId: ordMarkedPostsList
   method: GET
   path: /api/v1/workspaces/{workspaceId}/ord/marked-posts

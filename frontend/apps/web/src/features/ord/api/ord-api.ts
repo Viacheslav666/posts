@@ -30,6 +30,85 @@ import type { OrdReportApiQuery } from '../model/report-filters';
 
 export type OrdDictionaryItem = { code?: string; name?: string };
 
+export type OrdInnMemory = {
+  inn: string;
+  advertiserName?: string | null;
+  orgType?: string | null;
+  kktuCodes?: string[];
+  updatedAt?: string | null;
+};
+
+export async function listOrdInnMemory(workspaceId: string): Promise<OrdInnMemory[]> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/v1/workspaces/${workspaceId}/ord/inn-memory`,
+    {
+      headers: authHeaders(),
+      credentials: 'include',
+    },
+  );
+  if (!response.ok) {
+    throw toApiProblemError(await safeJson(response), response.status);
+  }
+  return (await response.json()) as OrdInnMemory[];
+}
+
+export async function getOrdInnMemory(
+  workspaceId: string,
+  inn: string,
+): Promise<OrdInnMemory | null> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/v1/workspaces/${workspaceId}/ord/inn-memory/${encodeURIComponent(inn)}`,
+    {
+      headers: authHeaders(),
+      credentials: 'include',
+    },
+  );
+  if (response.status === 404 || response.status === 204) return null;
+  if (!response.ok) {
+    throw toApiProblemError(await safeJson(response), response.status);
+  }
+  const text = await response.text();
+  if (!text) return null;
+  return JSON.parse(text) as OrdInnMemory;
+}
+
+export async function upsertOrdInnMemory(
+  workspaceId: string,
+  body: {
+    inn: string;
+    advertiserName?: string;
+    orgType?: string;
+    kktuCodes?: string[];
+  },
+): Promise<OrdInnMemory> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/v1/workspaces/${workspaceId}/ord/inn-memory`,
+    {
+      method: 'PUT',
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(body),
+    },
+  );
+  if (!response.ok) {
+    throw toApiProblemError(await safeJson(response), response.status);
+  }
+  return (await response.json()) as OrdInnMemory;
+}
+
+function authHeaders(): HeadersInit {
+  const token = getAccessToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+async function safeJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    return { title: response.statusText };
+  }
+}
+
 export async function listOrdConnections(workspaceId: string): Promise<OrdConnectionPage> {
   const client = getApiClient();
   return unwrapApi(
