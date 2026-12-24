@@ -289,27 +289,19 @@ class Qa13ParityOrdE2EIT {
     }
 
     private static Map<String, Object> validAdMarking() {
-        return new LinkedHashMap<>(Map.of(
-                "advertiserName",
-                "ООО Рекламодатель",
-                "inn",
-                "7707083893",
-                "kpp",
-                "770701001",
-                "orgType",
-                "juridical",
-                "amount",
-                1500,
-                "contractAmount",
-                1500,
-                "contractDate",
-                "2026-01-15",
-                "kktuCodes",
-                List.of("1.1.1"),
-                "roles",
-                List.of("advertiser"),
-                "selfPromo",
-                false));
+        Map<String, Object> marking = new LinkedHashMap<>();
+        marking.put("advertiserName", "ООО Рекламодатель");
+        marking.put("inn", "7707083893");
+        marking.put("kpp", "770701001");
+        marking.put("orgType", "juridical");
+        marking.put("amount", 1500);
+        marking.put("contractAmount", 1500);
+        marking.put("contractDate", "2026-01-15");
+        marking.put("kktuCodes", List.of("1.1.1"));
+        marking.put("roles", List.of("advertiser"));
+        marking.put("address", "Москва, ул. Тверская, 1");
+        marking.put("selfPromo", false);
+        return marking;
     }
 
     private ChannelEntity seedChannel(UUID workspaceId, String network) {

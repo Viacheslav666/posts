@@ -59,6 +59,11 @@ public interface OrdService {
 
     CursorPage.OrdCreativePage listCreatives(UUID userId, UUID workspaceId, String provider, String status);
 
+    CursorPage.OrdMarkedPostPage listMarkedPosts(
+            UUID userId, UUID workspaceId, String q, String markingStatus, String autoDeleteStatus, UUID channelId);
+
+    OrdDtos.OrdDadataPartyLookupResponse lookupPartyByInn(UUID userId, UUID workspaceId, String inn);
+
     OrdDtos.OrdEridCheckResponse checkErid(UUID userId, OrdDtos.OrdEridCheckRequest request, ClientRequestContext ctx);
 
     void deleteInvoice(UUID userId, UUID invoiceId, ClientRequestContext ctx);

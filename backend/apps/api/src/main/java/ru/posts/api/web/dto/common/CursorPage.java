@@ -112,6 +112,9 @@ public final class CursorPage {
     @Schema(name = "OrdCreativePage")
     public record OrdCreativePage(List<OrdDtos.OrdCreativeListItem> items, String nextCursor, boolean hasMore) {}
 
+    @Schema(name = "OrdMarkedPostPage")
+    public record OrdMarkedPostPage(List<OrdDtos.OrdMarkedPostRow> items, String nextCursor, boolean hasMore) {}
+
     @Schema(name = "GrabberRulePage")
     public record GrabberRulePage(List<IngestDtos.GrabberRule> items, String nextCursor, boolean hasMore) {}
 

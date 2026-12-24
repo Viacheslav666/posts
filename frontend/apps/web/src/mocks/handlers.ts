@@ -189,7 +189,9 @@ import {
   listOrdConnections,
   listOrdContractors,
   listOrdContracts,
+  listOrdMarkedPosts,
   listOrdReports,
+  lookupOrdPartyByInn,
   OKSM_DICTIONARY,
   registerCreative,
   runOrdReport,
@@ -1862,6 +1864,34 @@ export const handlers = [
     },
   ),
 
+  http.get('/api/v1/workspaces/:workspaceId/ord/dadata/party', ({ request, params }) => {
+    const workspaceId = String(params.workspaceId);
+    const deniedWs = requireWorkspaceAccess(request, workspaceId);
+    if (deniedWs) return deniedWs;
+    const denied = requirePermission(request, 'ord.view');
+    if (denied) return denied;
+    const inn = new URL(request.url).searchParams.get('inn') ?? '';
+    return HttpResponse.json(lookupOrdPartyByInn(inn));
+  }),
+
+  http.get('/api/v1/workspaces/:workspaceId/ord/marked-posts', ({ request, params }) => {
+    const workspaceId = String(params.workspaceId);
+    const deniedWs = requireWorkspaceAccess(request, workspaceId);
+    if (deniedWs) return deniedWs;
+    const denied = requirePermission(request, 'ord.view');
+    if (denied) return denied;
+    const url = new URL(request.url);
+    return HttpResponse.json({
+      items: listOrdMarkedPosts(workspaceId, {
+        q: url.searchParams.get('q') ?? undefined,
+        markingStatus: url.searchParams.get('markingStatus') ?? undefined,
+        autoDeleteStatus: url.searchParams.get('autoDeleteStatus') ?? undefined,
+        channelId: url.searchParams.get('channelId') ?? undefined,
+      }),
+      hasMore: false,
+    });
+  }),
+
   http.get('/api/v1/workspaces/:workspaceId/ord/contracts', ({ request, params }) => {
     const workspaceId = String(params.workspaceId);
     const deniedWs = requireWorkspaceAccess(request, workspaceId);
@@ -1901,6 +1931,9 @@ export const handlers = [
       inn: '7707083893',
       kktuCodes: ['1.1.1'],
       orgType: 'juridical' as const,
+      address: 'Москва, ул. Примерная, 1',
+      amount: 1500,
+      contractAmount: 1500,
     };
     const result = registerCreative({
       workspaceId: post.workspaceId ?? '',
