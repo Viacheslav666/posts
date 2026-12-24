@@ -55,6 +55,8 @@ describe('BillingPage (FE-10b)', () => {
     expect(await screen.findByTestId('billing-tx-table')).toBeInTheDocument();
     expect(screen.getByTestId('billing-invoices')).toBeInTheDocument();
     expect(screen.getByTestId('billing-usage')).toBeInTheDocument();
+    expect(await screen.findByTestId('billing-usage-channels')).toHaveTextContent('из 30');
+    expect(screen.getByTestId('billing-usage-grabber_rules')).toHaveTextContent('из 30');
   });
 
   it('shows frozen alert when wallet is frozen', async () => {

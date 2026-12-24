@@ -18,6 +18,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import ru.posts.api.admin.ImpersonationGuard;
+import ru.posts.api.channel.PlanLimits;
 import ru.posts.api.error.ApiException;
 import ru.posts.api.error.ProblemCodes;
 import ru.posts.api.idempotency.IdempotencyService;
@@ -951,7 +952,7 @@ public class BillingServiceImpl implements BillingService {
                 plan.getPriceDayKopecks(),
                 monthDisplay,
                 plan.getBillingModel(),
-                plan.getLimits() == null ? Map.of() : plan.getLimits());
+                PlanLimits.alignGrabberRules(plan.getLimits() == null ? Map.of() : plan.getLimits()));
     }
 
     private BillingDtos.Invoice toInvoiceDto(InvoiceEntity invoice) {

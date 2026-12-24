@@ -101,6 +101,17 @@ class FlywayMigrationIntegrationTest {
         Integer planCount = jdbcTemplate.queryForObject("SELECT count(*) FROM plans", Integer.class);
         assertThat(planCount).isGreaterThanOrEqualTo(4);
 
+        Integer mismatchedGrabberLimits = jdbcTemplate.queryForObject(
+                """
+                SELECT count(*)
+                FROM plans
+                WHERE limits ? 'channels'
+                  AND jsonb_typeof(limits -> 'channels') = 'number'
+                  AND (limits -> 'grabber_rules') IS DISTINCT FROM (limits -> 'channels')
+                """,
+                Integer.class);
+        assertThat(mismatchedGrabberLimits).isZero();
+
         List<Map<String, Object>> dueIndex = jdbcTemplate.queryForList(
                 """
                 SELECT indexname

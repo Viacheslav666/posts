@@ -1,5 +1,6 @@
 package ru.posts.api.channel;
 
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -90,13 +91,13 @@ class PlanLimitServiceTest {
 
         assertThatThrownBy(() -> service.ensureNotFrozen(workspaceId))
                 .isInstanceOf(ApiException.class)
-                .satisfies(ex -> assertThatCode((ApiException) ex, ProblemCodes.BILLING_FROZEN));
+                .satisfies(ex -> assertThatProblemCode((ApiException) ex, ProblemCodes.BILLING_FROZEN));
     }
 
     @Test
     void grabberRuleLimitEnforced() {
         WorkspaceEntity workspace = workspace(planId, "active");
-        PlanEntity plan = plan(Map.of("grabber_rules", 1));
+        PlanEntity plan = plan(Map.of("channels", 1, "grabber_rules", 1));
         when(workspaceRepository.findByIdAndDeletedAtIsNull(workspaceId)).thenReturn(Optional.of(workspace));
         when(planRepository.findById(planId)).thenReturn(Optional.of(plan));
         when(automationRuleRepository.countByWorkspaceIdAndTypeInAndStatusNot(eq(workspaceId), any(), eq("archived")))
@@ -104,7 +105,33 @@ class PlanLimitServiceTest {
 
         assertThatThrownBy(() -> service.ensureCanCreateGrabberRule(workspaceId))
                 .isInstanceOf(ApiException.class)
-                .satisfies(ex -> assertThatCode((ApiException) ex, ProblemCodes.PLAN_LIMIT_EXCEEDED));
+                .satisfies(ex -> assertThatProblemCode((ApiException) ex, ProblemCodes.PLAN_LIMIT_EXCEEDED));
+    }
+
+    @Test
+    void grabberRuleLimitFollowsChannelCapEvenWhenStoredGrabberLimitIsLower() {
+        WorkspaceEntity workspace = workspace(planId, "active");
+        PlanEntity plan = plan(Map.of("channels", 1000, "grabber_rules", 100));
+        when(workspaceRepository.findByIdAndDeletedAtIsNull(workspaceId)).thenReturn(Optional.of(workspace));
+        when(planRepository.findById(planId)).thenReturn(Optional.of(plan));
+        when(automationRuleRepository.countByWorkspaceIdAndTypeInAndStatusNot(eq(workspaceId), any(), eq("archived")))
+                .thenReturn(100L);
+
+        assertThatCode(() -> service.ensureCanCreateGrabberRule(workspaceId)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void grabberRuleLimitFollowsCustomChannelCap() {
+        WorkspaceEntity workspace = workspace(planId, "active");
+        PlanEntity plan = plan(Map.of("channels", 3000, "grabber_rules", 100));
+        when(workspaceRepository.findByIdAndDeletedAtIsNull(workspaceId)).thenReturn(Optional.of(workspace));
+        when(planRepository.findById(planId)).thenReturn(Optional.of(plan));
+        when(automationRuleRepository.countByWorkspaceIdAndTypeInAndStatusNot(eq(workspaceId), any(), eq("archived")))
+                .thenReturn(3000L);
+
+        assertThatThrownBy(() -> service.ensureCanCreateGrabberRule(workspaceId))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThatProblemCode((ApiException) ex, ProblemCodes.PLAN_LIMIT_EXCEEDED));
     }
 
     @Test
@@ -119,10 +146,10 @@ class PlanLimitServiceTest {
 
         assertThatThrownBy(() -> service.ensureCanCreateStory(workspaceId))
                 .isInstanceOf(ApiException.class)
-                .satisfies(ex -> assertThatCode((ApiException) ex, ProblemCodes.PLAN_LIMIT_EXCEEDED));
+                .satisfies(ex -> assertThatProblemCode((ApiException) ex, ProblemCodes.PLAN_LIMIT_EXCEEDED));
     }
 
-    private static void assertThatCode(ApiException ex, String code) {
+    private static void assertThatProblemCode(ApiException ex, String code) {
         org.assertj.core.api.Assertions.assertThat(ex.getCode()).isEqualTo(code);
     }
 
