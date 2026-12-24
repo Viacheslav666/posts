@@ -51,7 +51,7 @@ public final class GrabberFilters {
             }
         }
 
-        if (bool(filters.get("exclude_ads"), true) && candidate.markedAsAds()) {
+        if (bool(filters.get("exclude_ads"), true) && isAdCandidate(candidate, text)) {
             return "exclude_ads";
         }
         if (bool(filters.get("exclude_reposts"), true) && candidate.isRepost()) {
@@ -186,10 +186,49 @@ public final class GrabberFilters {
             return needles.stream().allMatch(text::contains);
         }
         if ("whole_word".equalsIgnoreCase(mode)) {
-            return needles.stream()
-                    .anyMatch(k -> text.matches("(?su).*\\b" + java.util.regex.Pattern.quote(k) + "\\b.*"));
+            return needles.stream().anyMatch(k -> containsWholeWord(text, k));
         }
         return needles.stream().anyMatch(text::contains);
+    }
+
+    /**
+     * VK {@code marked_as_ads}, an {@code erid} marker in the source text, or the same signals on a
+     * nested {@code copy_history} item when reposts are allowed through.
+     */
+    private static boolean isAdCandidate(SourceCandidate candidate, String text) {
+        if (candidate.markedAsAds() || TextSignals.containsErid(text)) {
+            return true;
+        }
+        Object history =
+                candidate.rawPayload() == null ? null : candidate.rawPayload().get("copy_history");
+        if (!(history instanceof List<?> items)) {
+            return false;
+        }
+        for (Object item : items) {
+            if (!(item instanceof Map<?, ?> map)) {
+                continue;
+            }
+            Object marked = map.get("marked_as_ads");
+            if (Boolean.TRUE.equals(marked)
+                    || (marked instanceof Number n && n.intValue() == 1)
+                    || "1".equals(String.valueOf(marked))) {
+                return true;
+            }
+            Object nestedText = map.get("text");
+            if (nestedText != null && TextSignals.containsErid(nestedText.toString())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsWholeWord(String text, String keyword) {
+        if (text == null || keyword == null || keyword.isBlank()) {
+            return false;
+        }
+        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile(
+                "(?iu)(?<![\\p{L}\\p{N}_])" + java.util.regex.Pattern.quote(keyword) + "(?![\\p{L}\\p{N}_])");
+        return pattern.matcher(text).find();
     }
 
     private static boolean bool(Object value, boolean defaultValue) {
