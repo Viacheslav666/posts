@@ -101,6 +101,17 @@ class FlywayMigrationIntegrationTest {
         Integer planCount = jdbcTemplate.queryForObject("SELECT count(*) FROM plans", Integer.class);
         assertThat(planCount).isGreaterThanOrEqualTo(4);
 
+        Integer grabberLimitMigration = jdbcTemplate.queryForObject(
+                """
+                SELECT count(*)
+                FROM flyway_schema_history
+                WHERE version = '46'
+                  AND script = 'V46__grabber_rules_match_channel_limits.sql'
+                  AND success
+                """,
+                Integer.class);
+        assertThat(grabberLimitMigration).isEqualTo(1);
+
         Integer mismatchedGrabberLimits = jdbcTemplate.queryForObject(
                 """
                 SELECT count(*)
