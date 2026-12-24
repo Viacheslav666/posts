@@ -124,7 +124,8 @@ class CrosspostServiceTargetsTest {
                 null,
                 null);
 
-        assertThat(created.targets()).extracting(CrosspostDtos.Target::targetChannelId)
+        assertThat(created.targets())
+                .extracting(CrosspostDtos.Target::targetChannelId)
                 .containsExactly(telegram.getId(), max.getId());
     }
 
