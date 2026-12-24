@@ -221,4 +221,15 @@ export const queryKeys = {
     log: (workspaceId: string, filters?: Record<string, unknown>) =>
       [...queryKeys.antispam.all(workspaceId), 'log', filters ?? {}] as const,
   },
+
+  tools: {
+    all: (workspaceId: string) => [...queryKeys.workspaces.detail(workspaceId), 'tools'] as const,
+    jobs: (workspaceId: string) => [...queryKeys.tools.all(workspaceId), 'jobs'] as const,
+    job: (workspaceId: string, jobId: string) => [...queryKeys.tools.jobs(workspaceId), jobId] as const,
+    albums: (workspaceId: string, channelId: string) =>
+      [...queryKeys.tools.all(workspaceId), 'albums', channelId] as const,
+    audit: (workspaceId: string, channelId: string) =>
+      [...queryKeys.tools.all(workspaceId), 'audit', channelId] as const,
+    exportGroups: (workspaceId: string) => [...queryKeys.tools.all(workspaceId), 'groups-export'] as const,
+  },
 } as const;

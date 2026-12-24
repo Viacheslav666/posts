@@ -7,6 +7,11 @@ spring:
       - org.springframework.boot.autoconfigure.mail.MailSenderAutoConfiguration
 
 posts:
+  tools:
+    vk:
+      min-interval-ms: 0
+      jitter-ms: 0
+      worker-enabled: false
   s3:
     endpoint: http://127.0.0.1:9000
     region: us-east-1

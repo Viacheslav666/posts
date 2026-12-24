@@ -281,6 +281,20 @@ export type AdminAdjustSubscriptionRequest =
 export type ImpersonationBanner = components['schemas']['ImpersonationBanner'];
 export type AnnouncementBanner = components['schemas']['AnnouncementBanner'];
 
+export type VkToolsResolveRequest = components['schemas']['VkToolsResolveRequest'];
+export type VkToolsResolveResponse = components['schemas']['VkToolsResolveResponse'];
+export type VkToolsScanFilters = components['schemas']['VkToolsScanFilters'];
+export type VkToolsPreviewResponse = components['schemas']['VkToolsPreviewResponse'];
+export type VkToolsPreviewItem = components['schemas']['VkToolsPreviewItem'];
+export type VkToolsDeleteRequest = components['schemas']['VkToolsDeleteRequest'];
+export type VkToolsJob = components['schemas']['VkToolsJob'];
+export type VkToolsJobList = components['schemas']['VkToolsJobList'];
+export type VkToolsAlbum = components['schemas']['VkToolsAlbum'];
+export type VkToolsAlbumList = components['schemas']['VkToolsAlbumList'];
+export type VkToolsAuditResponse = components['schemas']['VkToolsAuditResponse'];
+export type VkToolsGroupExport = components['schemas']['VkToolsGroupExport'];
+export type VkToolsGroupExportItem = components['schemas']['VkToolsGroupExportItem'];
+
 export type PostsApiClient = ReturnType<typeof createPostsApiClient>;
 
 export type CreatePostsApiClientOptions = ClientOptions & {

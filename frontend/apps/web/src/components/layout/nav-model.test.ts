@@ -73,6 +73,8 @@ describe('filterNav', () => {
     expect(ids.indexOf('dashboard')).toBeLessThan(ids.indexOf('analytics'));
     expect(ids.indexOf('automations')).toBeGreaterThan(ids.indexOf('analytics'));
     expect(visible.find((item) => item.id === 'automations')?.placement).toBe('bottom');
+    expect(visible.find((item) => item.id === 'tools')?.placement).toBe('bottom');
+    expect(visible.find((item) => item.id === 'tools')?.label).toBe('Полезные инструменты');
     expect(visible.find((item) => item.id === 'media')?.placement).toBe('bottom');
 
     const posts = visible.find((item) => item.id === 'posts');

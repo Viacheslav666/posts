@@ -140,6 +140,7 @@ import {
 } from './channel-store';
 import { antispamHandlers } from './antispam-store';
 import { crosspostHandlers } from './crosspost-store';
+import { vkToolsHandlers } from './vk-tools-store';
 import { eventSubscriptionHandlers } from './event-subscription-store';
 import {
   activateRule,
@@ -3430,4 +3431,5 @@ export const handlers = [
   ...suggestHandlers,
   ...antispamHandlers,
   ...crosspostHandlers,
+  ...vkToolsHandlers,
 ];
