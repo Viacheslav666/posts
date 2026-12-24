@@ -64,6 +64,66 @@ public interface PostRepository extends JpaRepository<PostEntity, UUID> {
             @Param("network") String network,
             @Param("q") String q);
 
+    /**
+     * Calendar range uses the publication instant: succeeded {@code published_at}, otherwise
+     * {@code scheduled_at}, otherwise the earliest publication {@code run_at}. Published posts
+     * without {@code scheduled_at} still appear.
+     */
+    @Query(
+            value =
+                    """
+                    SELECT p.* FROM posts p
+                    WHERE p.workspace_id = :workspaceId
+                      AND p.deleted_at IS NULL
+                      AND (
+                        CAST(:fromTs AS timestamptz) IS NULL
+                        OR COALESCE(
+                          (SELECT MAX(pub.published_at) FROM publications pub
+                            WHERE pub.post_id = p.id AND pub.state = 'succeeded'),
+                          p.scheduled_at,
+                          (SELECT MIN(pub.run_at) FROM publications pub WHERE pub.post_id = p.id)
+                        ) >= CAST(:fromTs AS timestamptz)
+                      )
+                      AND (
+                        CAST(:toTs AS timestamptz) IS NULL
+                        OR COALESCE(
+                          (SELECT MAX(pub.published_at) FROM publications pub
+                            WHERE pub.post_id = p.id AND pub.state = 'succeeded'),
+                          p.scheduled_at,
+                          (SELECT MIN(pub.run_at) FROM publications pub WHERE pub.post_id = p.id)
+                        ) < CAST(:toTs AS timestamptz)
+                      )
+                      AND (CAST(:status AS text) IS NULL OR p.status = CAST(:status AS text))
+                      AND (CAST(:projectId AS uuid) IS NULL OR p.project_id = CAST(:projectId AS uuid))
+                      AND (CAST(:authorId AS uuid) IS NULL OR p.author_id = CAST(:authorId AS uuid))
+                      AND (CAST(:ad AS boolean) IS NULL OR p.is_ad = CAST(:ad AS boolean))
+                      AND (
+                        CAST(:channelId AS uuid) IS NULL
+                        OR EXISTS (
+                          SELECT 1 FROM post_variants v
+                          WHERE v.post_id = p.id AND v.channel_id = CAST(:channelId AS uuid)
+                        )
+                      )
+                      AND (
+                        CAST(:network AS text) IS NULL
+                        OR EXISTS (
+                          SELECT 1 FROM post_variants v
+                          WHERE v.post_id = p.id AND v.network = CAST(:network AS text)
+                        )
+                      )
+                    """,
+            nativeQuery = true)
+    List<PostEntity> searchCalendar(
+            @Param("workspaceId") UUID workspaceId,
+            @Param("fromTs") Instant from,
+            @Param("toTs") Instant to,
+            @Param("status") String status,
+            @Param("projectId") UUID projectId,
+            @Param("authorId") UUID authorId,
+            @Param("channelId") UUID channelId,
+            @Param("network") String network,
+            @Param("ad") Boolean ad);
+
     long countByWorkspaceIdAndCreatedAtGreaterThanEqualAndDeletedAtIsNull(UUID workspaceId, Instant createdAt);
 
     long countByWorkspaceIdAndContentKindAndCreatedAtGreaterThanEqualAndDeletedAtIsNull(

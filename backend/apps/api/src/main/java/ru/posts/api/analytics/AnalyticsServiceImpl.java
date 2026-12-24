@@ -37,7 +37,8 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     @Transactional(readOnly = true)
     public AnalyticsDtos.PostsAnalyticsResponse getPostsAnalytics(UUID userId, UUID workspaceId, int year) {
         access.requirePermission(workspaceId, userId, "analytics.view");
-        List<MonthAggregate> stored = aggregator.loadYear(workspaceId, year);
+        // Live recompute: the API process does not run the scheduler job, so stored rows can stay empty.
+        List<MonthAggregate> stored = aggregator.computeYear(workspaceId, year);
         Map<Integer, MonthAggregate> byMonth = new LinkedHashMap<>();
         Instant latest = null;
         for (MonthAggregate row : stored) {

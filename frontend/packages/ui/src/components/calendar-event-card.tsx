@@ -53,6 +53,7 @@ export type CalendarEventCardProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   time: string;
   title: string;
   networks?: string[];
+  groups?: string[];
   status?: string;
   contentKind?: 'post' | 'story';
   selected?: boolean;
@@ -65,6 +66,7 @@ export const CalendarEventCard = forwardRef<HTMLButtonElement, CalendarEventCard
       time,
       title,
       networks = [],
+      groups = [],
       status = 'draft',
       contentKind = 'post',
       selected = false,
@@ -125,6 +127,11 @@ export const CalendarEventCard = forwardRef<HTMLButtonElement, CalendarEventCard
         </span>
         {badge}
         <span className="line-clamp-2 font-medium leading-snug text-foreground">{title}</span>
+        {groups.length > 0 ? (
+          <span className="line-clamp-2 text-[11px] text-muted-foreground" data-testid="calendar-event-groups">
+            {groups.join(', ')}
+          </span>
+        ) : null}
       </button>
     );
   },

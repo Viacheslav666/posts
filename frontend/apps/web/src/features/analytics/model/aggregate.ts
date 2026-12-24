@@ -95,11 +95,20 @@ export function isAnalyticsYearEmpty(data: PostsAnalyticsResponse | undefined): 
   if (!data?.months?.length) {
     return true;
   }
-  return ensureTwelveMonths(data.months).every(
-    (month) =>
-      Number(month.regularCount ?? 0) + Number(month.adCount ?? 0) + Number(month.repostCount ?? 0) ===
-      0,
-  );
+  return ensureTwelveMonths(data.months).every((month) => publishedPostCount(month) === 0);
+}
+
+export function publishedPostCount(month: PostsAnalyticsMonth): number {
+  const volume =
+    Number(month.regularCount ?? 0) + Number(month.adCount ?? 0) + Number(month.repostCount ?? 0);
+  if (volume > 0) {
+    return volume;
+  }
+  return (month.networks ?? []).reduce((sum, stats) => sum + Number(stats.succeeded ?? 0), 0);
+}
+
+export function publishedPostsYearTotal(months: PostsAnalyticsMonth[] | undefined): number {
+  return ensureTwelveMonths(months).reduce((sum, month) => sum + publishedPostCount(month), 0);
 }
 
 export function toVolumeSeries(months: PostsAnalyticsMonth[]): VolumePoint[] {

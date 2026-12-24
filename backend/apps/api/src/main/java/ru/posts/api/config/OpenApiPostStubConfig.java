@@ -126,6 +126,7 @@ public class OpenApiPostStubConfig {
                     ApiEnums.Network network,
                     ApiEnums.PostStatus status,
                     PostDtos.ContentKind contentKind,
+                    Boolean ad,
                     String timezone) {
                 return List.of();
             }

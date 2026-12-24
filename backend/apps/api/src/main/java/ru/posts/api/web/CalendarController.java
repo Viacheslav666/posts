@@ -58,6 +58,7 @@ public class CalendarController {
             @RequestParam(required = false) ApiEnums.Network network,
             @RequestParam(required = false) ApiEnums.PostStatus status,
             @RequestParam(required = false) PostDtos.ContentKind contentKind,
+            @RequestParam(required = false) Boolean ad,
             @RequestParam(required = false) @Schema(example = "Europe/Moscow") String timezone) {
         return postService.calendar(
                 SecurityAuthSupport.requirePrincipal().userId(),
@@ -70,6 +71,7 @@ public class CalendarController {
                 network,
                 status,
                 contentKind,
+                ad,
                 timezone);
     }
 

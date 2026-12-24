@@ -20,8 +20,8 @@ import ru.posts.api.web.dto.analytics.AnalyticsDtos;
 import ru.posts.security.auth.SecurityAuthSupport;
 
 /**
- * BE-30: post analytics parity with vposter {@code /posts/stats}. Reads materialised monthly
- * aggregates only (no hot-partition scans).
+ * BE-30: post analytics parity with vposter {@code /posts/stats}. Returns monthly
+ * aggregates computed from succeeded publications.
  */
 @RestController
 @Validated
@@ -44,7 +44,8 @@ public class AnalyticsController {
                     """
                     Returns 12 months of counts (regular / ad / repost), per-network succeeded/failed
                     publications, top errors (with retry link), and ORD ad revenue (with VAT, without VAT,
-                    VAT, 3% fee). Data comes from `analytics_posts_monthly` (Europe/Moscow buckets).
+                    VAT, 3% fee). Published counts use succeeded publications and
+                    `COALESCE(published_at, run_at)` in Europe/Moscow month buckets.
                     Requires `analytics.view`.
                     """)
     @ApiResponse(

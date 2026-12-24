@@ -42,6 +42,7 @@ import {
   slotDropId,
   type PendingMove,
 } from '../model/dnd';
+import { calendarItemAt, channelTitlesForItem } from '../model/filters';
 
 export type CalendarGhost = {
   id: string;
@@ -58,6 +59,7 @@ export type CalendarBoardProps = {
   onEventClick: (id: string) => void;
   ghosts?: CalendarGhost[];
   selectedId?: string | null;
+  channelTitlesById?: Map<string, string>;
 };
 
 function isMovableStatus(status?: string): boolean {
@@ -72,14 +74,15 @@ function formatEventTime(iso?: string): string {
 function groupByDay(items: CalendarItem[]): Map<string, CalendarItem[]> {
   const map = new Map<string, CalendarItem[]>();
   for (const item of items) {
-    if (!item.scheduledAt || !item.id) continue;
-    const key = dayKey(item.scheduledAt);
+    const at = calendarItemAt(item);
+    if (!at || !item.id) continue;
+    const key = dayKey(at);
     const list = map.get(key) ?? [];
     list.push(item);
     map.set(key, list);
   }
   for (const list of map.values()) {
-    list.sort((a, b) => (a.scheduledAt ?? '').localeCompare(b.scheduledAt ?? ''));
+    list.sort((a, b) => (calendarItemAt(a) ?? '').localeCompare(calendarItemAt(b) ?? ''));
   }
   return map;
 }
@@ -89,11 +92,13 @@ function DraggableEvent({
   canDrag,
   selected,
   onClick,
+  channelTitlesById,
 }: {
   item: CalendarItem;
   canDrag: boolean;
   selected?: boolean;
   onClick: () => void;
+  channelTitlesById: Map<string, string>;
 }) {
   const id = item.id!;
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
@@ -112,10 +117,11 @@ function DraggableEvent({
     <CalendarEventCard
       ref={setNodeRef}
       style={style}
-      time={formatEventTime(item.scheduledAt)}
+      time={formatEventTime(calendarItemAt(item))}
       badge={<AdLabel ad={item.ad} />}
-      title={item.title ?? '—'}
+      title={item.title ?? 'Без названия'}
       networks={item.networks}
+      groups={channelTitlesForItem(item, channelTitlesById)}
       status={item.status}
       contentKind={item.contentKind === 'story' ? 'story' : 'post'}
       selected={selected}
@@ -138,6 +144,7 @@ function DayCell({
   onEventClick,
   selectedId,
   droppableId,
+  channelTitlesById,
 }: {
   day: Date;
   items: CalendarItem[];
@@ -151,6 +158,7 @@ function DayCell({
   onEventClick: (id: string) => void;
   selectedId?: string | null;
   droppableId: string;
+  channelTitlesById: Map<string, string>;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: droppableId });
   const label = format(day, 'd MMMM yyyy', { locale: ru });
@@ -200,6 +208,7 @@ function DayCell({
             canDrag={canMove && isMovableStatus(item.status)}
             selected={selectedId === item.id}
             onClick={() => item.id && onEventClick(item.id)}
+            channelTitlesById={channelTitlesById}
           />
         ))}
       </div>
@@ -214,6 +223,7 @@ function HourSlot({
   canMove,
   onEventClick,
   selectedId,
+  channelTitlesById,
 }: {
   day: Date;
   hour: number;
@@ -221,13 +231,15 @@ function HourSlot({
   canMove: boolean;
   onEventClick: (id: string) => void;
   selectedId?: string | null;
+  channelTitlesById: Map<string, string>;
 }) {
   const key = dayKey(day);
   const dropId = slotDropId(key, hour);
   const { setNodeRef, isOver } = useDroppable({ id: dropId });
   const slotItems = items.filter((item) => {
-    if (!item.scheduledAt) return false;
-    return new Date(item.scheduledAt).getHours() === hour;
+    const at = calendarItemAt(item);
+    if (!at) return false;
+    return new Date(at).getHours() === hour;
   });
 
   return (
@@ -247,6 +259,7 @@ function HourSlot({
             canDrag={canMove && isMovableStatus(item.status)}
             selected={selectedId === item.id}
             onClick={() => item.id && onEventClick(item.id)}
+            channelTitlesById={channelTitlesById}
           />
         ))}
       </div>
@@ -263,6 +276,7 @@ export function CalendarBoard({
   onEventClick,
   ghosts = [],
   selectedId,
+  channelTitlesById = new Map(),
 }: CalendarBoardProps) {
   const t = useTranslations('calendar');
   const byDay = useMemo(() => groupByDay(items), [items]);
@@ -323,10 +337,11 @@ export function CalendarBoard({
     const item = items.find((entry) => entry.id === postId);
     if (!item || !isMovableStatus(item.status)) return;
 
-    const toScheduledAt = combineDayAndTime(drop.dayKey, drop.hour, item.scheduledAt);
-    if (item.scheduledAt && dayKey(item.scheduledAt) === drop.dayKey && drop.hour === undefined) {
-      const sameDay = isSameDay(new Date(item.scheduledAt), new Date(toScheduledAt));
-      if (sameDay && formatEventTime(item.scheduledAt) === formatEventTime(toScheduledAt)) {
+    const currentAt = calendarItemAt(item);
+    const toScheduledAt = combineDayAndTime(drop.dayKey, drop.hour, currentAt);
+    if (currentAt && dayKey(currentAt) === drop.dayKey && drop.hour === undefined) {
+      const sameDay = isSameDay(new Date(currentAt), new Date(toScheduledAt));
+      if (sameDay && formatEventTime(currentAt) === formatEventTime(toScheduledAt)) {
         return;
       }
     }
@@ -379,6 +394,7 @@ export function CalendarBoard({
                     onEventClick={onEventClick}
                     selectedId={selectedId}
                     droppableId={slotDropId(key)}
+                    channelTitlesById={channelTitlesById}
                   />
                 );
               })}
@@ -451,6 +467,7 @@ export function CalendarBoard({
                         canMove={canMove}
                         onEventClick={onEventClick}
                         selectedId={selectedId}
+                        channelTitlesById={channelTitlesById}
                       />
                     ))}
                   </div>
@@ -463,10 +480,11 @@ export function CalendarBoard({
       <DragOverlay>
         {activeItem ? (
           <CalendarEventCard
-            time={formatEventTime(activeItem.scheduledAt)}
+            time={formatEventTime(calendarItemAt(activeItem))}
             badge={<AdLabel ad={activeItem.ad} />}
-            title={activeItem.title ?? '—'}
+            title={activeItem.title ?? 'Без названия'}
             networks={activeItem.networks}
+            groups={channelTitlesForItem(activeItem, channelTitlesById)}
             status={activeItem.status}
             contentKind={activeItem.contentKind === 'story' ? 'story' : 'post'}
             className="shadow-lg"

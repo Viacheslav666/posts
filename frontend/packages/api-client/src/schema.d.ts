@@ -362,7 +362,8 @@ export interface paths {
          * Monthly post analytics for a workspace/year
          * @description Returns 12 months of counts (regular / ad / repost), per-network succeeded/failed
          *     publications, top errors (with retry link), and ORD ad revenue (with VAT, without VAT,
-         *     VAT, 3% fee). Data comes from `analytics_posts_monthly` (Europe/Moscow buckets).
+         *     VAT, 3% fee). Published counts use succeeded publications and
+         *     `COALESCE(published_at, run_at)` in Europe/Moscow month buckets.
          *     Requires `analytics.view`.
          */
         get: operations["analyticsPostsGet"];
@@ -4087,6 +4088,8 @@ export interface components {
             /** Format: uuid */
             authorId?: string;
             channelIds?: string[];
+            /** @description Channel / group titles aligned with channelIds */
+            channelTitles?: string[];
             /** @enum {string} */
             contentKind?: "post" | "story";
             /** Format: uuid */
@@ -4094,6 +4097,11 @@ export interface components {
             networks?: ("vk" | "tg" | "ok" | "max" | "rutube")[];
             /** Format: uuid */
             projectId?: string;
+            /**
+             * Format: date-time
+             * @description Latest succeeded publication time, when the post is already published
+             */
+            publishedAt?: string;
             /** Format: date-time */
             scheduledAt?: string;
             /**
@@ -12453,6 +12461,7 @@ export interface operations {
                 network?: "vk" | "tg" | "ok" | "max" | "rutube";
                 status?: "draft" | "pending_approval" | "approved" | "scheduled" | "queued" | "publishing" | "published" | "partially_published" | "failed" | "paused" | "archived" | "deleted_from_network";
                 contentKind?: "post" | "story";
+                ad?: boolean;
                 /** @example Europe/Moscow */
                 timezone?: string;
             };

@@ -63,6 +63,7 @@ describe('AnalyticsPage (FE-19)', () => {
 
     expect(await screen.findByTestId('analytics-page')).toBeInTheDocument();
     expect(await screen.findByTestId('analytics-volume-chart', {}, { timeout: 10_000 })).toBeInTheDocument();
+    expect(screen.getByTestId('analytics-published-total')).toHaveTextContent('23');
     expect(screen.getByTestId('analytics-networks-chart')).toBeInTheDocument();
     expect(screen.getByTestId('analytics-revenue')).toBeInTheDocument();
     expect(screen.getByTestId('analytics-revenue-total')).toBeInTheDocument();

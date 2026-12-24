@@ -64,4 +64,17 @@ public class AnalyticsPostsAggregator {
     public List<MonthAggregate> loadYear(UUID workspaceId, int year) {
         return jdbc.loadYear(workspaceId, year);
     }
+
+    /**
+     * Live monthly aggregates for a workspace/year. Used by the analytics API so published
+     * counts stay correct even when the scheduler has not materialised {@code analytics_posts_monthly}.
+     */
+    @Transactional(readOnly = true)
+    public List<MonthAggregate> computeYear(UUID workspaceId, int year) {
+        List<MonthAggregate> months = new java.util.ArrayList<>(12);
+        for (int month = 1; month <= 12; month++) {
+            months.add(jdbc.recomputeMonth(workspaceId, year, month));
+        }
+        return months;
+    }
 }

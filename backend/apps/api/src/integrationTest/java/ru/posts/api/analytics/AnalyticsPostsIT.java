@@ -160,8 +160,6 @@ class AnalyticsPostsIT {
         deleted.setExternalId("invoice-deleted-" + UUID.randomUUID());
         invoiceRepository.save(deleted);
 
-        aggregator.recomputeWorkspaceYear(workspaceId, 2026);
-
         JsonNode body = readJson(mockMvc.perform(get("/api/v1/analytics/posts")
                         .header("Authorization", bearer(token))
                         .param("workspaceId", workspaceId.toString())
@@ -175,7 +173,7 @@ class AnalyticsPostsIT {
 
         JsonNode nov = body.get("months").get(10); // 0-based → month 11
         assertThat(nov.get("month").asInt()).isEqualTo(11);
-        assertThat(nov.get("regularCount").asLong()).isEqualTo(3); // 1 succeeded + 2 failed (same post)
+        assertThat(nov.get("regularCount").asLong()).isEqualTo(1); // succeeded regular publication only
         assertThat(nov.get("adCount").asLong()).isEqualTo(1);
         assertThat(nov.get("repostCount").asLong()).isEqualTo(1);
         assertThat(nov.get("revenue").get("amountWithVat").decimalValue()).isEqualByComparingTo("120.00");
@@ -270,7 +268,7 @@ class AnalyticsPostsIT {
                         .param("workspaceId", workspaceId.toString())
                         .param("year", "2026"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.months[9].regularCount").value(500));
+                .andExpect(jsonPath("$.months[9].regularCount").value(470));
     }
 
     @Test
@@ -295,7 +293,7 @@ class AnalyticsPostsIT {
                         .param("workspaceId", workspaceId.toString())
                         .param("year", "2026"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.months[9].regularCount").value(5_000));
+                .andExpect(jsonPath("$.months[9].regularCount").value(4705));
     }
 
     /** JDBC batch insert — avoids O(n) Hibernate sessions under CI memory pressure. */

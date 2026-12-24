@@ -6,6 +6,7 @@ import {
   formatAnalyticsRub,
   isAnalyticsYearEmpty,
   publicationIdFromRetryPath,
+  publishedPostsYearTotal,
   sumRevenue,
   toVolumeSeries,
 } from './aggregate';
@@ -47,6 +48,22 @@ describe('analytics aggregate helpers', () => {
         months,
       }),
     ).toBe(false);
+
+    const succeededOnly = Array.from({ length: 12 }, (_, i) => emptyMonth(i + 1));
+    succeededOnly[10] = {
+      ...succeededOnly[10]!,
+      networks: [{ network: 'vk', succeeded: 4, failed: 0 }],
+    };
+    expect(
+      isAnalyticsYearEmpty({
+        workspaceId: 'ws',
+        year: 2026,
+        timezone: 'Europe/Moscow',
+        months: succeededOnly,
+      }),
+    ).toBe(false);
+    expect(publishedPostsYearTotal(months)).toBe(3);
+    expect(publishedPostsYearTotal(succeededOnly)).toBe(4);
   });
 
   it('builds volume series and revenue totals', () => {

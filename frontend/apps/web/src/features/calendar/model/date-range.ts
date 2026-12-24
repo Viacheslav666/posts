@@ -1,5 +1,6 @@
 import {
   addDays,
+  addMilliseconds,
   addMonths,
   endOfDay,
   endOfMonth,
@@ -25,17 +26,17 @@ export function rangeForView(anchor: Date, mode: CalendarViewMode): CalendarRang
     return {
       anchor,
       from: startOfDay(anchor).toISOString(),
-      to: endOfDay(anchor).toISOString(),
+      to: addMilliseconds(endOfDay(anchor), 1).toISOString(),
     };
   }
   if (mode === 'week') {
     const start = startOfWeek(anchor, { weekStartsOn: 1 });
     const end = endOfWeek(anchor, { weekStartsOn: 1 });
-    return { anchor, from: start.toISOString(), to: end.toISOString() };
+    return { anchor, from: start.toISOString(), to: addMilliseconds(end, 1).toISOString() };
   }
   const start = startOfWeek(startOfMonth(anchor), { weekStartsOn: 1 });
   const end = endOfWeek(endOfMonth(anchor), { weekStartsOn: 1 });
-  return { anchor, from: start.toISOString(), to: end.toISOString() };
+  return { anchor, from: start.toISOString(), to: addMilliseconds(end, 1).toISOString() };
 }
 
 export function shiftAnchor(anchor: Date, mode: CalendarViewMode, direction: -1 | 1): Date {

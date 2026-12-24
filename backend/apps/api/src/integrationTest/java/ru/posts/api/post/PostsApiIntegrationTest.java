@@ -33,8 +33,12 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import ru.posts.api.auth.mail.LoggingAuthMailSender;
 import ru.posts.common.uuid.UuidV7;
 import ru.posts.persistence.entity.ChannelEntity;
+import ru.posts.persistence.entity.PostEntity;
+import ru.posts.persistence.entity.PostVariantEntity;
 import ru.posts.persistence.entity.PublicationEntity;
 import ru.posts.persistence.repository.ChannelRepository;
+import ru.posts.persistence.repository.PostRepository;
+import ru.posts.persistence.repository.PostVariantRepository;
 import ru.posts.persistence.repository.PublicationRepository;
 
 @SpringBootTest
@@ -66,6 +70,12 @@ class PostsApiIntegrationTest {
 
     @Autowired
     PublicationRepository publicationRepository;
+
+    @Autowired
+    PostRepository postRepository;
+
+    @Autowired
+    PostVariantRepository postVariantRepository;
 
     @BeforeEach
     void setUp() {
@@ -124,6 +134,16 @@ class PostsApiIntegrationTest {
                 .andExpect(jsonPath("$[0].id").value(postId.toString()))
                 .andExpect(jsonPath("$[0].contentKind").value("post"));
 
+        mockMvc.perform(get("/api/v1/calendar")
+                        .header("Authorization", bearer(token))
+                        .param("workspaceId", workspaceId.toString())
+                        .param("from", scheduledAt.minus(1, ChronoUnit.HOURS).toString())
+                        .param("to", scheduledAt.plus(1, ChronoUnit.DAYS).toString())
+                        .param("ad", "false"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(postId.toString()))
+                .andExpect(jsonPath("$[0].channelTitles[0]").value("Test vk"));
+
         mockMvc.perform(get("/api/v1/posts")
                         .header("Authorization", bearer(token))
                         .param("workspaceId", workspaceId.toString())
@@ -141,6 +161,73 @@ class PostsApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.valid").value(true))
                 .andExpect(jsonPath("$.html").value("<b>bold</b>"));
+    }
+
+    @Test
+    @DisplayName("calendar includes published posts without scheduledAt and returns group titles")
+    void calendarShowsPublishedPostsAndGroups() throws Exception {
+        String token = registerVerifyLogin("posts-cal-pub-" + UUID.randomUUID() + "@example.com", "Owner Cal");
+        UUID workspaceId = firstWorkspaceId(token);
+        ChannelEntity channel = seedChannel(workspaceId, "ok");
+        Instant publishedAt = Instant.parse("2026-12-10T09:30:00Z");
+
+        PostEntity published = new PostEntity();
+        published.setId(UuidV7.generate());
+        published.setWorkspaceId(workspaceId);
+        published.setTitle("Already published");
+        published.setBaseContent(Map.of("text", "done"));
+        published.setStatus("published");
+        published.setAd(true);
+        published.setTimezone("Europe/Moscow");
+        published.setCreatedAt(Instant.now());
+        published.setUpdatedAt(Instant.now());
+        postRepository.save(published);
+
+        PostVariantEntity variant = new PostVariantEntity();
+        variant.setId(UuidV7.generate());
+        variant.setPostId(published.getId());
+        variant.setChannelId(channel.getId());
+        variant.setNetwork("ok");
+        variant.setContent(Map.of("text", "done"));
+        variant.setCreatedAt(Instant.now());
+        variant.setUpdatedAt(Instant.now());
+        postVariantRepository.save(variant);
+
+        PublicationEntity publication = new PublicationEntity();
+        publication.setId(UuidV7.generate());
+        publication.setRunAt(publishedAt);
+        publication.setWorkspaceId(workspaceId);
+        publication.setPostId(published.getId());
+        publication.setVariantId(variant.getId());
+        publication.setChannelId(channel.getId());
+        publication.setNetwork("ok");
+        publication.setIdempotencyKey("cal-pub-" + UUID.randomUUID());
+        publication.setState("succeeded");
+        publication.setPublishedAt(publishedAt);
+        publication.setCreatedAt(Instant.now());
+        publicationRepository.save(publication);
+
+        mockMvc.perform(get("/api/v1/calendar")
+                        .header("Authorization", bearer(token))
+                        .param("workspaceId", workspaceId.toString())
+                        .param("from", "2026-12-10T00:00:00Z")
+                        .param("to", "2026-12-11T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(published.getId().toString()))
+                .andExpect(jsonPath("$[0].status").value("published"))
+                .andExpect(jsonPath("$[0].scheduledAt").value("2026-12-10T09:30:00Z"))
+                .andExpect(jsonPath("$[0].publishedAt").value("2026-12-10T09:30:00Z"))
+                .andExpect(jsonPath("$[0].channelTitles[0]").value("Test ok"))
+                .andExpect(jsonPath("$[0].ad").value(true));
+
+        mockMvc.perform(get("/api/v1/calendar")
+                        .header("Authorization", bearer(token))
+                        .param("workspaceId", workspaceId.toString())
+                        .param("from", "2026-12-10T00:00:00Z")
+                        .param("to", "2026-12-11T00:00:00Z")
+                        .param("ad", "false"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
     }
 
     @Test

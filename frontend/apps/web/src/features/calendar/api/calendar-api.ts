@@ -12,6 +12,7 @@ export type ListCalendarParams = {
   network?: string;
   status?: string;
   contentKind?: 'post' | 'story';
+  ad?: boolean;
   timezone?: string;
 };
 
@@ -45,6 +46,7 @@ export async function listCalendar(params: ListCalendarParams): Promise<Calendar
               | undefined
             ),
           contentKind: params.contentKind,
+          ad: params.ad,
           timezone: params.timezone,
         },
       },
