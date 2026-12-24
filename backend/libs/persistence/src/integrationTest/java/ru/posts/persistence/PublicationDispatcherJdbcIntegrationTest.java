@@ -73,11 +73,41 @@ class PublicationDispatcherJdbcIntegrationTest {
                             b.stream().map(PublicationDispatchRow::id).toList());
 
             Integer queued = jdbcTemplate.queryForObject(
-                    "SELECT count(*) FROM publications WHERE state = 'queued'", Integer.class);
+                    "SELECT count(*) FROM publications WHERE workspace_id = ? AND state = 'queued'",
+                    Integer.class,
+                    workspaceId);
             assertThat(queued).isEqualTo(20);
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void claimDueDoesNotPickFutureRunAtEvenIfNextAttemptAtIsDue() throws Exception {
+        UUID workspaceId = seedWorkspace();
+        UUID duePostId = UuidV7.generate();
+        UUID futurePostId = UuidV7.generate();
+        UUID channelId = seedChannel(workspaceId);
+        UUID dueVariantId = UuidV7.generate();
+        UUID futureVariantId = UuidV7.generate();
+
+        Instant dueAt = Instant.now().minusSeconds(5);
+        Instant futureAt = Instant.now().plusSeconds(3600);
+        insertPublication(workspaceId, duePostId, dueVariantId, channelId, dueAt);
+        insertPublication(workspaceId, futurePostId, futureVariantId, channelId, futureAt);
+        jdbcTemplate.update(
+                "UPDATE publications SET next_attempt_at = now() - interval '1 second' WHERE post_id = ?",
+                futurePostId);
+
+        List<PublicationDispatchRow> claimed =
+                dispatcherJdbc.claimDue(10, Duration.ofMinutes(10), Duration.ofSeconds(5));
+        assertThat(claimed)
+                .filteredOn(row -> workspaceId.equals(row.workspaceId()))
+                .extracting(PublicationDispatchRow::postId)
+                .containsExactly(duePostId);
+        String futureState = jdbcTemplate.queryForObject(
+                "SELECT state FROM publications WHERE post_id = ?", String.class, futurePostId);
+        assertThat(futureState).isEqualTo("pending");
     }
 
     private UUID seedWorkspace() {

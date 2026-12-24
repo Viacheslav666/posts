@@ -12,6 +12,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Hot-path dispatcher queries (ADR-0004 / ADR-0007). Uses {@link JdbcClient} + {@code FOR UPDATE
  * SKIP LOCKED}, not JPA.
+ *
+ * <p>{@code run_at} must be due: {@code next_attempt_at} may delay a retry, but it must not pull a
+ * future scheduled slot into the current dispatch batch.
  */
 public class PublicationDispatcherJdbc {
 
@@ -21,7 +24,8 @@ public class PublicationDispatcherJdbc {
               SELECT id, run_at
               FROM publications
               WHERE state IN ('pending', 'failed_retryable')
-                AND coalesce(next_attempt_at, run_at) <= :horizon
+                AND run_at <= :horizon
+                AND (next_attempt_at IS NULL OR next_attempt_at <= :horizon)
               ORDER BY coalesce(next_attempt_at, run_at)
               LIMIT :batchSize
               FOR UPDATE SKIP LOCKED

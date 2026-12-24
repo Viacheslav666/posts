@@ -95,6 +95,9 @@ export async function schedulePost(postId: string, body: SchedulePostRequest): P
 }
 
 export async function publishPostNow(postId: string, body: PostActionRequest): Promise<Post> {
+  if (!postId) {
+    throw new Error('postId is required');
+  }
   const client = getApiClient();
   return unwrapApi(
     await client.POST('/api/v1/posts/{postId}/publish-now', {

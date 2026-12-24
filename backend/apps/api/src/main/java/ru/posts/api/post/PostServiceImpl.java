@@ -370,7 +370,7 @@ public class PostServiceImpl implements PostService {
         Instant now = Instant.now();
         post.setUpdatedAt(now);
         if ("scheduled".equals(post.getStatus()) || "paused".equals(post.getStatus())) {
-            cancelPendingPublications(post.getId());
+            cancelPendingPublications(post.getId(), post.getWorkspaceId());
             if ("scheduled".equals(post.getStatus()) && post.getScheduledAt() != null) {
                 materializePublications(post, variants, now);
                 writeOutbox(post, "post.rescheduled");
@@ -396,7 +396,7 @@ public class PostServiceImpl implements PostService {
         post.setDeletedAt(now);
         post.setStatus("archived");
         post.setUpdatedAt(now);
-        cancelPendingPublications(postId);
+        cancelPendingPublications(postId, post.getWorkspaceId());
         postRepository.save(post);
         writeOutbox(post, "post.deleted");
         auditRecorder.record(
@@ -445,7 +445,7 @@ public class PostServiceImpl implements PostService {
         }
 
         Instant now = Instant.now();
-        cancelPendingPublications(postId);
+        cancelPendingPublications(postId, post.getWorkspaceId());
         post.setScheduledAt(request.scheduledAt());
         if (request.recurrence() != null) {
             post.setRecurrence(PostContentMapper.recurrenceToMap(request.recurrence(), objectMapper));
@@ -481,15 +481,60 @@ public class PostServiceImpl implements PostService {
             throw new ApiException(
                     HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "Only scheduled posts can be published now");
         }
-        return schedule(
+        if ("pending_moderation".equals(post.getModerationStatus())) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "Post awaits grabber moderation (BE-17)");
+        }
+        List<PostVariantEntity> variants = postVariantRepository.findByPostId(postId);
+        if (variants.isEmpty()) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.VALIDATION_FAILED, "Post has no channel variants");
+        }
+        Instant now = Instant.now();
+        if (StorySupport.isStory(post.getContentKind())) {
+            List<PostDtos.PostVariantUpsert> upserts = variants.stream()
+                    .map(v -> new PostDtos.PostVariantUpsert(
+                            v.getId(),
+                            v.getChannelId(),
+                            ApiEnums.Network.valueOf(v.getNetwork()),
+                            PostContentMapper.mapToContent(v.getContent()),
+                            PostContentMapper.mapToOptions(v.getOptions(), objectMapper)))
+                    .toList();
+            validateStoryForSchedule(post, upserts, PostContentMapper.mapToContent(post.getBaseContent()));
+            PostDtos.StoryOptions story = StorySupport.toDto(
+                    post.getStoryTtl(), post.getStoryLinkText(), post.getStoryLinkUrl(), post.getStoryOptions());
+            applyStoryDeleteAfterToVariants(variants, story, now);
+        }
+        validateUnpinAtForVariants(now, variants);
+        ensureCanScheduleAd(membership, post);
+        if (post.isAd()) {
+            ordService.registerCreative(userId, postId, ctx);
+            post = requirePost(postId);
+            variants = postVariantRepository.findByPostId(postId);
+        }
+
+        cancelPendingPublications(postId, post.getWorkspaceId());
+        post.setScheduledAt(now);
+        post.setStatus("scheduled");
+        post.setUpdatedAt(now);
+        Map<String, Object> storedRecurrence = post.getRecurrence();
+        if (isOnceRecurrence(storedRecurrence)) {
+            // Publish-now must fire immediately even when the post has times[].
+            post.setRecurrence(Map.of("freq", "once", "interval", 1));
+        }
+        materializePublications(post, variants, now);
+        post.setRecurrence(storedRecurrence);
+        postRepository.save(post);
+        writeOutbox(post, StorySupport.isStory(post.getContentKind()) ? "story.scheduled" : "post.scheduled");
+        auditRecorder.record(
+                post.getWorkspaceId(),
                 userId,
+                "post.publish_now",
+                "post",
                 postId,
-                new PostDtos.SchedulePostRequest(
-                        Instant.now(),
-                        PostContentMapper.mapToRecurrence(post.getRecurrence(), objectMapper),
-                        post.getTimezone(),
-                        request.version()),
-                ctx);
+                Map.of("scheduledAt", now.toString()),
+                ctx == null ? null : ctx.ip());
+        return toDto(post, variants);
     }
 
     @Override
@@ -500,7 +545,7 @@ public class PostServiceImpl implements PostService {
         if (!"scheduled".equals(post.getStatus()) && !"publishing".equals(post.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "Only scheduled posts can be paused");
         }
-        cancelPendingPublications(postId);
+        cancelPendingPublications(postId, post.getWorkspaceId());
         post.setStatus("paused");
         post.setUpdatedAt(Instant.now());
         postRepository.saveAndFlush(post);
@@ -846,7 +891,8 @@ public class PostServiceImpl implements PostService {
         List<Instant> runAts =
                 RecurrenceMaterializer.materialize(post.getScheduledAt(), recurrence, post.getTimezone(), now);
         Instant stopAt = post.getStopAt();
-        List<PublicationEntity> existing = publicationRepository.findByPostId(post.getId());
+        List<PublicationEntity> existing =
+                publicationRepository.findByPostIdAndWorkspaceId(post.getId(), post.getWorkspaceId());
         for (PostVariantEntity variant : variants) {
             for (Instant runAt : runAts) {
                 if (stopAt != null && !runAt.isBefore(stopAt)) {
@@ -926,9 +972,12 @@ public class PostServiceImpl implements PostService {
         }
     }
 
-    private void cancelPendingPublications(UUID postId) {
-        List<PublicationEntity> pubs = publicationRepository.findByPostId(postId);
+    private void cancelPendingPublications(UUID postId, UUID workspaceId) {
+        List<PublicationEntity> pubs = publicationRepository.findByPostIdAndWorkspaceId(postId, workspaceId);
         for (PublicationEntity pub : pubs) {
+            if (!postId.equals(pub.getPostId()) || !workspaceId.equals(pub.getWorkspaceId())) {
+                continue;
+            }
             if ("pending".equals(pub.getState())
                     || "queued".equals(pub.getState())
                     || "failed_retryable".equals(pub.getState())
@@ -938,6 +987,14 @@ public class PostServiceImpl implements PostService {
                 publicationRepository.save(pub);
             }
         }
+    }
+
+    private static boolean isOnceRecurrence(Map<String, Object> recurrence) {
+        if (recurrence == null || recurrence.isEmpty()) {
+            return true;
+        }
+        Object freq = recurrence.get("freq");
+        return freq == null || "once".equals(String.valueOf(freq));
     }
 
     private List<PostVariantEntity> saveVariants(UUID postId, List<PostDtos.PostVariantUpsert> variants) {
@@ -966,6 +1023,8 @@ public class PostServiceImpl implements PostService {
         for (PostVariantEntity v : postVariantRepository.findByPostId(postId)) {
             postVariantRepository.delete(v);
         }
+        // Flush deletes before re-inserting the same (post_id, channel_id) pairs.
+        postVariantRepository.flush();
     }
 
     private void validateUnpinAtForVariants(Instant scheduledAt, List<PostVariantEntity> variants) {

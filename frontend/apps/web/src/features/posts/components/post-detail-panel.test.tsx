@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { POST_IDS } from '@/mocks/post-store';
+import { getPost, POST_IDS } from '@/mocks/post-store';
 import { PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
 import { setAccessToken } from '@/shared/api-client';
 import { renderWithProviders } from '@/test/render';
@@ -54,6 +54,13 @@ describe('PostDetailPanel scheduled actions', () => {
     await waitFor(() => {
       expect(screen.getByText('Пост отправлен на публикацию')).toBeInTheDocument();
     });
+    const published = getPost(POST_IDS.morning);
+    const sibling = getPost(POST_IDS.weekAhead);
+    expect(published?.scheduledAt).toBeTruthy();
+    expect(new Date(published!.scheduledAt!).getTime()).toBeLessThan(Date.now() + 60_000);
+    expect(sibling?.status).toBe('scheduled');
+    expect(sibling?.scheduledAt).toBeTruthy();
+    expect(new Date(sibling!.scheduledAt!).getTime()).toBeGreaterThan(Date.now() + 24 * 60 * 60 * 1000);
   });
 
   it('hides scheduled actions for a published post', async () => {
