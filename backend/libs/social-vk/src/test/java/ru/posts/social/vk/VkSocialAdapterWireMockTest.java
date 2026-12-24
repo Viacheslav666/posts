@@ -283,6 +283,22 @@ class VkSocialAdapterWireMockTest {
     }
 
     @Test
+    void dailyRateLimitIsTemporary() {
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/method/wall.post"))
+                .willReturn(aResponse()
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"error\":{\"error_code\":29,\"error_msg\":\"Rate limit reached\"}}")));
+
+        assertThatThrownBy(() -> adapter.publish(ctx, new PostVariantContent("x"), "g"))
+                .isInstanceOf(SocialApiException.class)
+                .satisfies(ex -> {
+                    SocialApiException api = (SocialApiException) ex;
+                    assertThat(api.errorClass()).isEqualTo(ErrorClass.RATE_LIMITED);
+                    assertThat(api.retryAfter()).contains(Duration.ofMinutes(15));
+                });
+    }
+
+    @Test
     void http429IsRateLimited() {
         wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/method/wall.post"))
                 .willReturn(aResponse().withStatus(429)));

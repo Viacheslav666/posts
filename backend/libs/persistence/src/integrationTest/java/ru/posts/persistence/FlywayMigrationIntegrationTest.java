@@ -51,7 +51,8 @@ class FlywayMigrationIntegrationTest {
             "antispam_rules",
             "antispam_word_lists",
             "antispam_log",
-            "telegram_album_fragments");
+            "telegram_album_fragments",
+            "account_media_cache");
 
     @Container
     @ServiceConnection

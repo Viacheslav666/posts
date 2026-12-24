@@ -689,7 +689,7 @@ public class VkSocialModerationAdapter implements SocialModerationPort {
     /** Moderation mapping: 15/27/203 → PERMISSION (not AUTH). */
     static ErrorClass classifyModerationVkErrorCode(int code) {
         return switch (code) {
-            case 6, 9 -> ErrorClass.RATE_LIMITED;
+            case 6, 9, 29 -> ErrorClass.RATE_LIMITED;
             case 10, 1 -> ErrorClass.RETRYABLE;
             case 5 -> ErrorClass.AUTH;
             case 15, 27, 203 -> ErrorClass.PERMISSION;

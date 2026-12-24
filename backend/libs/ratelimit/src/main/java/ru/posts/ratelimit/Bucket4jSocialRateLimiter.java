@@ -29,15 +29,24 @@ public class Bucket4jSocialRateLimiter implements SocialRateLimiter {
     private final ProxyManager<byte[]> proxyManager;
     private final Map<String, NetworkLimitConfig> limits;
     private final MeterRegistry meterRegistry;
+    private final RateLimitPenaltyStore penalties;
     private final Map<String, RateLimiter> localFallback = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, Instant> penalties = new ConcurrentHashMap<>();
     private volatile boolean redisDegraded;
 
     public Bucket4jSocialRateLimiter(
             ProxyManager<byte[]> proxyManager, Map<String, NetworkLimitConfig> limits, MeterRegistry meterRegistry) {
+        this(proxyManager, limits, meterRegistry, new InMemoryRateLimitPenaltyStore());
+    }
+
+    public Bucket4jSocialRateLimiter(
+            ProxyManager<byte[]> proxyManager,
+            Map<String, NetworkLimitConfig> limits,
+            MeterRegistry meterRegistry,
+            RateLimitPenaltyStore penalties) {
         this.proxyManager = proxyManager;
         this.limits = Map.copyOf(limits);
         this.meterRegistry = meterRegistry;
+        this.penalties = penalties == null ? new InMemoryRateLimitPenaltyStore() : penalties;
     }
 
     @Override
@@ -88,14 +97,14 @@ public class Bucket4jSocialRateLimiter implements SocialRateLimiter {
                 blockFor == null || blockFor.isNegative() || blockFor.isZero() ? Duration.ofSeconds(5) : blockFor;
         Instant until = Instant.now().plus(effective);
         if (socialAccountId != null && !socialAccountId.isBlank()) {
-            penalties.merge("rl:" + network + ":token:" + socialAccountId, until, Bucket4jSocialRateLimiter::later);
+            penalties.put("rl:" + network + ":token:" + socialAccountId, until);
         }
         if (externalChatId != null && !externalChatId.isBlank()) {
-            penalties.merge("rl:" + network + ":chat:" + externalChatId, until, Bucket4jSocialRateLimiter::later);
+            penalties.put("rl:" + network + ":chat:" + externalChatId, until);
         }
         // VK flood control also slows the global key briefly
         if ("vk".equals(network) && effective.compareTo(Duration.ofMinutes(5)) >= 0) {
-            penalties.merge("rl:" + network + ":global", until, Bucket4jSocialRateLimiter::later);
+            penalties.put("rl:" + network + ":global", until);
         }
         meterRegistry
                 .counter("posts_ratelimit_throttled_total", "network", network, "level", "aimd_penalty")
@@ -179,10 +188,6 @@ public class Bucket4jSocialRateLimiter implements SocialRateLimiter {
                 .counter("posts_ratelimit_throttled_total", "network", network, "level", "local_fallback")
                 .increment();
         return RateLimitDecision.deny(Duration.ofMillis(200));
-    }
-
-    private static Instant later(Instant a, Instant b) {
-        return a.isAfter(b) ? a : b;
     }
 
     /** Capacity + refill for one bucket level. */

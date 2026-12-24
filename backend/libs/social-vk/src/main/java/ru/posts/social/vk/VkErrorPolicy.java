@@ -37,7 +37,7 @@ public final class VkErrorPolicy {
         String normalized = method == null || method.isBlank() ? "vk" : method;
         String sanitized = SecretRedactor.redact(message);
         return switch (code) {
-            case 6, 9 -> decision(ErrorClass.RATE_LIMITED, "rate_limited", false, tokenVersion);
+            case 6, 9, 29 -> decision(ErrorClass.RATE_LIMITED, "rate_limited", false, tokenVersion);
             case 1, 10 -> decision(ErrorClass.RETRYABLE, "retryable", false, tokenVersion);
             case 5 -> decideTokenAuth(sanitized, tokenVersion);
             case 1051 -> decision(ErrorClass.AUTH, "auth", true, tokenVersion);

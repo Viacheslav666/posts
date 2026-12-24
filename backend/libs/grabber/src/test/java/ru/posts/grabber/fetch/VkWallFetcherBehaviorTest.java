@@ -12,9 +12,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
+import java.time.Duration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import ru.posts.ratelimit.RateLimitDecision;
+import ru.posts.ratelimit.SocialRateLimiter;
 
 class VkWallFetcherBehaviorTest {
 
@@ -138,6 +141,17 @@ class VkWallFetcherBehaviorTest {
                 .willReturn(json("{\"response\":{\"type\":\"group\",\"object_id\":9001}}")));
 
         assertThat(fetcher.resolveCommunityOwnerId("team", "secret-token")).isEqualTo("-9001");
+    }
+
+    @Test
+    void limiterDenialDoesNotCallVk() {
+        SocialRateLimiter limiter = (network, account, chat) -> RateLimitDecision.deny(Duration.ofSeconds(30));
+        VkWallFetcher limited = new VkWallFetcher(new ObjectMapper(), vk.baseUrl(), "5.199", 1, 0, limiter);
+
+        VkWallFetcher.WallPage page = limited.fetchPage("-123", "secret-token", 20, 0);
+
+        assertThat(page.errorCode()).isEqualTo(6);
+        vk.verify(0, postRequestedFor(urlPathEqualTo("/method/wall.get")));
     }
 
     private static com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder json(String body) {

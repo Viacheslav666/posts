@@ -1,0 +1,151 @@
+package ru.posts.publisher.media;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import ru.posts.persistence.jdbc.AccountMediaCacheJdbc;
+import ru.posts.persistence.jdbc.ChannelMediaCacheJdbc;
+import ru.posts.persistence.jdbc.MediaAssetLoadJdbc;
+import ru.posts.persistence.jdbc.PublicationClaim;
+import ru.posts.social.api.ChannelContext;
+import ru.posts.social.api.Network;
+import ru.posts.social.api.NetworkCapabilities;
+import ru.posts.social.api.PostVariantContent;
+import ru.posts.social.api.PostVariantMeta;
+import ru.posts.social.api.RemoteMediaRef;
+import ru.posts.social.api.SocialAdapter;
+import software.amazon.awssdk.services.s3.S3Client;
+
+class MediaPublishSupportAccountCacheTest {
+
+    @Test
+    void reusesAccountCacheWithoutUploadingAgain() {
+        UUID workspaceId = UUID.randomUUID();
+        UUID channelId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        UUID assetId = UUID.randomUUID();
+
+        MediaAssetLoadJdbc assets = mock(MediaAssetLoadJdbc.class);
+        ChannelMediaCacheJdbc channelCache = mock(ChannelMediaCacheJdbc.class);
+        AccountMediaCacheJdbc accountCache = mock(AccountMediaCacheJdbc.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<S3Client> s3 = mock(ObjectProvider.class);
+        PublisherS3Properties s3Properties = new PublisherS3Properties();
+        s3Properties.setEnabled(false);
+
+        when(assets.findReady(eq(workspaceId), any()))
+                .thenReturn(List.of(
+                        new MediaAssetLoadJdbc.MediaAssetRow(assetId, "photo", "image/jpeg", 4, "sha", "k", "ready")));
+        when(channelCache.find(channelId, assetId)).thenReturn(Optional.empty());
+        when(accountCache.find(accountId, assetId))
+                .thenReturn(Optional.of(new AccountMediaCacheJdbc.CachedMedia(
+                        "photo-1_99", "photo", Instant.now().plusSeconds(60))));
+
+        MediaPublishSupport support =
+                new MediaPublishSupport(assets, channelCache, accountCache, new ObjectMapper(), s3, s3Properties);
+        SocialAdapter adapter = mock(SocialAdapter.class);
+        when(adapter.capabilities()).thenReturn(new NetworkCapabilities(Network.VK, true, true, true, Map.of()));
+
+        PublicationClaim claim = claim(workspaceId, channelId, assetId);
+        ChannelContext ctx = new ChannelContext(
+                workspaceId, channelId, "-100", "token", Network.VK, null, "group", "active", accountId, Set.of());
+
+        MediaPublishSupport.EnrichResult result =
+                support.enrichDetailed(claim, new PostVariantContent("hi"), adapter, ctx, true);
+
+        assertThat(result.usedAccountCachedMedia()).isTrue();
+        assertThat(PostVariantMeta.attachments(result.content().meta())).containsExactly("photo-1_99");
+        verify(adapter, never()).uploadMedia(any(), any());
+    }
+
+    @Test
+    void fallbackUploadsIntoTheTargetGroup() {
+        UUID workspaceId = UUID.randomUUID();
+        UUID channelId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        UUID assetId = UUID.randomUUID();
+
+        MediaAssetLoadJdbc assets = mock(MediaAssetLoadJdbc.class);
+        ChannelMediaCacheJdbc channelCache = mock(ChannelMediaCacheJdbc.class);
+        AccountMediaCacheJdbc accountCache = mock(AccountMediaCacheJdbc.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<S3Client> s3 = mock(ObjectProvider.class);
+        PublisherS3Properties s3Properties = new PublisherS3Properties();
+        s3Properties.setEnabled(false);
+
+        when(assets.findReady(eq(workspaceId), any()))
+                .thenReturn(List.of(
+                        new MediaAssetLoadJdbc.MediaAssetRow(assetId, "photo", "image/jpeg", 4, "sha", "k", "ready")));
+        when(channelCache.find(channelId, assetId)).thenReturn(Optional.empty());
+        when(accountCache.find(accountId, assetId))
+                .thenReturn(Optional.of(new AccountMediaCacheJdbc.CachedMedia(
+                        "photo-1_99", "photo", Instant.now().plusSeconds(60))));
+
+        MediaPublishSupport support =
+                new MediaPublishSupport(assets, channelCache, accountCache, new ObjectMapper(), s3, s3Properties);
+        SocialAdapter adapter = mock(SocialAdapter.class);
+        when(adapter.capabilities()).thenReturn(new NetworkCapabilities(Network.VK, true, true, true, Map.of()));
+        when(adapter.uploadMedia(any(), any())).thenReturn(new RemoteMediaRef("photo-100_5", "photo"));
+
+        PublicationClaim claim = claim(workspaceId, channelId, assetId);
+        ChannelContext ctx = new ChannelContext(
+                workspaceId, channelId, "-100", "token", Network.VK, null, "group", "active", accountId, Set.of());
+
+        MediaPublishSupport.EnrichResult result =
+                support.enrichDetailed(claim, new PostVariantContent("hi"), adapter, ctx, false);
+
+        assertThat(result.usedAccountCachedMedia()).isFalse();
+        assertThat(PostVariantMeta.attachments(result.content().meta())).containsExactly("photo-100_5");
+        verify(adapter).uploadMedia(any(), any());
+        verify(accountCache, never()).upsert(any(), any(), any(), any(), any());
+    }
+
+    private static PublicationClaim claim(UUID workspaceId, UUID channelId, UUID assetId) {
+        return new PublicationClaim(
+                UUID.randomUUID(),
+                Instant.now(),
+                workspaceId,
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                channelId,
+                "vk",
+                "idem",
+                "-100",
+                "hi",
+                null,
+                1,
+                "post",
+                "{}",
+                false,
+                "manual",
+                null,
+                null,
+                null,
+                null,
+                true,
+                null,
+                null,
+                null,
+                "photo",
+                "[\"" + assetId + "\"]",
+                "Europe/Moscow",
+                "Group",
+                "[]",
+                null,
+                "{}");
+    }
+}

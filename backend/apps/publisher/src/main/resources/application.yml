@@ -59,10 +59,12 @@ posts:
     claim-lock-ttl: 5m
     prefetch: 50
     max-attempts: 8
-    max-age-after-run-at: 60m
+    max-age-after-run-at: ${POSTS_PUBLISHER_MAX_AGE_AFTER_RUN_AT:12h}
     publish-timeout: 15s
     bulkhead-max-concurrent: ${POSTS_PUBLISHER_BULKHEAD:80}
     vk:
+      min-interval-between-groups: ${POSTS_PUBLISHER_VK_MIN_INTERVAL_BETWEEN_GROUPS:0ms}
+      daily-wall-post-limit: ${POSTS_PUBLISHER_VK_DAILY_WALL_POST_LIMIT:0}
       native-deferred:
         enabled: false
   channels:

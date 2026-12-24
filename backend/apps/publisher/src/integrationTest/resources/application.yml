@@ -28,7 +28,7 @@ posts:
     claim-lock-ttl: 5m
     prefetch: 50
     max-attempts: 8
-    max-age-after-run-at: 60m
+    max-age-after-run-at: 12h
     publish-timeout: 10s
   scheduler:
     batch-size: 500

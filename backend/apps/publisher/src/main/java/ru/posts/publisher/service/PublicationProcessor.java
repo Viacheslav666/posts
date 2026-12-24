@@ -38,6 +38,7 @@ import ru.posts.publisher.media.MediaPublishSupport;
 import ru.posts.publisher.metrics.PublicationMetrics;
 import ru.posts.ratelimit.RateLimitDecision;
 import ru.posts.ratelimit.SocialRateLimiter;
+import ru.posts.ratelimit.VkAccountPublishLimiter;
 import ru.posts.social.api.ChannelContext;
 import ru.posts.social.api.ErrorClass;
 import ru.posts.social.api.Network;
@@ -46,6 +47,7 @@ import ru.posts.social.api.PublishReconciliation;
 import ru.posts.social.api.PublishResult;
 import ru.posts.social.api.SocialAdapter;
 import ru.posts.social.api.SocialApiException;
+import ru.posts.social.vk.VkAttachmentRejected;
 import ru.posts.social.vk.VkFailureLog;
 import ru.posts.social.vk.VkWallPostGate;
 
@@ -72,6 +74,7 @@ public class PublicationProcessor {
     private final MediaPublishSupport mediaPublishSupport;
     private final ChannelAccessResolver channelAccessResolver;
     private final ObjectMapper objectMapper;
+    private final VkAccountPublishLimiter vkAccountPublishLimiter;
 
     public PublicationProcessor(
             PublicationLifecycleJdbc lifecycleJdbc,
@@ -91,7 +94,8 @@ public class PublicationProcessor {
             List<PrePublishHook> prePublishHooks,
             MediaPublishSupport mediaPublishSupport,
             ChannelAccessResolver channelAccessResolver,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            VkAccountPublishLimiter vkAccountPublishLimiter) {
         this.lifecycleJdbc = lifecycleJdbc;
         this.outboxJdbc = outboxJdbc;
         this.remotePostRegistryJdbc = remotePostRegistryJdbc;
@@ -110,6 +114,7 @@ public class PublicationProcessor {
         this.mediaPublishSupport = mediaPublishSupport;
         this.channelAccessResolver = channelAccessResolver;
         this.objectMapper = objectMapper;
+        this.vkAccountPublishLimiter = vkAccountPublishLimiter;
     }
 
     /**
@@ -189,37 +194,56 @@ public class PublicationProcessor {
                 RateLimitDecision decision = rateLimiter.tryAcquire(
                         claim.network(), claim.channelId().toString(), claim.externalChannelId());
                 if (!decision.allowed()) {
-                    Instant next = Instant.now().plus(decision.waitTime());
-                    transactionTemplate.executeWithoutResult(status -> {
-                        lifecycleJdbc.markFailedRetryable(
-                                claim.id(), claim.runAt(), next, "rate_limited", "waiting for rate limiter");
-                        lifecycleJdbc.recordAttempt(
-                                claim.id(),
-                                claim.runAt(),
-                                claim.attempts(),
-                                startedAt,
-                                Instant.now(),
-                                429,
-                                "rate_limited",
-                                "{\"waitMs\":" + decision.waitTime().toMillis() + "}");
-                    });
-                    metrics.recordFailure(claim.network(), "rate_limited");
+                    deferLimiter(claim, decision.waitTime(), "rate_limited", "waiting for rate limiter");
+                    return true;
+                }
+            } else {
+                String accountKey = channelAccessResolver.rateLimitKey(claim.channelId());
+                RateLimitDecision pace = vkAccountPublishLimiter.tryAcquire(accountKey);
+                if (!pace.allowed()) {
+                    deferLimiter(claim, pace.waitTime(), "rate_limited", "waiting for VK account publish slot");
                     return true;
                 }
             }
 
             // BE-23/BE-28: options + mediaIds → meta; upload or inline-media enrich before publish.
-            content = mediaPublishSupport.enrich(claim, content, socialAdapter, ctx);
+            MediaPublishSupport.EnrichResult enriched =
+                    mediaPublishSupport.enrichDetailed(claim, content, socialAdapter, ctx, true);
+            content = enriched.content();
             contentFingerprint = contentFingerprint(claim, content);
 
             // BE-33 L2: record publish intent before the social call for own-post recognition.
             String fingerprint = contentFingerprint;
             Instant intentExpires = Instant.now().plus(Duration.ofHours(1));
+            String intentFingerprint = fingerprint;
             transactionTemplate.executeWithoutResult(status -> remotePostRegistryJdbc.insertIntent(
-                    claim.channelId(), claim.idempotencyKey(), fingerprint, intentExpires));
+                    claim.channelId(), claim.idempotencyKey(), intentFingerprint, intentExpires));
 
-            PublishResult result = invokeSocial(ctx, content, claim);
+            PublishResult result;
+            try {
+                result = invokeSocial(ctx, content, claim);
+            } catch (Exception publishEx) {
+                if ("vk".equals(claim.network())
+                        && enriched.usedAccountCachedMedia()
+                        && VkAttachmentRejected.matches(unwrap(publishEx))) {
+                    mediaPublishSupport.dropAccountCache(claim, ctx);
+                    enriched = mediaPublishSupport.enrichDetailed(
+                            claim,
+                            mediaPublishSupport.withOptionsMeta(claim, toContent(claim)),
+                            socialAdapter,
+                            ctx,
+                            false);
+                    content = enriched.content();
+                    fingerprint = contentFingerprint(claim, content);
+                    result = invokeSocial(ctx, content, claim);
+                } else {
+                    throw publishEx;
+                }
+            }
             mediaPublishSupport.cacheUploadedFromPublish(claim.channelId(), result);
+            if ("vk".equals(claim.network()) && !"story".equals(claim.contentKind())) {
+                vkAccountPublishLimiter.recordWallPost(channelAccessResolver.rateLimitKey(claim.channelId()));
+            }
             finishSuccess(claim, result, startedAt, "published", fingerprint);
             return true;
         } catch (Exception ex) {
@@ -366,6 +390,12 @@ public class PublicationProcessor {
                     providerSubcode,
                     message,
                     null);
+        }
+
+        if (isInternalLimiterRefusal(social)) {
+            Duration wait = social.retryAfter().orElse(Duration.ofSeconds(1));
+            deferLimiter(claim, wait, "rate_limited", "waiting for rate limiter");
+            return true;
         }
 
         if (errorClass == ErrorClass.RATE_LIMITED) {
@@ -756,6 +786,19 @@ public class PublicationProcessor {
                 claim.channelId(),
                 claim.id(),
                 VkWallPostGate.BLOCK_MESSAGE);
+    }
+
+    private void deferLimiter(PublicationClaim claim, Duration waitTime, String errorCode, String message) {
+        Duration wait =
+                waitTime == null || waitTime.isNegative() || waitTime.isZero() ? Duration.ofMillis(50) : waitTime;
+        Instant next = Instant.now().plus(wait);
+        transactionTemplate.executeWithoutResult(
+                status -> lifecycleJdbc.deferWithoutAttempt(claim.id(), claim.runAt(), next, errorCode, message));
+        metrics.recordFailure(claim.network(), "rate_limited");
+    }
+
+    static boolean isInternalLimiterRefusal(SocialApiException social) {
+        return social != null && "local_rate_limited".equals(social.reasonCode().orElse(null));
     }
 
     private String rateLimitKey(PublicationClaim claim) {
