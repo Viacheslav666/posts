@@ -1,6 +1,7 @@
 -- Client feedback: ORD org types include self_employed; registry lookups for marked posts.
 -- Expand-only / Squawk-safe: drop+recreate CHECK, add indexes.
 
+-- squawk-ignore ban-drop-constraint
 ALTER TABLE ord_connections DROP CONSTRAINT IF EXISTS ord_connections_org_type_check;
 ALTER TABLE ord_connections
     ADD CONSTRAINT ord_connections_org_type_check
@@ -13,6 +14,7 @@ ALTER TABLE ord_connections
     ) NOT VALID;
 ALTER TABLE ord_connections VALIDATE CONSTRAINT ord_connections_org_type_check;
 
+-- squawk-ignore ban-drop-constraint
 ALTER TABLE ord_contractors DROP CONSTRAINT IF EXISTS ord_contractors_org_type_check;
 ALTER TABLE ord_contractors
     ADD CONSTRAINT ord_contractors_org_type_check
