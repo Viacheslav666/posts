@@ -18,6 +18,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -745,29 +746,19 @@ class OrdAdMarkingIT {
     }
 
     private static Map<String, Object> validAdMarking() {
-        return new java.util.LinkedHashMap<>(Map.of(
-                "advertiserName",
-                "ООО Рекламодатель",
-                "inn",
-                "7707083893",
-                "kpp",
-                "770701001",
-                "orgType",
-                "juridical",
-                "amount",
-                1500,
-                "contractAmount",
-                1500,
-                "contractDate",
-                "2026-01-15",
-                "kktuCodes",
-                List.of("1.1.1"),
-                "roles",
-                List.of("advertiser"),
-                "address",
-                "Москва, ул. Тверская, 1",
-                "selfPromo",
-                false));
+        Map<String, Object> marking = new LinkedHashMap<>();
+        marking.put("advertiserName", "ООО Рекламодатель");
+        marking.put("inn", "7707083893");
+        marking.put("kpp", "770701001");
+        marking.put("orgType", "juridical");
+        marking.put("amount", 1500);
+        marking.put("contractAmount", 1500);
+        marking.put("contractDate", "2026-01-15");
+        marking.put("kktuCodes", List.of("1.1.1"));
+        marking.put("roles", List.of("advertiser"));
+        marking.put("address", "Москва, ул. Тверская, 1");
+        marking.put("selfPromo", false);
+        return marking;
     }
 
     private ChannelEntity seedChannel(UUID workspaceId, String network) {
