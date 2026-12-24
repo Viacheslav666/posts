@@ -245,7 +245,9 @@ public class IngestServiceImpl implements IngestService {
         if ("archived".equals(rule.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "Rule is archived");
         }
-        if (request.version() == null || request.version() != rule.getVersion()) {
+        // Compare configVersion, not JPA @Version: background grabber runs bump the row
+        // version without changing user-facing rule settings.
+        if (request.version() == null || request.version() != rule.getConfigVersion()) {
             throw new ApiException(HttpStatus.CONFLICT, ProblemCodes.OPTIMISTIC_LOCK_CONFLICT, "Rule version mismatch");
         }
         if (request.name() != null) {
@@ -268,9 +270,9 @@ public class IngestServiceImpl implements IngestService {
                 resolveCommunitySources(rule.getWorkspaceId(), rule.getTargetChannelId(), config);
             }
             rule.setConfig(config);
-            rule.setConfigVersion(rule.getConfigVersion() + 1);
         }
         validateTargets(rule, rule.getConfig());
+        rule.setConfigVersion(rule.getConfigVersion() + 1);
         rule.setUpdatedAt(Instant.now());
         ruleRepository.save(rule);
         auditRecorder.record(

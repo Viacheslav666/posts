@@ -430,6 +430,38 @@ class GrabberRunProcessorTest {
     }
 
     @Test
+    void scheduledRunDoesNotBumpConfigVersion() {
+        rule.setConfigVersion(4);
+        rule.setVersion(7);
+        rule.getConfig().put("source_ids", List.of("-123"));
+        rule.getConfig().put("publish_mode", "moderate");
+        disableSimilarity();
+        wallBySource.put("-123", postsBetween(1, 2));
+
+        GrabberRunEntity run = processor.process(rule.getId(), null, "scheduled", "t");
+
+        assertThat(run.getStatus()).isEqualTo("succeeded");
+        assertThat(rule.getConfigVersion()).isEqualTo(4);
+        assertThat(rule.getVersion()).isGreaterThan(7);
+    }
+
+    @Test
+    void finishedHistoryImportClearsFlagAndBumpsConfigVersion() {
+        rule.setConfigVersion(2);
+        rule.getConfig().put("source_ids", List.of("-123"));
+        rule.getConfig().put("publish_mode", "moderate");
+        rule.getConfig().put("import_history", true);
+        disableSimilarity();
+        wallBySource.put("-123", postsBetween(1, 2));
+
+        GrabberRunEntity run = processor.process(rule.getId(), null, "scheduled", "history");
+
+        assertThat(run.getStatus()).isEqualTo("succeeded");
+        assertThat(rule.getConfig().get("import_history")).isEqualTo(false);
+        assertThat(rule.getConfigVersion()).isEqualTo(3);
+    }
+
+    @Test
     void lostLeaseStopsTheScanBeforeVk() {
         rule.getConfig().put("source_ids", List.of("-123"));
         when(attemptGuard.renewLease(any(), anyInt(), any())).thenReturn(false);

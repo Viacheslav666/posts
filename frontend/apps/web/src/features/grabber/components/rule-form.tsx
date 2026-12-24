@@ -14,14 +14,21 @@ import { FormField } from '@/features/auth/components/form-field';
 import { PlanLimitPaywall } from '@/features/billing/components/plan-limit-paywall';
 import { queryKeys } from '@/shared/api-client';
 import {
-  getErrorMessage,
+  getLocalizedErrorMessage,
   isIngestAttributionRequired,
   isIngestResponsibilityRequired,
   isIngestSsrfBlocked,
+  isOptimisticLockConflict,
   isPlanLimitExceeded,
 } from '@/shared/lib/errors';
 
-import { createIngestRule, listIngestRules, patchIngestRule, previewIngestSource } from '../api/grabber-api';
+import {
+  createIngestRule,
+  getIngestRule,
+  listIngestRules,
+  patchIngestRule,
+  previewIngestSource,
+} from '../api/grabber-api';
 import {
   applyClonedConfigToForm,
   buildGrabberConfig,
@@ -63,6 +70,30 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
   );
   const [previewLines, setPreviewLines] = useState<string[]>([]);
   const [showPaywall, setShowPaywall] = useState(false);
+  const [lockVersion, setLockVersion] = useState(rule?.configVersion ?? 1);
+
+  useEffect(() => {
+    if (rule?.configVersion != null) {
+      setLockVersion(rule.configVersion);
+    }
+  }, [rule?.configVersion]);
+
+  useEffect(() => {
+    if (!rule?.id) {
+      return;
+    }
+    let cancelled = false;
+    void getIngestRule(rule.id)
+      .then((fresh) => {
+        if (!cancelled && fresh.configVersion != null) {
+          setLockVersion(fresh.configVersion);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [rule?.id]);
 
   const {
     register,
@@ -129,7 +160,7 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
           name: values.name,
           ...recipients,
           config,
-          version: rule.version ?? 1,
+          version: lockVersion,
         });
       }
       return createIngestRule(workspaceId, project.id!, {
@@ -147,7 +178,7 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
       router.push(`/app/${workspaceId}/automations/grabber/${saved.id}`);
     },
     onError: (error) => {
-      let description = getErrorMessage(error);
+      let description = getLocalizedErrorMessage(error);
       if (isIngestSsrfBlocked(error)) description = tProblems('ingest_ssrf_blocked');
       if (isIngestResponsibilityRequired(error)) {
         description = tProblems('ingest_responsibility_required');
@@ -158,6 +189,19 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
       if (isPlanLimitExceeded(error)) {
         description = tCommonProblems('plan_limit_exceeded');
         setShowPaywall(true);
+      }
+      if (isOptimisticLockConflict(error)) {
+        description = tProblems('optimistic_lock_conflict');
+        if (rule?.id) {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.ingest.all(workspaceId) });
+          void getIngestRule(rule.id)
+            .then((fresh) => {
+              if (fresh.configVersion != null) {
+                setLockVersion(fresh.configVersion);
+              }
+            })
+            .catch(() => undefined);
+        }
       }
       toast({
         variant: 'destructive',
@@ -198,7 +242,7 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
     onError: (error) => {
       const description = isIngestSsrfBlocked(error)
         ? tProblems('ingest_ssrf_blocked')
-        : getErrorMessage(error);
+        : getLocalizedErrorMessage(error);
       toast({
         variant: 'destructive',
         title: t('errorTitle'),

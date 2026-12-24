@@ -167,7 +167,14 @@ export function RuleDetailPage({ workspaceId, ruleId }: RuleDetailPageProps) {
         </div>
       ) : null}
 
-      <Tabs defaultValue="queue">
+      <Tabs
+        defaultValue="queue"
+        onValueChange={(value) => {
+          if (value === 'edit') {
+            void ruleQuery.refetch();
+          }
+        }}
+      >
         <TabsList>
           <TabsTrigger value="queue">{t('tabs.queue')}</TabsTrigger>
           <TabsTrigger value="history">{t('tabs.history')}</TabsTrigger>

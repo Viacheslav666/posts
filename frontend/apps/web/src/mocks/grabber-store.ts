@@ -385,8 +385,8 @@ export function patchRule(ruleId: string, body: GrabberRulePatch): GrabberRule |
   if (!rule) {
     return { status: 404, code: 'not_found', detail: 'Rule not found' };
   }
-  if (rule.version !== body.version) {
-    return { status: 409, code: 'optimistic_lock_conflict', detail: 'Rule version conflict' };
+  if ((rule.configVersion ?? 1) !== body.version) {
+    return { status: 409, code: 'optimistic_lock_conflict', detail: 'Rule version mismatch' };
   }
   const nextConfig = body.config ? withPublishModeDefault(body.config) : rule.config;
   const modeError = assertTargetMode(nextConfig, rule.type);
@@ -406,7 +406,7 @@ export function patchRule(ruleId: string, body: GrabberRulePatch): GrabberRule |
     name: body.name ?? rule.name,
     targetChannelId: body.targetChannelId ?? rule.targetChannelId,
     config: nextConfig,
-    configVersion: (rule.configVersion ?? 1) + (body.config ? 1 : 0),
+    configVersion: (rule.configVersion ?? 1) + 1,
     version: (rule.version ?? 1) + 1,
     updatedAt: now,
   };

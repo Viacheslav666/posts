@@ -4805,7 +4805,10 @@ export interface components {
             /** Format: uuid */
             targetChannelId?: string;
             targetChannelIds?: string[];
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description Optimistic lock token: current GrabberRule.configVersion. Background grabber runs do not change this value.
+             */
             version: number;
         };
         GrabberRun: {
