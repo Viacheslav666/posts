@@ -1875,7 +1875,7 @@
       "filters": {
         "excludeAds": "Реклама",
         "excludeReposts": "Репосты",
-        "excludeLinks": "Ссылки (в т.ч. youla.ru / vk.cc)",
+        "excludeLinks": "Ссылки",
         "skipIfNoText": "Нет текста",
         "skipIfNoMedia": "Нет медиа",
         "skipIfAnyText": "Есть любой текст",

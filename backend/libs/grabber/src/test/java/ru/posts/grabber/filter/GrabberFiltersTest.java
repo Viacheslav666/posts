@@ -32,6 +32,56 @@ class GrabberFiltersTest {
     }
 
     @Test
+    @DisplayName("exclude_ads also catches erid in the source text")
+    void excludesAdsByEridMarker() {
+        Map<String, Object> config = GrabberConfigSupport.withDefaults(Map.of());
+        assertThat(GrabberFilters.skipReason(candidate("Акция. erid: 2VtzqwABC", false, false), config))
+                .isEqualTo("exclude_ads");
+        assertThat(GrabberFilters.skipReason(candidate("обычная новость", false, false), config))
+                .isNull();
+    }
+
+    @Test
+    void excludesAdsFromCopyHistoryWhenRepostsAreAllowed() {
+        Map<String, Object> config = filters(Map.of("exclude_ads", true, "exclude_reposts", false));
+        SourceCandidate candidate = new SourceCandidate(
+                "vk",
+                "-1",
+                "wall-1_1",
+                "https://vk.com/wall-1_1",
+                "src",
+                "репост без своей пометки",
+                null,
+                List.of(),
+                List.of(),
+                List.of(),
+                false,
+                true,
+                null,
+                false,
+                true,
+                Map.of("copy_history", List.of(Map.of("marked_as_ads", 1, "text", "promo"))));
+        assertThat(GrabberFilters.skipReason(candidate, config)).isEqualTo("exclude_ads");
+    }
+
+    @Test
+    void keywordWholeWordMatchesCyrillic() {
+        Map<String, Object> config = filters(Map.of(
+                "exclude_ads",
+                false,
+                "exclude_reposts",
+                false,
+                "keyword_include",
+                List.of("розыгрыш"),
+                "keyword_match",
+                "whole_word"));
+        assertThat(GrabberFilters.skipReason(candidate("Большой розыгрыш призов", false, false), config))
+                .isNull();
+        assertThat(GrabberFilters.skipReason(candidate("розыгрышный фонд", false, false), config))
+                .isEqualTo("keyword_include");
+    }
+
+    @Test
     @DisplayName("TC-GRAB-19 keyword include/exclude")
     void keywordFilters() {
         Map<String, Object> config = filters(Map.of(
@@ -78,6 +128,53 @@ class GrabberFiltersTest {
                     .isEqualTo("exclude_links");
             assertThat(GrabberFilters.skipReason(candidate("просто текст", false, false), config))
                     .isNull();
+        }
+
+        @ParameterizedTest
+        @ValueSource(
+                strings = {
+                    "подробности clck.ru/3WeiDW",
+                    "каталог «Путешествуем.РФ»",
+                    "канал t.me/news",
+                    "см. https://example.com/page",
+                    "читайте [vk.com/wall-1_2|тут]"
+                })
+        void excludeLinksDetectsBareAndIdnUrls(String text) {
+            Map<String, Object> config =
+                    filters(Map.of("exclude_ads", false, "exclude_reposts", false, "exclude_links", true));
+            assertThat(GrabberFilters.skipReason(candidate(text, false, false), config))
+                    .isEqualTo("exclude_links");
+        }
+
+        @Test
+        void excludeLinksIgnoresMissingSpaceAfterPeriod() {
+            Map<String, Object> config =
+                    filters(Map.of("exclude_ads", false, "exclude_reposts", false, "exclude_links", true));
+            assertThat(GrabberFilters.skipReason(candidate("конец.Начало без ссылки", false, false), config))
+                    .isNull();
+            assertThat(GrabberFilters.skipReason(candidate("слово.Слово", false, false), config))
+                    .isNull();
+        }
+
+        @Test
+        void excludeLinksDetectsLinkAttachment() {
+            Map<String, Object> config =
+                    filters(Map.of("exclude_ads", false, "exclude_reposts", false, "exclude_links", true));
+            assertThat(GrabberFilters.skipReason(
+                            withAtt("текст без url", List.of(Map.of("type", "link", "url", "https://example.com"))),
+                            config))
+                    .isEqualTo("exclude_links");
+        }
+
+        @Test
+        void excludeLinksRunsOnOriginalTextEvenIfStripWouldRemoveUrls() {
+            Map<String, Object> config = GrabberConfigSupport.withDefaults(Map.of(
+                    "filters",
+                    Map.of("exclude_ads", false, "exclude_reposts", false, "exclude_links", true),
+                    "transform",
+                    Map.of("strip_all_links", true)));
+            assertThat(GrabberFilters.skipReason(candidate("см. clck.ru/3WeiDW", false, false), config))
+                    .isEqualTo("exclude_links");
         }
 
         @Test

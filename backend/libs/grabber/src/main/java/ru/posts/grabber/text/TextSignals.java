@@ -1,16 +1,17 @@
 package ru.posts.grabber.text;
 
-import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Pure text detectors for grabber skip-filters (phones, caps, links, homoglyphs). */
 public final class TextSignals {
 
-    private static final Pattern URL =
-            Pattern.compile("(?i)\\b((?:https?://|www\\.)[^\\s<>\\[\\]()\"']+|vk\\.cc/\\S+|youla\\.ru/\\S+)");
     private static final Pattern HASHTAG = Pattern.compile("(?u)#[\\p{L}\\p{N}_]+");
     private static final Pattern MENTION = Pattern.compile("(?u)@[\\p{L}\\p{N}._]+");
+    /** VK wiki mentions: {@code [id123|Name]}, {@code [club123|Group]}, {@code [public1|Page]}. */
+    private static final Pattern VK_MENTION = Pattern.compile("(?iu)\\[(?:id|club|public|event)\\d+\\|[^\\]]*\\]");
+
+    private static final Pattern ERID = Pattern.compile("(?i)(?:^|[^a-z0-9_])erid(?:[=:\\s]+[a-z0-9_-]+|\\b)");
     /** RU mobile + international (+7 / 8 / +NNN) with spaces/dashes/parens. */
     private static final Pattern PHONE = Pattern.compile(
             "(?<!\\d)(?:\\+?7|8)?[\\s\\-()]*(?:9\\d{2}|\\d{3})[\\s\\-()]*\\d{3}[\\s\\-]*\\d{2}[\\s\\-]*\\d{2}(?!\\d)"
@@ -25,19 +26,19 @@ public final class TextSignals {
         if (text == null || text.isBlank()) {
             return true;
         }
-        String stripped = HASHTAG.matcher(MENTION.matcher(text).replaceAll("")).replaceAll("");
+        String stripped = stripMentions(stripHashtags(text));
         return stripped.replaceAll("\\s+", "").isEmpty();
     }
 
     public static boolean containsLink(String text) {
+        return LinkDetector.containsLink(text);
+    }
+
+    public static boolean containsErid(String text) {
         if (text == null || text.isBlank()) {
             return false;
         }
-        String lower = text.toLowerCase(Locale.ROOT);
-        if (lower.contains("youla.ru") || lower.contains("vk.cc/")) {
-            return true;
-        }
-        return URL.matcher(text).find();
+        return ERID.matcher(text).find();
     }
 
     public static boolean containsPhone(String text) {
@@ -114,10 +115,7 @@ public final class TextSignals {
     }
 
     public static String stripLinks(String text) {
-        if (text == null || text.isBlank()) {
-            return text == null ? "" : text;
-        }
-        return URL.matcher(text).replaceAll("").replaceAll(" {2,}", " ").trim();
+        return LinkDetector.stripLinks(text);
     }
 
     public static String stripHashtags(String text) {
@@ -131,6 +129,10 @@ public final class TextSignals {
         if (text == null) {
             return "";
         }
-        return MENTION.matcher(text).replaceAll("").replaceAll(" {2,}", " ").trim();
+        String withoutVk = VK_MENTION.matcher(text).replaceAll("");
+        return MENTION.matcher(withoutVk)
+                .replaceAll("")
+                .replaceAll(" {2,}", " ")
+                .trim();
     }
 }
