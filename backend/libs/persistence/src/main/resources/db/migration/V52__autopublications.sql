@@ -79,11 +79,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS autopub_history_rule_dedup_uq
 
 -- posts.source_type: allow autopub attribution
 ALTER TABLE posts
-    ADD CONSTRAINT posts_source_type_check_v47
+    ADD CONSTRAINT posts_source_type_check_v52
     CHECK (source_type IN (
         'manual', 'grabber', 'rss', 'import', 'api', 'suggest', 'crosspost', 'autopub'
     )) NOT VALID;
-ALTER TABLE posts VALIDATE CONSTRAINT posts_source_type_check_v47;
+ALTER TABLE posts VALIDATE CONSTRAINT posts_source_type_check_v52;
 -- squawk-ignore ban-drop-constraint
 ALTER TABLE posts DROP CONSTRAINT posts_source_type_check_v26;
 

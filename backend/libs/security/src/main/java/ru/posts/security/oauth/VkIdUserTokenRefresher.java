@@ -238,7 +238,7 @@ public class VkIdUserTokenRefresher {
         locked.setTokenVersion(versionBefore + 1);
         locked.setLastRefreshAt(now);
         locked.setRefreshUncertain(false);
-        VkScopeLedger.Outcome outcome = VkScopeLedger.apply(locked, returnedScopes, now);
+        VkScopeLedger.Outcome outcome = VkScopeLedger.applyRefresh(locked, returnedScopes, now);
         locked.setUpdatedAt(now);
         SocialAccountEntity saved = accounts.save(locked);
         log.info(
@@ -403,7 +403,7 @@ public class VkIdUserTokenRefresher {
         if (expiresAt == null) {
             return false;
         }
-        return !expiresAt.isAfter(Instant.now().plus(5, ChronoUnit.MINUTES));
+        return !expiresAt.isAfter(Instant.now().plus(15, ChronoUnit.MINUTES));
     }
 
     private boolean isVkIdUserToken(SocialAccountEntity account) {

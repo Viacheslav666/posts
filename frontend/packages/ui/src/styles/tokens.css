@@ -41,6 +41,15 @@
   --status-paused: 38 92% 42%;
   --status-review: 271 45% 42%;
 
+  /* Badge label colors: 4.5:1+ on the 15% status tint over --card */
+  --status-draft-fg: 215 20% 32%;
+  --status-scheduled-fg: 207 78% 30%;
+  --status-publishing-fg: 173 80% 22%;
+  --status-published-fg: 152 70% 24%;
+  --status-failed-fg: 0 78% 36%;
+  --status-paused-fg: 32 95% 24%;
+  --status-review-fg: 271 50% 32%;
+
   /* Layout */
   --radius: 0.5rem;
   --sidebar-width: 15.5rem;
@@ -88,6 +97,14 @@
   --status-failed: 0 70% 55%;
   --status-paused: 38 90% 52%;
   --status-review: 271 50% 68%;
+
+  --status-draft-fg: 215 12% 72%;
+  --status-scheduled-fg: 207 80% 68%;
+  --status-publishing-fg: 173 65% 58%;
+  --status-published-fg: 152 55% 58%;
+  --status-failed-fg: 0 75% 72%;
+  --status-paused-fg: 38 90% 62%;
+  --status-review-fg: 271 50% 76%;
 
   --shadow-sm: 0 1px 2px hsl(0 0% 0% / 0.35);
   --shadow-md: 0 10px 28px hsl(0 0% 0% / 0.45);

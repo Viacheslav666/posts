@@ -51,6 +51,7 @@ import ru.posts.content.NetworkTextLimits;
 import ru.posts.content.VariableTemplateRenderer;
 import ru.posts.content.VkStringAttachmentValidator;
 import ru.posts.ord.api.AdMarker;
+import ru.posts.ord.reporting.impressions.OrdImpressionsSnapshotService;
 import ru.posts.persistence.entity.ChannelEntity;
 import ru.posts.persistence.entity.MediaAssetEntity;
 import ru.posts.persistence.entity.OrdConnectionEntity;
@@ -91,6 +92,7 @@ public class PostServiceImpl implements PostService {
     private final ContentRenderer contentRenderer;
     private final TransactionTemplate writeTx;
     private final ChannelServiceImpl channelService;
+    private final OrdImpressionsSnapshotService impressionsSnapshotService;
 
     public PostServiceImpl(
             PostRepository postRepository,
@@ -108,7 +110,8 @@ public class PostServiceImpl implements PostService {
             OrdService ordService,
             ObjectMapper objectMapper,
             PlatformTransactionManager transactionManager,
-            ChannelServiceImpl channelService) {
+            ChannelServiceImpl channelService,
+            OrdImpressionsSnapshotService impressionsSnapshotService) {
         this.postRepository = postRepository;
         this.postVariantRepository = postVariantRepository;
         this.publicationRepository = publicationRepository;
@@ -126,6 +129,7 @@ public class PostServiceImpl implements PostService {
         this.contentRenderer = new DefaultContentRenderer();
         this.writeTx = new TransactionTemplate(transactionManager);
         this.channelService = channelService;
+        this.impressionsSnapshotService = impressionsSnapshotService;
     }
 
     @Override
@@ -224,6 +228,7 @@ public class PostServiceImpl implements PostService {
                     ? request.adMarking()
                     : objectMapper.convertValue(adPayload, OrdDtos.AdMarking.class);
             ordService.validateAdMarking(true, marking);
+            ordService.rememberInnMemory(request.workspaceId(), marking);
         }
 
         Instant now = Instant.now();
@@ -335,6 +340,7 @@ public class PostServiceImpl implements PostService {
             Map<String, Object> adPayload = resolveAdPayload(adFlag, request.adMarking(), request.adPayload());
             if (adFlag && request.adMarking() != null) {
                 ordService.validateAdMarking(true, request.adMarking());
+                ordService.rememberInnMemory(post.getWorkspaceId(), request.adMarking());
             }
             post.setAdPayload(adPayload);
         }
@@ -392,6 +398,9 @@ public class PostServiceImpl implements PostService {
     public AuthDtos.MessageResponse delete(UUID userId, UUID postId, ClientRequestContext ctx) {
         PostEntity post = requirePost(postId);
         access.requirePermission(post.getWorkspaceId(), userId, "posts.delete");
+        if (post.isAd() && impressionsSnapshotService != null) {
+            impressionsSnapshotService.snapshotPostBeforeDelete(postId);
+        }
         Instant now = Instant.now();
         post.setDeletedAt(now);
         post.setStatus("archived");
@@ -1705,6 +1714,7 @@ public class PostServiceImpl implements PostService {
         if (post.getAdPayload() != null && !post.getAdPayload().isEmpty()) {
             OrdDtos.AdMarking marking = objectMapper.convertValue(post.getAdPayload(), OrdDtos.AdMarking.class);
             ordService.validateAdMarking(true, marking);
+            ordService.rememberInnMemory(post.getWorkspaceId(), marking);
         } else {
             throw new ApiException(
                     HttpStatus.UNPROCESSABLE_ENTITY,

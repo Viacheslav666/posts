@@ -172,7 +172,7 @@ posts:
   billing:
     model: balance
     grace-days: 3
-    trial-days: 7
+    trial-days: 0
     registration-bonus-kopecks: 0
     autopay-default-threshold-kopecks: 10000
     autopay-default-topup-kopecks: 50000
