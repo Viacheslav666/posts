@@ -69,7 +69,9 @@ describe('filterNav', () => {
     expect(ids).not.toContain('scripts');
     expect(ids).toContain('bots');
     expect(ids).not.toContain('inbox');
-    expect(ids).not.toContain('messenger');
+    expect(ids).toContain('messenger');
+    expect(visible.find((item) => item.id === 'messenger')?.label).toBe('Сообщения сообществ');
+    expect(visible.find((item) => item.id === 'messenger')?.href).toBe('/app/ws/messages');
     expect(ids).not.toContain('suggest');
     expect(ids.indexOf('dashboard')).toBeLessThan(ids.indexOf('analytics'));
     expect(ids.indexOf('automations')).toBeGreaterThan(ids.indexOf('analytics'));

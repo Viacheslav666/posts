@@ -18,7 +18,10 @@ import { KktuPicker } from '@/features/ord/components/kktu-picker';
 import {
   useCalculateOrdVat,
   useOrdContractors,
+  useOrdInnMemory,
+  useOrdInnMemoryList,
   useOrdOksm,
+  useUpsertOrdInnMemory,
 } from '@/features/ord/hooks/use-ord-queries';
 import {
   AD_PLACEMENTS,
@@ -119,11 +122,64 @@ export function AdMarkingForm({
   const contractorsQuery = useOrdContractors(workspaceId, enabled);
   const oksmQuery = useOrdOksm(enabled && Boolean(ad.isForeign));
   const vatMutation = useCalculateOrdVat();
+  const innMemoryList = useOrdInnMemoryList(workspaceId, enabled);
+  const innMemoryQuery = useOrdInnMemory(
+    workspaceId,
+    ad.inn ?? '',
+    enabled && isValidInn(ad.inn ?? ''),
+  );
+  const upsertInnMemory = useUpsertOrdInnMemory(workspaceId);
+  const remembered = innMemoryQuery.data;
 
   const [amountVatServer, setAmountVatServer] = useState<VatBreakdown | null>(null);
   const [contractVatServer, setContractVatServer] = useState<VatBreakdown | null>(null);
 
   const patch = (partial: Partial<AdMarking>) => onAdChange({ ...ad, ...partial });
+
+  const applyRemembered = () => {
+    if (!remembered) return;
+    const rememberedOrgType = remembered.orgType ?? undefined;
+    patch({
+      advertiserName: remembered.advertiserName ?? ad.advertiserName,
+      orgType: isOrdOrgType(rememberedOrgType) ? rememberedOrgType : ad.orgType,
+      kktuCodes: remembered.kktuCodes?.length ? remembered.kktuCodes : ad.kktuCodes,
+    });
+  };
+
+  useEffect(() => {
+    if (!enabled || !remembered) return;
+    const next: Partial<AdMarking> = {};
+    if (!ad.advertiserName?.trim() && remembered.advertiserName) {
+      next.advertiserName = remembered.advertiserName;
+    }
+    const rememberedOrgType = remembered.orgType ?? undefined;
+    if (isOrdOrgType(rememberedOrgType) && (!ad.orgType || ad.orgType === 'juridical')) {
+      next.orgType = rememberedOrgType;
+    }
+    if ((!ad.kktuCodes || ad.kktuCodes.length === 0) && remembered.kktuCodes?.length) {
+      next.kktuCodes = remembered.kktuCodes;
+    }
+    if (Object.keys(next).length > 0) {
+      onAdChange({ ...ad, ...next });
+    }
+    // Prefill only when remembered INN data arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, remembered?.inn, remembered?.updatedAt]);
+
+  useEffect(() => {
+    if (!enabled || !isValidInn(ad.inn ?? '')) return;
+    if (!ad.advertiserName?.trim() || !ad.orgType || !ad.kktuCodes?.length) return;
+    const timer = window.setTimeout(() => {
+      void upsertInnMemory.mutateAsync({
+        inn: ad.inn ?? '',
+        advertiserName: ad.advertiserName,
+        orgType: ad.orgType,
+        kktuCodes: ad.kktuCodes,
+      });
+    }, 600);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, ad.inn, ad.advertiserName, ad.orgType, ad.kktuCodes]);
 
   const clientErrors = useMemo(
     () => (enabled ? validateAdMarkingClient(ad) : {}),
@@ -382,8 +438,27 @@ export function AdMarkingForm({
                 aria-label={t('inn')}
                 aria-invalid={innInvalid}
                 data-testid="ad-inn"
+                list="ad-inn-memory"
                 onChange={(event) => patch({ inn: event.target.value.replace(/\D/g, '') })}
               />
+              <datalist id="ad-inn-memory">
+                {(innMemoryList.data ?? []).map((item) => (
+                  <option key={item.inn} value={item.inn}>
+                    {item.advertiserName ?? item.inn}
+                  </option>
+                ))}
+              </datalist>
+              {remembered ? (
+                <button
+                  type="button"
+                  className="self-start text-xs text-primary underline"
+                  data-testid="ad-inn-memory-apply"
+                  onClick={applyRemembered}
+                >
+                  {t('innMemoryApply')}
+                  {remembered.advertiserName ? `: ${remembered.advertiserName}` : ''}
+                </button>
+              ) : null}
               {innInvalid ? (
                 <span className="text-xs text-destructive" data-testid="ad-inn-error" role="alert">
                   {resolveError('inn') ?? t('innInvalid')}

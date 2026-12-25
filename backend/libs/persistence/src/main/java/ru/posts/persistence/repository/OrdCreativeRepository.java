@@ -55,4 +55,15 @@ public interface OrdCreativeRepository extends JpaRepository<OrdCreativeEntity, 
               and c.autoDeleteAfterPeriod = true
             """)
     List<OrdCreativeEntity> findCandidatesForExpiryWarning();
+
+    @Query(
+            """
+            select c from OrdCreativeEntity c
+            where c.status = 'registered'
+              and c.erid is not null
+              and c.erid <> ''
+              and c.displayEndedAt is null
+              and c.postId is not null
+            """)
+    List<OrdCreativeEntity> findActiveMarkedWithErid();
 }

@@ -24,7 +24,12 @@ class LinkDetectorTest {
                 "портал Путешествуем.рф",
                 "wiki [https://example.com/x|подробнее]",
                 "wiki [vk.com/club1|сообщество]",
-                "wiki [clck.ru/3WeiDW|ссылка]"
+                "wiki [clck.ru/3WeiDW|ссылка]",
+                "упоминание [id123|Иван Иванов]",
+                "клуб [club123|Новости]",
+                "паблик [public123|Страница]",
+                "событие [event123|Встреча]",
+                "волонтёры [club123|волонтёров культуры]"
             })
     void detectsSourceLinks(String text) {
         assertThat(LinkDetector.containsLink(text)).isTrue();
@@ -39,8 +44,6 @@ class LinkDetectorTest {
                 "см. рис. 2",
                 "Node.js и ASP",
                 "встреча в 12.30",
-                "[id123|Иван Иванов]",
-                "[club123|Новости]",
                 "файл README без домена"
             })
     void ignoresNonLinks(String text) {
@@ -58,7 +61,11 @@ class LinkDetectorTest {
                 .contains("открыт");
         assertThat(LinkDetector.stripLinks("Читать [https://example.com|далее] тут"))
                 .isEqualTo("Читать далее тут");
-        assertThat(LinkDetector.stripLinks("Автор [id1|Иван] написал")).isEqualTo("Автор [id1|Иван] написал");
+        assertThat(LinkDetector.stripLinks("Автор [id1|Иван] написал")).isEqualTo("Автор Иван написал");
+        assertThat(LinkDetector.stripLinks("Для [club123|волонтёров культуры] открыт набор"))
+                .isEqualTo("Для волонтёров культуры открыт набор");
+        assertThat(LinkDetector.stripLinks("Паблик [public9|Лента] и событие [event8|Слёт]"))
+                .isEqualTo("Паблик Лента и событие Слёт");
         assertThat(LinkDetector.stripLinks("конец.Начало")).isEqualTo("конец.Начало");
     }
 

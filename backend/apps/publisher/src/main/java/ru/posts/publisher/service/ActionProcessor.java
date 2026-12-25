@@ -14,6 +14,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import ru.posts.ord.reporting.OrdCreativeLifecycleService;
+import ru.posts.ord.reporting.impressions.OrdImpressionsSnapshotService;
 import ru.posts.persistence.jdbc.ScheduledActionClaim;
 import ru.posts.persistence.jdbc.ScheduledActionLifecycleJdbc;
 import ru.posts.publisher.channel.ChannelAccessResolver;
@@ -42,6 +43,7 @@ public class ActionProcessor {
     private final ObjectMapper objectMapper;
     private final OrdCreativeLifecycleService creativeLifecycleService;
     private final ChannelAccessResolver channelAccessResolver;
+    private final OrdImpressionsSnapshotService impressionsSnapshotService;
 
     public ActionProcessor(
             ScheduledActionLifecycleJdbc lifecycleJdbc,
@@ -52,7 +54,8 @@ public class ActionProcessor {
             PublicationMetrics metrics,
             ObjectMapper objectMapper,
             OrdCreativeLifecycleService creativeLifecycleService,
-            ChannelAccessResolver channelAccessResolver) {
+            ChannelAccessResolver channelAccessResolver,
+            OrdImpressionsSnapshotService impressionsSnapshotService) {
         this.lifecycleJdbc = lifecycleJdbc;
         this.socialAdapter = socialAdapter;
         this.rateLimiter = rateLimiter;
@@ -62,6 +65,7 @@ public class ActionProcessor {
         this.objectMapper = objectMapper;
         this.creativeLifecycleService = creativeLifecycleService;
         this.channelAccessResolver = channelAccessResolver;
+        this.impressionsSnapshotService = impressionsSnapshotService;
     }
 
     public boolean process(UUID actionId) {
@@ -96,6 +100,11 @@ public class ActionProcessor {
                 claim.workspaceId(), claim.channelId(), claim.externalChannelId(), Network.fromCode(claim.network()));
         String remotePostId = remoteId(claim);
         try {
+            if (("delete".equals(claim.kind()) || "delete_story".equals(claim.kind()))
+                    && claim.postId() != null
+                    && impressionsSnapshotService != null) {
+                impressionsSnapshotService.snapshotPostBeforeDelete(claim.postId());
+            }
             execute(claim, ctx, remotePostId);
             transactionTemplate.executeWithoutResult(status -> {
                 lifecycleJdbc.markSucceeded(claim.id(), claim.runAt());
