@@ -97,6 +97,8 @@ export type BatchPostsResponse = components['schemas']['BatchPostsResponse'];
 export type BatchPostFailure = components['schemas']['BatchPostFailure'];
 export type PreviewRequest = components['schemas']['PreviewRequest'];
 export type PreviewResponse = components['schemas']['PreviewResponse'];
+export type RewritePostRequest = components['schemas']['RewritePostRequest'];
+export type RewritePostResponse = components['schemas']['RewritePostResponse'];
 export type StoryTtl = NonNullable<StoryOptions['ttl']>;
 export type StoryConnectionStatus = NonNullable<StoryConnection['status']>;
 

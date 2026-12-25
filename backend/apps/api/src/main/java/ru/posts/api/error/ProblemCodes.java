@@ -57,6 +57,7 @@ public final class ProblemCodes {
     public static final String STORY_BATCH_LIMIT = "story_batch_limit";
     public static final String POST_BATCH_LIMIT = "post_batch_limit";
     public static final String VK_STRING_ATTACHMENT_INVALID = "vk_string_attachment_invalid";
+    public static final String AI_REWRITE_UNAVAILABLE = "ai_rewrite_unavailable";
     public static final String VK_CLIPS_UNAVAILABLE = "vk_clips_unavailable";
     public static final String VK_BIRTHDAYS_FORBIDDEN = "vk_birthdays_forbidden";
 
@@ -108,6 +109,7 @@ public final class ProblemCodes {
             - story_batch_limit — batch exceeds posts.stories.batch_max (default 50)
             - post_batch_limit — batch exceeds posts.batch_max (default 50)
             - vk_string_attachment_invalid — string attachment token is not a valid VK attachment id
+            - ai_rewrite_unavailable — editor rewrite provider is disabled, unconfigured, or failed
             - vk_clips_unavailable — VK shortVideo / clips API not available for token or app
             - vk_birthdays_forbidden — groups.getMembers with bdate denied (missing rights)
             - platform_admin_required — /admin endpoints require users.platform_admin

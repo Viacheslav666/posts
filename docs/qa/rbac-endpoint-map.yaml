@@ -1169,6 +1169,12 @@ endpoints:
   implementedHint: true
   rbac: matrix
   action: posts.view
+- operationId: postsRewrite
+  method: POST
+  path: /api/v1/posts/rewrite
+  implementedHint: true
+  rbac: matrix
+  action: posts.update
 - operationId: postsDelete
   method: DELETE
   path: /api/v1/posts/{postId}

@@ -685,6 +685,12 @@ final class RbacHttpProbeSupport {
                 content.putArray("mediaIds");
                 yield node.toString();
             }
+            case "postsRewrite" -> {
+                var node = objectMapper.createObjectNode();
+                node.put("workspaceId", workspaceId.toString());
+                node.put("text", "RBAC probe rewrite");
+                yield node.toString();
+            }
             case "postsSchedule", "calendarMove" -> {
                 var node = objectMapper.createObjectNode();
                 node.put("scheduledAt", "2026-12-15T12:00:00Z");

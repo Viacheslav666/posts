@@ -145,6 +145,7 @@ ACTION: dict[str, str | None] = {
     "postsBulk": "posts.bulk",
     "postsBatch": "posts.bulk",
     "postsPreview": "posts.view",
+    "postsRewrite": "posts.update",
     "postsListPublications": "posts.view",
     "storiesBatch": "posts.bulk",
     "mediaList": "media.view",
@@ -411,6 +412,7 @@ IMPLEMENTED = {
     "postsBulk",
     "postsBatch",
     "postsPreview",
+    "postsRewrite",
     "postsListPublications",
     "storiesBatch",
     "calendarList",
@@ -596,7 +598,7 @@ WORKSPACE_QUERY_OPS = {
     "notificationTelegramUnlink",
     "notificationWebPushSubscribe",
     "notificationWebPushUnsubscribe",
-    # postsPreview / postsBulk / postsBatch: no workspaceId query — tenant via body/resource id
+    # postsPreview / postsRewrite / postsBulk / postsBatch: no workspaceId query — tenant via body/resource id
     # notificationVapidPublicKey / notificationUnsubscribe: no workspace query
     "mediaCreateUpload",
     "mediaImportUrl",

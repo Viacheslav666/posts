@@ -415,6 +415,7 @@ export function createPost(body: CreatePostRequest): StoredPost {
     recurrence: body.recurrence,
     stopAt: body.stopAt,
     removeAfterPublish: body.removeAfterPublish ?? false,
+    deleteTaskAt: body.deleteTaskAt,
     repost: body.repost,
     contentKind: body.contentKind ?? 'post',
     story: body.story,
@@ -466,6 +467,7 @@ export function updatePost(postId: string, body: UpdatePostRequest): StoredPost 
   if (body.recurrence != null) post.recurrence = body.recurrence;
   if (body.stopAt !== undefined) post.stopAt = body.stopAt ?? undefined;
   if (body.removeAfterPublish != null) post.removeAfterPublish = body.removeAfterPublish;
+  if (body.deleteTaskAt !== undefined) post.deleteTaskAt = body.deleteTaskAt ?? undefined;
   if (body.repost !== undefined) post.repost = body.repost ?? undefined;
   if (body.ad != null) post.ad = body.ad;
   if (body.adMarking !== undefined) {

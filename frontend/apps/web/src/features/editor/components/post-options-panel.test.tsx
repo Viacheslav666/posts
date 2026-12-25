@@ -74,6 +74,15 @@ describe('PostOptionsPanel (TC-AD-01)', () => {
     ).toBeInTheDocument();
   });
 
+  it('sets deleteTaskAt from the dedicated datetime field', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PanelHarness initial={createDefaultPostOptions()} />);
+
+    const field = screen.getByLabelText('Удалить задание в конкретную дату');
+    await user.type(field, '2026-12-31T18:30');
+    expect(field).toHaveValue('2026-12-31T18:30');
+  });
+
   it('renders recurrence presets', () => {
     renderWithProviders(
       <PostOptionsPanel
