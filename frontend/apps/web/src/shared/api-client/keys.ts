@@ -217,6 +217,14 @@ export const queryKeys = {
       [...queryKeys.crosspost.rule(workspaceId, ruleId), 'items', filters ?? {}] as const,
   },
 
+  contests: {
+    all: (workspaceId: string) =>
+      [...queryKeys.workspaces.detail(workspaceId), 'contests'] as const,
+    list: (workspaceId: string) => [...queryKeys.contests.all(workspaceId), 'list'] as const,
+    attempts: (workspaceId: string, contestId: string) =>
+      [...queryKeys.contests.all(workspaceId), contestId, 'attempts'] as const,
+  },
+
   autopub: {
     all: (workspaceId: string) =>
       [...queryKeys.workspaces.detail(workspaceId), 'autopub'] as const,

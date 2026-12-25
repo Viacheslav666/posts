@@ -23,6 +23,7 @@ export type NavIcon =
   | 'crosspost'
   | 'ord'
   | 'scripts'
+  | 'contests'
   | 'bots'
   | 'channels'
   | 'media'
@@ -132,6 +133,7 @@ export function buildNav(workspaceId: string): NavItem[] {
   const ord = path(workspaceId, '/ord');
   const team = path(workspaceId, '/team');
   const billing = path(workspaceId, '/billing');
+  const contests = path(workspaceId, '/contests');
   const tools = path(workspaceId, '/tools');
 
   return [
@@ -296,6 +298,29 @@ export function buildNav(workspaceId: string): NavItem[] {
           label: 'Настройки',
           href: soon(workspaceId, 'channels-settings'),
           permission: 'channels.manage',
+        },
+      ],
+    },
+    {
+      id: 'contests',
+      label: 'Конкурсы',
+      href: contests,
+      priority: 'p0',
+      icon: 'contests',
+      permission: 'automations.view',
+      synonyms: ['конкурс', 'розыгрыш', 'giveaway', 'победитель', 'рулетка'],
+      children: [
+        {
+          id: 'contests-catalog',
+          label: 'Каталог конкурсов',
+          href: `${contests}?tab=catalog`,
+          permission: 'automations.view',
+        },
+        {
+          id: 'contests-mine',
+          label: 'Мои конкурсы',
+          href: `${contests}?tab=mine`,
+          permission: 'automations.view',
         },
       ],
     },

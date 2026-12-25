@@ -73,7 +73,9 @@ describe('filterNav', () => {
     expect(visible.find((item) => item.id === 'messenger')?.label).toBe('Сообщения сообществ');
     expect(visible.find((item) => item.id === 'messenger')?.href).toBe('/app/ws/messages');
     expect(ids).not.toContain('suggest');
+    expect(ids).toContain('contests');
     expect(ids.indexOf('dashboard')).toBeLessThan(ids.indexOf('analytics'));
+    expect(ids.indexOf('contests')).toBeLessThan(ids.indexOf('analytics'));
     expect(ids.indexOf('automations')).toBeGreaterThan(ids.indexOf('analytics'));
     expect(visible.find((item) => item.id === 'automations')?.placement).toBe('bottom');
     expect(visible.find((item) => item.id === 'tools')?.placement).toBe('bottom');

@@ -8,12 +8,12 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 284 |
-| В матрице RBAC | 221 |
-| Вне RBAC (auth/me/public) | 63 |
+| OpenAPI operationId | 292 |
+| В матрице RBAC | 228 |
+| Вне RBAC (auth/me/public) | 64 |
 | Роли | 5 |
-| Ячейки роль×эндпоинт | 1105 |
-| Реализованы (hint) | 220 |
+| Ячейки роль×эндпоинт | 1140 |
+| Реализованы (hint) | 227 |
 | Stub / 501 (hint) | 1 — HTTP skip до реализации |
 
 ## Матрица (ожидание HTTP)
@@ -95,6 +95,13 @@
 | `vkToolsVideosPreview` | `channels.view` | yes | A | A | A | A | A |
 | `vkToolsWallDelete` | `channels.manage` | yes | A | A | D | D | D |
 | `vkToolsWallPreview` | `channels.view` | yes | A | A | A | A | A |
+| `contestsList` | `automations.view` | yes | A | A | A | A | A |
+| `contestsCreate` | `automations.manage` | yes | A | A | A | D | D |
+| `contestsCatalog` | `automations.view` | yes | A | A | A | A | A |
+| `contestsPickWinner` | `automations.manage` | yes | A | A | A | D | D |
+| `contestsDelete` | `automations.manage` | yes | A | A | A | D | D |
+| `contestsPatch` | `automations.manage` | yes | A | A | A | D | D |
+| `contestsAttempts` | `automations.view` | yes | A | A | A | A | A |
 | `coversList` | `automations.view` | yes | A | A | A | A | A |
 | `coversCreate` | `automations.manage` | yes | A | A | A | D | D |
 | `coversTemplates` | `automations.view` | yes | A | A | A | A | A |
