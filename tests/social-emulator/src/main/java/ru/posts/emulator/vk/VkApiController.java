@@ -40,6 +40,7 @@ public class VkApiController {
     private final VkUploadSessionStore uploadSessions;
     private final VkCallbackServerStore callbackServerStore;
     private final EmulatorProperties emulatorProperties;
+    private final CommunityMessagesStore communityMessagesStore;
     private final AtomicLong photoSeq = new AtomicLong();
 
     public VkApiController(
@@ -50,7 +51,8 @@ public class VkApiController {
             StoryTokenStore storyTokenStore,
             VkUploadSessionStore uploadSessions,
             VkCallbackServerStore callbackServerStore,
-            EmulatorProperties emulatorProperties) {
+            EmulatorProperties emulatorProperties,
+            CommunityMessagesStore communityMessagesStore) {
         this.postStore = postStore;
         this.moderationStore = moderationStore;
         this.publishSupport = publishSupport;
@@ -59,6 +61,7 @@ public class VkApiController {
         this.uploadSessions = uploadSessions;
         this.callbackServerStore = callbackServerStore;
         this.emulatorProperties = emulatorProperties;
+        this.communityMessagesStore = communityMessagesStore;
     }
 
     @GetMapping({"/method/{method}", "/vk/method/{method}"})
@@ -648,6 +651,18 @@ public class VkApiController {
     }
 
     private ResponseEntity<?> messagesSend(MultiValueMap<String, String> params) {
+        CommunityMessagesStore.Community community = communityMessagesStore.findByToken(first(params, "access_token"));
+        if (community != null) {
+            long peerId = 0;
+            try {
+                String rawPeer = first(params, "peer_id", "user_id");
+                peerId = rawPeer == null ? 0 : Long.parseLong(rawPeer);
+            } catch (NumberFormatException ignored) {
+                peerId = 0;
+            }
+            long messageId = communityMessagesStore.send(community, peerId, first(params, "message"));
+            return ResponseEntity.ok(Map.of("response", messageId));
+        }
         long messageId = photoSeq.incrementAndGet();
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("message_id", messageId);

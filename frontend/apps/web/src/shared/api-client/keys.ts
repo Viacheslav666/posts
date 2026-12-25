@@ -225,4 +225,15 @@ export const queryKeys = {
     log: (workspaceId: string, filters?: Record<string, unknown>) =>
       [...queryKeys.antispam.all(workspaceId), 'log', filters ?? {}] as const,
   },
+
+  communityMessages: {
+    all: (workspaceId: string) =>
+      [...queryKeys.workspaces.detail(workspaceId), 'communityMessages'] as const,
+    communities: (workspaceId: string) =>
+      [...queryKeys.communityMessages.all(workspaceId), 'communities'] as const,
+    conversations: (workspaceId: string, connectionId: string, filter?: string) =>
+      [...queryKeys.communityMessages.all(workspaceId), 'conversations', connectionId, filter ?? 'all'] as const,
+    history: (workspaceId: string, connectionId: string, peerId: number) =>
+      [...queryKeys.communityMessages.all(workspaceId), 'history', connectionId, peerId] as const,
+  },
 } as const;
