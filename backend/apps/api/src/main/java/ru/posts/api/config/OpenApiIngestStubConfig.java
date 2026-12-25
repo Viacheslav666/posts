@@ -72,6 +72,16 @@ public class OpenApiIngestStubConfig {
             }
 
             @Override
+            public IngestDtos.GrabberRule restore(UUID userId, UUID ruleId, ClientRequestContext ctx) {
+                throw new NotImplementedException("openapi");
+            }
+
+            @Override
+            public void deleteArchived(UUID userId, UUID ruleId, ClientRequestContext ctx) {
+                throw new NotImplementedException("openapi");
+            }
+
+            @Override
             public IngestDtos.GrabberRun startRun(
                     UUID userId, UUID ruleId, String idempotencyKey, ClientRequestContext ctx) {
                 throw new NotImplementedException("openapi");

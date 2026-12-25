@@ -9699,6 +9699,64 @@ paths:
       tags:
       - Ingest
   /api/v1/ingest/rules/{ruleId}:
+    delete:
+      operationId: ingestRulesDelete
+      parameters:
+      - in: path
+        name: ruleId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: Archived rule deleted
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Permanently delete an archived ingest rule
+      tags:
+      - Ingest
     get:
       operationId: ingestRulesGet
       parameters:
@@ -10345,6 +10403,69 @@ paths:
                 $ref: "#/components/schemas/ProblemDetail"
           description: Stub — not implemented yet (BE-3)
       summary: Clear VK API rate-limit cooldown
+      tags:
+      - Ingest
+  /api/v1/ingest/rules/{ruleId}/restore:
+    post:
+      operationId: ingestRulesRestore
+      parameters:
+      - in: path
+        name: ruleId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GrabberRule"
+          description: Restored rule
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Restore archived ingest rule
       tags:
       - Ingest
   /api/v1/ingest/rules/{ruleId}/resume:
@@ -27508,6 +27629,8 @@ components:
           format: int64
         name:
           type: string
+        originalUrl:
+          type: string
         ownerId:
           type: integer
           format: int64
@@ -27524,21 +27647,88 @@ components:
       properties:
         albumId:
           type: string
+        allowWords:
+          type: array
+          items:
+            type: string
+        attachmentTypes:
+          type: array
+          items:
+            type: string
+        authorFilter:
+          type: string
+        checkRepostText:
+          type: boolean
+        commentsFrom:
+          type: integer
+          format: int32
+        commentsTo:
+          type: integer
+          format: int32
+        commentsViewsFrom:
+          type: number
+          format: double
+        commentsViewsTo:
+          type: number
+          format: double
+        denyWords:
+          type: array
+          items:
+            type: string
         from:
           type: string
           format: date-time
         keyword:
           type: string
+        likesFrom:
+          type: integer
+          format: int32
+        likesTo:
+          type: integer
+          format: int32
+        likesViewsFrom:
+          type: number
+          format: double
+        likesViewsTo:
+          type: number
+          format: double
         limit:
+          type: integer
+          format: int32
+        links:
+          type: array
+          items:
+            type: string
+        offset:
           type: integer
           format: int32
         onlyReposts:
           type: boolean
         onlyWithLinks:
           type: boolean
+        repostsFrom:
+          type: integer
+          format: int32
+        repostsTo:
+          type: integer
+          format: int32
+        repostsViewsFrom:
+          type: number
+          format: double
+        repostsViewsTo:
+          type: number
+          format: double
+        source:
+          type: string
         to:
           type: string
           format: date-time
+        viewsFrom:
+          type: integer
+          format: int32
+        viewsTo:
+          type: integer
+          format: int32
     Wallet:
       type: object
       properties:

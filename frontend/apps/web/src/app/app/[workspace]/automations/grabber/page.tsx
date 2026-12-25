@@ -9,6 +9,6 @@ export default async function WorkspaceGrabberPage({ params, searchParams }: Gra
   const { workspace } = await params;
   const query = await searchParams;
   const raw = query.tab;
-  const tab = (Array.isArray(raw) ? raw[0] : raw) === 'rules' ? 'rules' : 'queue';
+  const tab = (Array.isArray(raw) ? raw[0] : raw) === 'queue' ? 'queue' : 'home';
   return <GrabberPage workspaceId={workspace} initialTab={tab} />;
 }

@@ -13,6 +13,8 @@ class LinkDetectorTest {
     @ValueSource(
             strings = {
                 "см. https://example.com/path",
+                "зеркало https://vk.ru/club1",
+                "коротко vk.com/wall-1_2",
                 "зеркало http://news.example.org",
                 "открой www.example.com",
                 "коротко vk.cc/abc",

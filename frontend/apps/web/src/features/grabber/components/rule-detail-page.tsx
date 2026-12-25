@@ -42,9 +42,10 @@ import { RunsHistory } from './runs-history';
 type RuleDetailPageProps = {
   workspaceId: string;
   ruleId: string;
+  initialTab?: string;
 };
 
-export function RuleDetailPage({ workspaceId, ruleId }: RuleDetailPageProps) {
+export function RuleDetailPage({ workspaceId, ruleId, initialTab }: RuleDetailPageProps) {
   const t = useTranslations('grabber');
   const canView = useCan('automations.view', workspaceId);
   const canManage = useCan('automations.manage', workspaceId);
@@ -180,7 +181,9 @@ export function RuleDetailPage({ workspaceId, ruleId }: RuleDetailPageProps) {
       ) : null}
 
       <Tabs
-        defaultValue="queue"
+        defaultValue={
+          initialTab === 'edit' || initialTab === 'history' || initialTab === 'runs' ? initialTab : 'queue'
+        }
         onValueChange={(value) => {
           if (value === 'edit') {
             void ruleQuery.refetch();

@@ -455,6 +455,51 @@ public class IngestServiceImpl implements IngestService {
         return toRuleDto(rule);
     }
 
+    @Override
+    public IngestDtos.GrabberRule restore(UUID userId, UUID ruleId, ClientRequestContext ctx) {
+        AutomationRuleEntity rule = requireRule(ruleId);
+        WorkspaceMembership membership = access.requirePermission(rule.getWorkspaceId(), userId, "automations.manage");
+        access.requireVisibleProject(membership, rule.getProjectId());
+        if (!"archived".equals(rule.getStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "Only archived rules can be restored");
+        }
+        planLimitService.ensureCanCreateGrabberRule(rule.getWorkspaceId());
+        Instant now = Instant.now();
+        rule.setStatus("paused");
+        rule.setUpdatedAt(now);
+        ruleRepository.save(rule);
+        auditRecorder.record(
+                rule.getWorkspaceId(),
+                userId,
+                "ingest.rule.restored",
+                "ingest_rule",
+                rule.getId(),
+                Map.of(),
+                ctx == null ? null : ctx.ip());
+        return toRuleDto(rule);
+    }
+
+    @Override
+    public void deleteArchived(UUID userId, UUID ruleId, ClientRequestContext ctx) {
+        AutomationRuleEntity rule = requireRule(ruleId);
+        WorkspaceMembership membership = access.requirePermission(rule.getWorkspaceId(), userId, "automations.manage");
+        access.requireVisibleProject(membership, rule.getProjectId());
+        if (!"archived".equals(rule.getStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "Only archived rules can be deleted");
+        }
+        itemRepository.deleteByRuleId(ruleId);
+        runRepository.deleteByRuleId(ruleId);
+        ruleRepository.delete(rule);
+        auditRecorder.record(
+                rule.getWorkspaceId(),
+                userId,
+                "ingest.rule.deleted",
+                "ingest_rule",
+                rule.getId(),
+                Map.of(),
+                ctx == null ? null : ctx.ip());
+    }
+
     /**
      * No transaction on this entry point. A class-level transaction would stay open (and keep its
      * pooled connection) across {@code GrabberRunProcessor}, including media upload. Controllers
@@ -860,6 +905,9 @@ public class IngestServiceImpl implements IngestService {
             }
             if (dto.importHistory() != null) {
                 raw.put("import_history", dto.importHistory());
+            }
+            if (dto.configVersion() != null) {
+                raw.put("config_version", dto.configVersion());
             }
         }
         Map<String, Object> config = GrabberConfigSupport.withDefaults(raw);

@@ -9,19 +9,22 @@ import { useState } from 'react';
 import { queryKeys } from '@/shared/api-client';
 import { getErrorMessage } from '@/shared/lib/errors';
 
-import { archiveIngestRule } from '../api/grabber-api';
+import { archiveIngestRule, deleteArchivedIngestRule } from '../api/grabber-api';
 
 type DeleteGrabberButtonProps = {
   ruleId: string;
   workspaceId: string;
   /** After archive, leave the detail page for the rules list. */
   redirectToList?: boolean;
+  /** Archived rules are removed permanently instead of being archived again. */
+  permanent?: boolean;
 };
 
 export function DeleteGrabberButton({
   ruleId,
   workspaceId,
   redirectToList = false,
+  permanent = false,
 }: DeleteGrabberButtonProps) {
   const t = useTranslations('grabber.rules');
   const router = useRouter();
@@ -29,7 +32,13 @@ export function DeleteGrabberButton({
   const [open, setOpen] = useState(false);
 
   const mutation = useMutation({
-    mutationFn: () => archiveIngestRule(ruleId),
+    mutationFn: async () => {
+      if (permanent) {
+        await deleteArchivedIngestRule(ruleId);
+        return;
+      }
+      await archiveIngestRule(ruleId);
+    },
     onSuccess: async () => {
       setOpen(false);
       await queryClient.invalidateQueries({ queryKey: queryKeys.ingest.all(workspaceId) });
@@ -62,7 +71,7 @@ export function DeleteGrabberButton({
         open={open}
         onOpenChange={setOpen}
         title={t('deleteTitle')}
-        description={t('deleteBody')}
+        description={permanent ? t('deletePermanentBody') : t('deleteBody')}
         confirmLabel={t('deleteConfirm')}
         cancelLabel={t('deleteCancel')}
         busy={mutation.isPending}

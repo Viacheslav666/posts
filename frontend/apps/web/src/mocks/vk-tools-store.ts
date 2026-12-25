@@ -109,15 +109,32 @@ export const vkToolsHandlers: HttpHandler[] = [
     const body = (await request.json()) as { query?: string };
     const query = body.query?.trim() ?? '';
     if (!query) return problem(400, 'validation_failed', 'Укажите ссылку, имя или id');
+    const isGroup = query.includes('club') || query.includes('public') || query.includes('posts_news');
+    const isEvent = query.includes('event');
+    const type = isEvent ? 'event' : query.includes('public') ? 'page' : isGroup ? 'group' : 'user';
+    const id = type === 'user' ? 1 : 123456;
+    const screenName =
+      type === 'user'
+        ? query.replace(/^@/, '').replace(/^https?:\/\/vk\.(?:com|ru)\//, '') || 'durov'
+        : 'posts_news';
+    const originalUrl =
+      type === 'user'
+        ? `https://vk.ru/id${id}`
+        : type === 'page'
+          ? `https://vk.ru/public${id}`
+          : type === 'event'
+            ? `https://vk.ru/event${id}`
+            : `https://vk.ru/club${id}`;
     const response: VkToolsResolveResponse = {
       query,
-      type: query.includes('club') || query.includes('posts_news') ? 'group' : 'user',
-      id: query.includes('club') || query.includes('posts_news') ? 123456 : 1,
-      ownerId: query.includes('club') || query.includes('posts_news') ? -123456 : 1,
-      name: query.includes('club') || query.includes('posts_news') ? 'Posts новости' : 'Павел Дуров',
-      screenName: query.replace(/^@/, '').replace(/^https?:\/\/vk.com\//, '') || 'durov',
+      type,
+      id,
+      ownerId: type === 'user' ? id : -id,
+      name: type === 'user' ? 'Павел Дуров' : 'Posts новости',
+      screenName,
       avatarUrl: 'https://sun.vk.example/a.jpg',
-      url: 'https://vk.com/durov',
+      url: `https://vk.ru/${screenName}`,
+      originalUrl,
     };
     return HttpResponse.json(response);
   }),

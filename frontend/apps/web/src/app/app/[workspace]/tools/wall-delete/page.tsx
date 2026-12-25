@@ -1,4 +1,4 @@
-import { DeleteToolPage } from '@/features/tools/components/delete-tool-page';
+import { WallDeletePage } from '@/features/tools/components/wall-delete-page';
 
 type RouteProps = {
   params: Promise<{ workspace: string }>;
@@ -6,5 +6,5 @@ type RouteProps = {
 
 export default async function WallDeleteRoute({ params }: RouteProps) {
   const { workspace } = await params;
-  return <DeleteToolPage workspaceId={workspace} kind="wall" />;
+  return <WallDeletePage workspaceId={workspace} />;
 }
