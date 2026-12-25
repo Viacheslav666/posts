@@ -124,6 +124,9 @@ class RbacIdorMatrixIT {
     @Autowired
     private ru.posts.persistence.jdbc.AntispamLogJdbc antispamLogJdbc;
 
+    @Autowired
+    private ru.posts.persistence.repository.AutopubRuleRepository autopubRuleRepository;
+
     private RbacHttpProbeSupport probes;
     private EndpointIds ids;
 
@@ -153,7 +156,8 @@ class RbacIdorMatrixIT {
                     ordInvoiceRepository,
                     antispamRuleRepository,
                     antispamWordListRepository,
-                    antispamLogJdbc);
+                    antispamLogJdbc,
+                    autopubRuleRepository);
         }
         if (ids == null) {
             ids = probes.seedTeamFixture();
@@ -179,6 +183,7 @@ class RbacIdorMatrixIT {
                 || endpoint.path().contains("{setId}")
                 || endpoint.path().contains("{invitationId}")
                 || endpoint.path().contains("{ruleId}")
+                || endpoint.path().contains("/autopub/rules/{id}")
                 || endpoint.path().contains("{itemId}")
                 || endpoint.path().contains("{invoiceId}")
                 || endpoint.path().contains("{listId}")
@@ -187,7 +192,9 @@ class RbacIdorMatrixIT {
                 || endpoint.path().contains("{jobId}")
                 // Tenant in JSON body (not path/query).
                 || "ordEridCheck".equals(endpoint.operationId())
-                || "ordReportsRun".equals(endpoint.operationId());
+                || "ordReportsRun".equals(endpoint.operationId())
+                || "autopubRulesCreate".equals(endpoint.operationId())
+                || "autopubRulesList".equals(endpoint.operationId());
     }
 
     @ParameterizedTest(name = "TC-IDOR {0}")

@@ -139,6 +139,7 @@ import {
   type ConnectNetwork,
 } from './channel-store';
 import { antispamHandlers } from './antispam-store';
+import { autopubHandlers } from './autopub-store';
 import { communityMessagesHandlers } from './community-messages-store';
 import { crosspostHandlers } from './crosspost-store';
 import { vkToolsHandlers } from './vk-tools-store';
@@ -3485,6 +3486,7 @@ export const handlers = [
   ...suggestHandlers,
   ...antispamHandlers,
   ...crosspostHandlers,
+  ...autopubHandlers,
   ...vkToolsHandlers,
   ...communityMessagesHandlers,
 ];
