@@ -446,6 +446,7 @@ final class RbacHttpProbeSupport {
             values.put("{antispamListId}", randomUuid());
             values.put("{antispamLogId}", randomUuid());
             values.put("{botConfigId}", randomUuid());
+            values.put("{botId}", randomUuid());
         } else {
             values.put("{workspaceId}", ids.workspaceId().toString());
             values.put("{projectId}", ids.projectAlpha().toString());
@@ -508,9 +509,9 @@ final class RbacHttpProbeSupport {
                     ids.antispamLogId() == null
                             ? randomUuid()
                             : ids.antispamLogId().toString());
+            values.put("{botId}", randomUuid());
+            values.put("{botConfigId}", botConfigId == null ? randomUuid() : botConfigId.toString());
         }
-        values.put("{botId}", randomUuid());
-        values.put("{botConfigId}", botConfigId == null ? randomUuid() : botConfigId.toString());
         if (scope == Scope.FOREIGN) {
             values.put("{postId}", randomUuid());
             values.put("{publicationId}", randomUuid());

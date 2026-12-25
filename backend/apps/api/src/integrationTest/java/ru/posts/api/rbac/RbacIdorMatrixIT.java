@@ -193,7 +193,9 @@ class RbacIdorMatrixIT {
                 || "ordEridCheck".equals(endpoint.operationId())
                 || "ordReportsRun".equals(endpoint.operationId())
                 || "botsConfigsCreate".equals(endpoint.operationId())
-                || endpoint.path().contains("/bots/");
+                || "botsConfigsPatch".equals(endpoint.operationId())
+                || "botsConfigsDelete".equals(endpoint.operationId())
+                || "botsConfigsLogs".equals(endpoint.operationId());
     }
 
     @ParameterizedTest(name = "TC-IDOR {0}")
