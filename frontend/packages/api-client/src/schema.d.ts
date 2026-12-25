@@ -3995,6 +3995,13 @@ export interface components {
             nextCursor?: string;
         };
         AdminUserSummary: {
+            /** Format: int64 */
+            balanceKopecks?: number;
+            /**
+             * @description Workspace billing status
+             * @enum {string}
+             */
+            billingStatus?: "trial" | "active" | "grace" | "frozen";
             /** Format: date-time */
             createdAt?: string;
             email?: string;
@@ -4002,7 +4009,12 @@ export interface components {
             /** Format: uuid */
             id?: string;
             name?: string;
+            /** Format: int32 */
+            ownedWorkspaceCount?: number;
+            planCode?: string;
             platformAdmin?: boolean;
+            /** Format: int64 */
+            spentKopecks?: number;
             totpEnabled?: boolean;
             /** Format: int32 */
             workspaceCount?: number;
@@ -7054,6 +7066,15 @@ export interface components {
              * @description Refundable = balance − bonus
              */
             refundableKopecks?: number;
+            /** @description True when YooKassa or billing runs in test mode */
+            testMode?: boolean;
+            /** @description True when the workspace owner is a service administrator with unlimited access */
+            unlimitedAccess?: boolean;
+            /**
+             * Format: date-time
+             * @description Subscription valid until, based on tariff daily price and wallet balance
+             */
+            validUntil?: string;
             /** Format: uuid */
             workspaceId?: string;
         };

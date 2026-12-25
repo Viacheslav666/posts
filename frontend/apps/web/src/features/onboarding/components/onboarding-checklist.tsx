@@ -17,7 +17,7 @@ type OnboardingChecklistProps = {
 function stepHref(workspaceId: string, id: OnboardingStepId): string {
   switch (id) {
     case 'workspace':
-      return `/app/${workspaceId}/settings/workspace`;
+      return `/app/${workspaceId}/cabinet/workspace`;
     case 'channel':
       return `/app/${workspaceId}/channels`;
     case 'post':

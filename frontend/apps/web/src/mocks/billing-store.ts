@@ -459,6 +459,9 @@ export function getWallet(workspaceId: string): Wallet {
     priceDayKopecks,
     planCode,
     billingStatus,
+    testMode: true,
+    unlimitedAccess: false,
+    validUntil: undefined,
   };
 }
 

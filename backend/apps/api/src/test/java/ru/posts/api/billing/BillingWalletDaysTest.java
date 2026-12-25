@@ -27,4 +27,14 @@ class BillingWalletDaysTest {
         Integer days = BillingServiceImpl.resolveDaysRemaining(workspace, 5400L, 2700L);
         assertThat(days).isEqualTo(2);
     }
+
+    @Test
+    void validUntilFollowsRemainingDays() {
+        WorkspaceEntity workspace = new WorkspaceEntity();
+        workspace.setBillingStatus("active");
+
+        Instant until = BillingServiceImpl.resolveValidUntil(workspace, 3, false);
+        assertThat(until).isAfter(Instant.now().plus(2, ChronoUnit.DAYS));
+        assertThat(BillingServiceImpl.resolveValidUntil(workspace, 3, true)).isNull();
+    }
 }

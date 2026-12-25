@@ -17955,6 +17955,17 @@ components:
     AdminUserSummary:
       type: object
       properties:
+        balanceKopecks:
+          type: integer
+          format: int64
+        billingStatus:
+          type: string
+          description: Workspace billing status
+          enum:
+          - trial
+          - active
+          - grace
+          - frozen
         createdAt:
           type: string
           format: date-time
@@ -17967,8 +17978,16 @@ components:
           format: uuid
         name:
           type: string
+        ownedWorkspaceCount:
+          type: integer
+          format: int32
+        planCode:
+          type: string
         platformAdmin:
           type: boolean
+        spentKopecks:
+          type: integer
+          format: int64
         totpEnabled:
           type: boolean
         workspaceCount:
@@ -23408,6 +23427,18 @@ components:
           type: integer
           format: int64
           description: Refundable = balance − bonus
+        testMode:
+          type: boolean
+          description: True when YooKassa or billing runs in test mode
+        unlimitedAccess:
+          type: boolean
+          description: True when the workspace owner is a service administrator with
+            unlimited access
+        validUntil:
+          type: string
+          format: date-time
+          description: "Subscription valid until, based on tariff daily price and\
+            \ wallet balance"
         workspaceId:
           type: string
           format: uuid

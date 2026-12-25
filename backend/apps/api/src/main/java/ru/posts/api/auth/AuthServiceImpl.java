@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.posts.api.admin.FeatureFlagResolver;
 import ru.posts.api.admin.ImpersonationGuard;
+import ru.posts.api.admin.PlatformAccessService;
 import ru.posts.api.auth.crypto.SecretBox;
 import ru.posts.api.auth.mail.AuthMailSender;
 import ru.posts.api.auth.oauth.OAuthCodeExchange;
@@ -92,6 +93,7 @@ public class AuthServiceImpl implements AuthService {
     private final ImpersonationGuard impersonationGuard;
     private final FeatureFlagResolver featureFlagResolver;
     private final AnnouncementRepository announcementRepository;
+    private final PlatformAccessService platformAccessService;
 
     public AuthServiceImpl(
             UserRepository userRepository,
@@ -116,7 +118,8 @@ public class AuthServiceImpl implements AuthService {
             AuthTxHelper authTxHelper,
             ImpersonationGuard impersonationGuard,
             FeatureFlagResolver featureFlagResolver,
-            AnnouncementRepository announcementRepository) {
+            AnnouncementRepository announcementRepository,
+            PlatformAccessService platformAccessService) {
         this.userRepository = userRepository;
         this.userIdentityRepository = userIdentityRepository;
         this.sessionRepository = sessionRepository;
@@ -140,6 +143,7 @@ public class AuthServiceImpl implements AuthService {
         this.impersonationGuard = impersonationGuard;
         this.featureFlagResolver = featureFlagResolver;
         this.announcementRepository = announcementRepository;
+        this.platformAccessService = platformAccessService;
     }
 
     @Override
@@ -479,11 +483,12 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public UserDtos.UserProfile me(PostsPrincipal principal) {
         UserEntity user = userRepository
                 .findById(principal.userId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "User not found"));
+        user = platformAccessService.ensureConfiguredAdmin(user);
         return toProfile(user, principal);
     }
 

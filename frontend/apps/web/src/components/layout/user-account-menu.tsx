@@ -121,7 +121,7 @@ export function UserAccountMenu({ workspaceId }: UserAccountMenuProps) {
           }}
         >
           <Link
-            href={`/app/${workspaceId}/settings/profile`}
+            href={`/app/${workspaceId}/cabinet/profile`}
             className="flex items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             role="menuitem"
             onClick={() => setOpen(false)}
@@ -130,13 +130,13 @@ export function UserAccountMenu({ workspaceId }: UserAccountMenuProps) {
             Профиль
           </Link>
           <Link
-            href={`/app/${workspaceId}/settings/security`}
+            href={`/app/${workspaceId}/cabinet`}
             className="flex items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             role="menuitem"
             onClick={() => setOpen(false)}
           >
             <Settings className="h-4 w-4" aria-hidden />
-            Настройки аккаунта
+            Личный кабинет
           </Link>
           {canSwitch ? (
             <button

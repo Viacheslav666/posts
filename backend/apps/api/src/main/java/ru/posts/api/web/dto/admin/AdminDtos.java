@@ -25,7 +25,12 @@ public final class AdminDtos {
             boolean platformAdmin,
             boolean totpEnabled,
             Instant createdAt,
-            int workspaceCount) {}
+            int workspaceCount,
+            String planCode,
+            ApiEnums.BillingStatus billingStatus,
+            Long balanceKopecks,
+            long spentKopecks,
+            int ownedWorkspaceCount) {}
 
     @Schema(name = "AdminUserCard")
     public record UserCard(

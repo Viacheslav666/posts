@@ -93,6 +93,8 @@ describe('AppSidebar', () => {
     expect(screen.queryByTestId('nav-item-suggest')).not.toBeInTheDocument();
     expect(screen.queryByTestId('nav-item-create-post')).not.toBeInTheDocument();
     expect(screen.queryByTestId('nav-item-communities')).not.toBeInTheDocument();
+    expect(screen.getByTestId('nav-item-cabinet')).toHaveTextContent('Личный кабинет');
+    expect(screen.queryByTestId('nav-item-settings')).not.toBeInTheDocument();
     expect(screen.getByTestId('nav-item-posts')).toBeInTheDocument();
     expect(screen.getByTestId('nav-item-channels')).toBeInTheDocument();
     expect(screen.getByTestId('nav-bottom')).toContainElement(screen.getByTestId('nav-item-automations'));
@@ -121,6 +123,7 @@ describe('AppSidebar', () => {
     expect(trigger).toHaveAttribute('aria-label', 'Никита Галкин · VK');
     await user.click(trigger);
     expect(screen.getByRole('menuitem', { name: 'Сменить пространство' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Личный кабинет' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Выйти' })).toBeInTheDocument();
   });
 });

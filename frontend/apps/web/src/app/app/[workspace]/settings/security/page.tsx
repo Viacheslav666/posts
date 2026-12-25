@@ -1,10 +1,10 @@
-import { SecuritySettingsPanel } from '@/features/settings/components/security-settings-panel';
+import { redirect } from 'next/navigation';
 
-type SecuritySettingsRouteProps = {
+type SettingsRouteProps = {
   params: Promise<{ workspace: string }>;
 };
 
-export default async function SecuritySettingsRoute({ params }: SecuritySettingsRouteProps) {
+export default async function SecuritySettingsRedirect({ params }: SettingsRouteProps) {
   const { workspace } = await params;
-  return <SecuritySettingsPanel workspaceId={workspace} />;
+  redirect(`/app/${workspace}/cabinet/security`);
 }

@@ -52,7 +52,17 @@ public class OpenApiBillingStubConfig {
             @Override
             public BillingDtos.Wallet getWallet(UUID userId, UUID workspaceId) {
                 return new BillingDtos.Wallet(
-                        workspaceId, 50_000L, 0L, 50_000L, 18, 2700L, "daily_25", ApiEnums.BillingStatus.active);
+                        workspaceId,
+                        50_000L,
+                        0L,
+                        50_000L,
+                        18,
+                        2700L,
+                        "daily_25",
+                        ApiEnums.BillingStatus.active,
+                        Instant.parse("2026-02-01T00:00:00Z"),
+                        true,
+                        false);
             }
 
             @Override

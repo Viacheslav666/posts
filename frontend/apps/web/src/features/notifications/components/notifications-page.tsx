@@ -85,7 +85,7 @@ export function NotificationsPage({ workspaceId }: NotificationsPageProps) {
             {t('markAllRead')}
           </Button>
           <Button asChild variant="outline" size="sm">
-            <Link href={`/app/${workspaceId}/settings/notifications`}>{t('settingsLink')}</Link>
+            <Link href={`/app/${workspaceId}/cabinet/notifications`}>{t('settingsLink')}</Link>
           </Button>
         </div>
       </header>
