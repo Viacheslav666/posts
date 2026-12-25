@@ -27,6 +27,7 @@ import { ru } from 'date-fns/locale';
 import { getPostsAnalytics } from '@/features/analytics/api/analytics-api';
 import { publishedPostsYearTotal } from '@/features/analytics/model/aggregate';
 import { listChannels } from '@/features/channels/api/channels-api';
+import { needsCommunityAttention } from '@/features/channels/model/vk-personal-page';
 import { listIngestItems, listIngestRules } from '@/features/grabber/api/grabber-api';
 import { OnboardingChecklist } from '@/features/onboarding/components/onboarding-checklist';
 import { listPosts, retryPublication, listPostPublications } from '@/features/posts/api/posts-api';
@@ -168,10 +169,7 @@ export function DashboardPage({ workspaceId }: DashboardPageProps) {
   const communityStats = useMemo(() => summarizeCommunities(channels), [channels]);
 
   const attentionChannels = useMemo(
-    () =>
-      channels.filter(
-        (ch) => ch.status === 'reauth_required' || ch.status === 'no_permissions',
-      ),
+    () => channels.filter((ch) => needsCommunityAttention(ch)),
     [channels],
   );
 

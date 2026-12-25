@@ -380,8 +380,8 @@ public class PublicationProcessor {
         String providerMethod = social == null ? null : social.method().orElse(null);
         String providerSubcode =
                 social == null ? null : social.providerSubcode().orElse(null);
-        boolean vkNoPermissions = VkWallPostGate.PROFILE_TYPE_ERROR.equals(providerCode)
-                || (rawMessage != null && rawMessage.contains("VK не разрешает публикацию"));
+        boolean vkNoPermissions =
+                VkWallPostGate.PROFILE_TYPE_ERROR.equals(providerCode) || VkWallPostGate.isBlockMessage(rawMessage);
         if (vkNoPermissions) {
             errorCode = "no_permissions";
         }

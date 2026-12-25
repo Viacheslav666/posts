@@ -367,6 +367,7 @@ export function resetPostStore(): void {
 const CHANNEL_NETWORK: Record<string, Network> = {
   [CHANNEL_IDS.vkNews]: 'vk',
   [CHANNEL_IDS.vkShop]: 'vk',
+  [CHANNEL_IDS.vkProfile]: 'vk',
   [CHANNEL_IDS.tgNews]: 'tg',
   [CHANNEL_IDS.tgReauth]: 'tg',
   [CHANNEL_IDS.okBrand]: 'ok',

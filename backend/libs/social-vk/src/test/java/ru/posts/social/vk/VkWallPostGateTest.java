@@ -38,4 +38,14 @@ class VkWallPostGateTest {
         assertThat(VkWallPostGate.blocked("vk2.a.user-token", "1001", "profile", "active"))
                 .isTrue();
     }
+
+    @Test
+    void personalPageBlockCopyDoesNotAskToReconnect() {
+        assertThat(VkWallPostGate.BLOCK_MESSAGE).doesNotContain("—").doesNotContain("Переподключите");
+        assertThat(VkWallPostGate.isBlockMessage(VkWallPostGate.BLOCK_MESSAGE)).isTrue();
+        assertThat(VkWallPostGate.isBlockMessage(
+                        "VK не разрешает публикацию с этим типом подключения. Переподключите канал."))
+                .isTrue();
+        assertThat(VkWallPostGate.isBlockMessage("Missing admin rights")).isFalse();
+    }
 }

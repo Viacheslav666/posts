@@ -32,6 +32,7 @@ export const CHANNEL_IDS = {
   maxBrand: '019a0000-chan-7000-8000-000000000004',
   vkShop: '019a0000-chan-7000-8000-000000000005',
   tgReauth: '019a0000-chan-7000-8000-000000000006',
+  vkProfile: '019a0000-chan-7000-8000-000000000009',
 } as const;
 
 export const CHANNEL_SET_ID = '019a0000-cset-7000-8000-000000000001';
@@ -184,6 +185,21 @@ function createInitialState(): ChannelStoreState {
         title: 'VK Витрина',
         status: 'no_permissions',
         statusReason: 'Missing admin rights on the community',
+        timezone: 'Europe/Moscow',
+        createdAt: now,
+        storyConnectionStatus: 'missing',
+      },
+      {
+        id: CHANNEL_IDS.vkProfile,
+        workspaceId: PERSONAL_WORKSPACE_ID,
+        projectId: DEFAULT_PROJECT_ID,
+        network: 'vk',
+        type: 'profile',
+        externalId: '123456',
+        title: 'Никита Галкин',
+        status: 'no_permissions',
+        statusReason:
+          'Публикация на личную страницу ВКонтакте недоступна при подключении через VK ID. Личную страницу можно отключить. Сообщества это не затрагивает.',
         timezone: 'Europe/Moscow',
         createdAt: now,
         storyConnectionStatus: 'missing',

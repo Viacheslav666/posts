@@ -121,6 +121,19 @@ describe('DashboardPage', () => {
     expect(screen.queryByText('Подключить канал')).not.toBeInTheDocument();
   });
 
+  it('does not treat a VK personal page as a community that needs attention', async () => {
+    renderWithProviders(<DashboardPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+
+    const attention = await screen.findByTestId('dashboard-channels');
+    await waitFor(() => {
+      expect(attention).toHaveTextContent('VK Витрина');
+    });
+    expect(attention).toHaveTextContent('@posts_alerts');
+    expect(attention).toHaveTextContent('Нет прав');
+    expect(attention).not.toHaveTextContent('Никита Галкин');
+    expect(screen.getByText('Сообщества требуют внимания')).toBeInTheDocument();
+  });
+
   it('loads upcoming posts without perpetual skeletons and without freezing time', async () => {
     renderWithProviders(<DashboardPage workspaceId={PERSONAL_WORKSPACE_ID} />);
 
