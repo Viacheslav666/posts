@@ -43,19 +43,6 @@ public class VkBotApiClient {
         this.rateGate = new VkBotRateGate();
     }
 
-    VkBotApiClient(
-            RestClient restClient,
-            RestClient absoluteClient,
-            ObjectMapper objectMapper,
-            String apiVersion,
-            VkBotRateGate rateGate) {
-        this.restClient = restClient;
-        this.absoluteClient = absoluteClient;
-        this.objectMapper = objectMapper;
-        this.apiVersion = apiVersion;
-        this.rateGate = rateGate;
-    }
-
     public VkBotRateGate rateGate() {
         return rateGate;
     }
