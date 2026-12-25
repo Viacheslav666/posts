@@ -1,4 +1,5 @@
 import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
@@ -34,5 +35,9 @@ describe('StoryEditor', () => {
     const picker = screen.getByTestId('story-channel-picker');
     const boxes = picker.querySelectorAll('input[type="checkbox"]');
     expect([...boxes].some((box) => (box as HTMLInputElement).checked)).toBe(false);
+
+    expect(screen.queryByTestId('story-preview')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('story-preview-toggle'));
+    expect(screen.getByTestId('story-preview')).toBeInTheDocument();
   });
 });

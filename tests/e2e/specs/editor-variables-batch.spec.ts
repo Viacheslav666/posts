@@ -47,6 +47,7 @@ test.describe('FE-18 editor variables and times', () => {
     await page.getByTestId('recurrence-time-0').fill('09:00');
     await page.getByTestId('recurrence-time-1').fill('18:30');
 
+    await page.getByTestId('preview-toggle').click();
     await expect(page.getByTestId('preview-timezone')).toContainText('Europe/Moscow');
     await expect(page.getByTestId('preview-rand-reroll')).toBeVisible();
 

@@ -38,6 +38,7 @@ test.describe('Scheduled stories (FE-13)', () => {
     await expect(stories.channelPicker()).toBeVisible();
     await expect(stories.mediaBlock()).toBeVisible();
     await expect(stories.ttlSelect()).toBeVisible();
+    await page.getByTestId('story-preview-toggle').click();
     await expect(page.getByTestId('story-preview')).toBeVisible();
   });
 
