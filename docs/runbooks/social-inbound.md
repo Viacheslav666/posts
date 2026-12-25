@@ -11,7 +11,7 @@
 ## Диагностика
 
 1. Метрики Prometheus: `social_inbound_*`, глубина `ingest.vk|tg|max` и `.dlq`.
-2. `GET /api/v1/channels/{id}/event-subscription` (право `automations.view`).
+2. `GET /api/v1/channels/{id}/event-subscription` (право `automations.view`). Если подписка ещё не создана, ответ `200` со `status=not_configured` и `configured=false`. `404` только если канала нет или нет доступа.
 3. Логи api: `ingest_enqueued`, `ingest_broker_unavailable`; ingest: `social_inbound_received`, `social_inbound_duplicate`.
 4. Эмулятор (staging): `/_control/vk/callback/{groupId}`, `/_control/tg/update`, `/_control/max/update`.
 

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { COVER_IDS, resetCoversStore } from '@/mocks/covers-store';
+import { resetEventSubscriptionStore } from '@/mocks/event-subscription-store';
 import { PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
 import { setAccessToken } from '@/shared/api-client';
 import { renderWithProviders } from '@/test/render';
@@ -18,6 +19,7 @@ vi.mock('next/navigation', () => ({
 describe('CoversPage', () => {
   beforeEach(() => {
     resetCoversStore();
+    resetEventSubscriptionStore();
     setAccessToken('msw.access.token');
   });
 
@@ -53,5 +55,25 @@ describe('CoversPage', () => {
     await waitFor(() => {
       expect(screen.getByTestId('covers-preview-image')).toBeInTheDocument();
     });
+  });
+
+  it('shows calm callback status when the selected VK channel has no event subscription', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<CoversPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    await screen.findByTestId('covers-canvas');
+
+    await user.click(screen.getByTestId('covers-channel'));
+    await user.click(await screen.findByRole('option', { name: 'VK без stories' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('channel-event-status')).toHaveAttribute(
+        'data-status',
+        'not_configured',
+      );
+    });
+    expect(screen.getByTestId('covers-callback-status')).toHaveTextContent('События не подключены');
+    expect(screen.queryByTestId('channel-event-status-error')).not.toBeInTheDocument();
+    expect(screen.queryByText('Не удалось загрузить статус')).not.toBeInTheDocument();
+    expect(screen.queryByText('Проверьте доступ к каналу или повторите позже.')).not.toBeInTheDocument();
   });
 });

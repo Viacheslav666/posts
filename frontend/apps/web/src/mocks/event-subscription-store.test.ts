@@ -24,4 +24,15 @@ describe('event-subscription-store', () => {
     expect(repaired?.lastError).toBeUndefined();
     expect(getEventSubscription(CHANNEL_IDS.vkNews)?.status).toBe('active');
   });
+
+  it('returns null for a channel without a stored subscription', () => {
+    expect(getEventSubscription('019a0000-chan-7000-8000-000000000008')).toBeNull();
+  });
+
+  it('creates an active subscription when repairing a missing row', () => {
+    const repaired = repairEventSubscription('019a0000-chan-7000-8000-000000000008');
+    expect(repaired?.status).toBe('active');
+    expect(repaired?.configured).toBe(true);
+    expect(getEventSubscription('019a0000-chan-7000-8000-000000000008')?.status).toBe('active');
+  });
 });

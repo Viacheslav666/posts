@@ -90,7 +90,50 @@ describe('ChannelEventStatus', () => {
     expect(screen.getByTestId('channel-event-hint')).toHaveTextContent('Бот — администратор канала');
   });
 
-  it('shows load error when subscription is missing', async () => {
+  it('shows calm not-configured status when callback subscription is missing', async () => {
+    renderWithProviders(
+      <ChannelEventStatus
+        workspaceId={PERSONAL_WORKSPACE_ID}
+        channelId="019a0000-chan-7000-8000-000000000008"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('channel-event-status')).toHaveAttribute(
+        'data-status',
+        'not_configured',
+      );
+    });
+    expect(screen.getByTestId('channel-event-status-badge')).toHaveTextContent(
+      'События не подключены',
+    );
+    expect(screen.queryByTestId('channel-event-status-error')).not.toBeInTheDocument();
+    expect(screen.queryByText('Проверьте доступ к каналу или повторите позже.')).not.toBeInTheDocument();
+    expect(screen.getByTestId('channel-event-hint')).toHaveTextContent(
+      'Канал активен, но приём событий Callback API ещё не настроен.',
+    );
+    expect(screen.getByTestId('channel-event-connect')).toBeInTheDocument();
+  });
+
+  it('connects a missing subscription from the not-configured state', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ChannelEventStatus
+        workspaceId={PERSONAL_WORKSPACE_ID}
+        channelId="019a0000-chan-7000-8000-000000000008"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('channel-event-connect')).toBeInTheDocument();
+    });
+    await user.click(screen.getByTestId('channel-event-connect'));
+    await waitFor(() => {
+      expect(screen.getByTestId('channel-event-status')).toHaveAttribute('data-status', 'connected');
+    });
+  });
+
+  it('shows load error when the channel itself is missing', async () => {
     renderWithProviders(
       <ChannelEventStatus
         workspaceId={PERSONAL_WORKSPACE_ID}
@@ -101,5 +144,6 @@ describe('ChannelEventStatus', () => {
     await waitFor(() => {
       expect(screen.getByTestId('channel-event-status-error')).toBeInTheDocument();
     });
+    expect(screen.getByText('Проверьте доступ к каналу или повторите позже.')).toBeInTheDocument();
   });
 });
