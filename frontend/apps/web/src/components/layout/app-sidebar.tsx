@@ -44,8 +44,10 @@ import { useMe } from '@/shared/hooks/use-me';
 import { WorkspaceSwitcher } from './workspace-switcher';
 import { UserAccountMenu } from './user-account-menu';
 import { NavSubmenu } from './nav-submenu';
+import { SidebarResizeHandle } from './sidebar-resize-handle';
 import { useNavAccess } from './use-nav-access';
 import { useNavBadges } from './use-nav-badges';
+import { useSidebarWidth } from './use-sidebar-width';
 import {
   activeItemId,
   buildNav,
@@ -123,6 +125,7 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
   const [openId, setOpenId] = useState<string | null>(null);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [favorites, setFavorites] = useState<string[]>([]);
+  const sidebarWidth = useSidebarWidth(mode === 'sidebar');
 
   useEffect(() => {
     setFavorites(readFavorites());
@@ -187,7 +190,7 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
       <div key={item.id} data-testid={item.testId}>
         <div
           className={cn(
-            'flex h-8 items-center gap-0.5 rounded-md pr-1 text-sm',
+            'flex min-h-8 items-start gap-0.5 rounded-md py-0.5 pr-1 text-sm',
             active ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
           )}
         >
@@ -195,14 +198,14 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
             href={item.href}
             data-testid={`nav-item-${item.id}`}
             aria-current={active ? 'page' : undefined}
-            className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-h-8 min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-1 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={closeMenu}
           >
-            <Icon className="h-4 w-4 shrink-0" aria-hidden />
-            <span className="truncate">{item.label}</span>
+            <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <span className="min-w-0 whitespace-normal break-words leading-snug">{item.label}</span>
             {badge ? (
               <span
-                className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold leading-4 text-primary-foreground"
+                className="ml-auto inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold leading-4 text-primary-foreground"
                 data-testid={`nav-badge-${item.id}`}
               >
                 {badge}
@@ -211,7 +214,7 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
           </Link>
           <button
             type="button"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-pressed={pinnedOn}
             aria-label={pinnedOn ? `Открепить: ${item.label}` : `Закрепить: ${item.label}`}
             data-testid={`nav-pin-${item.id}`}
@@ -224,7 +227,7 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
               type="button"
               data-nav-chevron
               data-testid={`nav-chevron-${item.id}`}
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-haspopup="menu"
               aria-expanded={open}
               aria-controls={open ? menuId : undefined}
@@ -256,7 +259,7 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
               />
             </button>
           ) : (
-            <span className="inline-flex h-7 w-7 shrink-0" aria-hidden />
+            <span className="mt-0.5 inline-flex h-7 w-7 shrink-0" aria-hidden />
           )}
         </div>
         {mode === 'drawer' && open && item.children ? (
@@ -287,7 +290,7 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
                   href={child.href}
                   role="menuitem"
                   data-testid={`nav-child-${child.id}`}
-                  className="block rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="block whitespace-normal break-words rounded-md px-2 py-1.5 text-sm leading-snug text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={closeMenu}
                 >
                   {child.label}
@@ -308,31 +311,23 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
   return (
     <aside
       className={cn(
-        'flex h-full w-sidebar flex-col border-r border-border bg-card/80 backdrop-blur-sm',
+        'relative flex h-full flex-col border-r border-border bg-card/80 backdrop-blur-sm',
+        mode === 'drawer' ? 'w-full' : 'w-sidebar',
+        mode === 'sidebar' && !sidebarWidth.resizing && 'transition-[width] duration-150 ease-out',
         className,
       )}
       aria-label="Sidebar"
     >
       <div className={cn('shrink-0 space-y-3 border-b border-border p-3', mode === 'drawer' && 'pr-10')}>
-        <div className="flex items-start gap-2">
-          <UserAccountMenu workspaceId={workspaceId} />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-foreground" data-testid="sidebar-user-name">
-              {me?.name?.trim() || me?.email || 'Аккаунт'}
-            </p>
-            <p className="truncate text-xs text-muted-foreground" data-testid="sidebar-subscription-status">
-              {subscriptionLabel}
-            </p>
-          </div>
-        </div>
+        <UserAccountMenu workspaceId={workspaceId} subscriptionLabel={subscriptionLabel} />
         {accountItem ? (
           <Link
             href={accountItem.href}
             data-testid="nav-item-account"
-            className="flex h-8 items-center gap-2 rounded-md px-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-h-8 items-start gap-2 rounded-md px-2 py-1 text-sm font-medium leading-snug text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <UserRound className="h-4 w-4 shrink-0" aria-hidden />
-            Личный кабинет
+            <UserRound className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <span className="min-w-0 whitespace-normal break-words">Личный кабинет</span>
           </Link>
         ) : null}
         <WorkspaceSwitcher currentWorkspaceId={workspaceId} />
@@ -350,10 +345,10 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
                   key={`pin-${item.id}`}
                   href={item.href}
                   data-testid={`nav-pinned-${item.id}`}
-                  className="flex h-8 items-center gap-2 rounded-md px-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex min-h-8 items-start gap-2 rounded-md px-2 py-1 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden />
-                  <span className="truncate">{item.label}</span>
+                  <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                  <span className="min-w-0 whitespace-normal break-words leading-snug">{item.label}</span>
                 </Link>
               );
             })}
@@ -376,6 +371,22 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
           anchor={openMenu.anchor}
           pathname={pathname}
           onClose={closeMenu}
+        />
+      ) : null}
+      {mode === 'sidebar' ? (
+        <SidebarResizeHandle
+          width={sidebarWidth.width}
+          resizing={sidebarWidth.resizing}
+          onResizeStart={() => sidebarWidth.setResizing(true)}
+          onResize={sidebarWidth.setLiveWidth}
+          onResizeEnd={(next) => {
+            sidebarWidth.commitWidth(next);
+            sidebarWidth.setResizing(false);
+          }}
+          onReset={() => {
+            sidebarWidth.reset();
+            sidebarWidth.setResizing(false);
+          }}
         />
       ) : null}
     </aside>
