@@ -42,7 +42,7 @@ make wait-full
 | `POSTS_SOCIAL_PUBLIC_BASE_URL` | публичная база OAuth-эмулятора (`{POSTS_APP_BASE_URL}/emulator` через gateway) |
 | `POSTS_APP_BASE_URL` | origin веб-приложения для ссылок и OAuth `redirect_uri` |
 
-Через nginx gateway на `:3000` проксируются также `/s3/` → MinIO/s3mock и `/emulator/` → social-emulator.
+Через nginx gateway на `:3000` проксируются также `/s3/` → MinIO/s3mock, `/emulator/` → social-emulator и `/webhooks/` → API (уведомления ЮKassa).
 
 Браузер загружает файлы прямым PUT на presigned URL (`POSTS_S3_PRESIGN_PUBLIC_BASE_URL`, обычно `{origin}/s3/...`). URL нельзя менять: лишние `partNumber` / `uploadId` ломают подпись. Для multipart каждый ответ части должен отдавать `ETag`, и Safari прочитает его только если прокси выставляет `Access-Control-Expose-Headers: ETag` (см. `infra/docker-compose/nginx/full-gateway.conf`). На проде (socialposts.ru) то же требование для location `/s3/` перед s3mock или MinIO. `client_max_body_size` должен быть больше размера части (5 МиБ).
 

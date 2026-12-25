@@ -1,4 +1,4 @@
-package ru.posts.api.billing;
+package ru.posts.billing;
 
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;

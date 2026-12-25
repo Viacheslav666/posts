@@ -3,6 +3,10 @@ package ru.posts.api.billing;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -19,6 +23,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import ru.posts.billing.BillingFreezeService;
+import ru.posts.billing.BillingPaymentProcessor;
+import ru.posts.billing.BillingSettlementProperties;
 import ru.posts.common.uuid.UuidV7;
 import ru.posts.persistence.entity.AutopaySettingsEntity;
 import ru.posts.persistence.entity.BillingWebhookInboxEntity;
@@ -26,6 +33,7 @@ import ru.posts.persistence.entity.PaymentEntity;
 import ru.posts.persistence.entity.PlanEntity;
 import ru.posts.persistence.entity.SubscriptionEntity;
 import ru.posts.persistence.entity.WorkspaceEntity;
+import ru.posts.persistence.jdbc.WalletLedgerJdbc;
 import ru.posts.persistence.repository.AutopaySettingsRepository;
 import ru.posts.persistence.repository.BillingWebhookInboxRepository;
 import ru.posts.persistence.repository.InvoiceRepository;
@@ -39,6 +47,8 @@ import ru.posts.yookassa.Amount;
 import ru.posts.yookassa.PaymentMethod;
 import ru.posts.yookassa.PaymentResponse;
 import ru.posts.yookassa.YooKassaClient;
+import ru.posts.yookassa.YooKassaException;
+import ru.posts.yookassa.YooKassaProperties;
 
 @ExtendWith(MockitoExtension.class)
 class BillingWebhookUnsavedMethodTest {
@@ -71,7 +81,7 @@ class BillingWebhookUnsavedMethodTest {
     BillingFreezeService freezeService;
 
     @Mock
-    WalletLedgerService walletLedgerService;
+    WalletLedgerJdbc walletLedgerJdbc;
 
     @Mock
     BillingWebhookInboxRepository inboxRepository;
@@ -84,7 +94,8 @@ class BillingWebhookUnsavedMethodTest {
 
     @BeforeEach
     void setUp() {
-        BillingProperties properties = new BillingProperties();
+        BillingSettlementProperties properties = new BillingSettlementProperties();
+        YooKassaProperties yooKassaProperties = new YooKassaProperties();
         paymentProcessor = new BillingPaymentProcessor(
                 paymentRepository,
                 subscriptionRepository,
@@ -95,8 +106,9 @@ class BillingWebhookUnsavedMethodTest {
                 promoRedemptionRepository,
                 autopaySettingsRepository,
                 freezeService,
-                walletLedgerService,
-                properties);
+                walletLedgerJdbc,
+                properties,
+                yooKassaProperties);
         webhookProcessor = new BillingWebhookProcessor(inboxRepository, yooKassaClient, paymentProcessor);
     }
 
@@ -122,15 +134,15 @@ class BillingWebhookUnsavedMethodTest {
 
         assertThat(payment.getStatus()).isEqualTo("succeeded");
         assertThat(payment.getMetadata()).doesNotContainKey("payment_method_id");
-        verify(walletLedgerService)
+        verify(walletLedgerJdbc)
                 .credit(
-                        org.mockito.ArgumentMatchers.eq(workspaceId),
-                        org.mockito.ArgumentMatchers.eq(50_000L),
-                        org.mockito.ArgumentMatchers.eq("payment"),
-                        org.mockito.ArgumentMatchers.eq(false),
-                        org.mockito.ArgumentMatchers.anyString(),
-                        org.mockito.ArgumentMatchers.eq(payment.getId()),
-                        org.mockito.ArgumentMatchers.anyString());
+                        eq(workspaceId),
+                        eq(50_000L),
+                        eq("payment"),
+                        eq(false),
+                        eq(WalletLedgerJdbc.paymentCreditKey(payment.getId())),
+                        eq(payment.getId()),
+                        anyString());
         verify(autopaySettingsRepository, never()).save(any());
         verify(freezeService).unfreeze(workspaceId);
     }
@@ -162,6 +174,72 @@ class BillingWebhookUnsavedMethodTest {
     }
 
     @Test
+    void waitingForCapturePaidTrueDoesNotCredit() {
+        UUID inboxId = UuidV7.generate();
+        BillingWebhookInboxEntity inbox = new BillingWebhookInboxEntity();
+        inbox.setId(inboxId);
+        inbox.setStatus("pending");
+        inbox.setEventType("payment.succeeded");
+        inbox.setProviderPaymentId("yoo-capture-1");
+        when(inboxRepository.findById(inboxId)).thenReturn(Optional.of(inbox));
+        when(inboxRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(yooKassaClient.getPayment("yoo-capture-1"))
+                .thenReturn(new PaymentResponse(
+                        "yoo-capture-1",
+                        "waiting_for_capture",
+                        true,
+                        new Amount("500.00", "RUB"),
+                        null,
+                        null,
+                        null,
+                        null));
+
+        webhookProcessor.processInbox(inboxId);
+
+        assertThat(inbox.getStatus()).isEqualTo("failed");
+        verify(walletLedgerJdbc, never())
+                .credit(any(), anyLong(), anyString(), anyBoolean(), anyString(), any(), anyString());
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @Test
+    void succeededWithoutLedgerStillCredits() {
+        UUID workspaceId = UuidV7.generate();
+        PaymentEntity payment = pendingTopup(workspaceId);
+        payment.setStatus("succeeded");
+        stubPayment(payment, balanceWorkspace(workspaceId));
+
+        paymentProcessor.onPaymentSucceeded(response(payment.getProviderPaymentId(), null));
+
+        verify(walletLedgerJdbc)
+                .credit(
+                        eq(workspaceId),
+                        eq(50_000L),
+                        eq("payment"),
+                        eq(false),
+                        eq(WalletLedgerJdbc.paymentCreditKey(payment.getId())),
+                        eq(payment.getId()),
+                        anyString());
+    }
+
+    @Test
+    void amountMismatchDoesNotCredit() {
+        UUID workspaceId = UuidV7.generate();
+        PaymentEntity payment = pendingTopup(workspaceId);
+        when(paymentRepository.findByProviderPaymentId(payment.getProviderPaymentId()))
+                .thenReturn(Optional.of(payment));
+
+        PaymentResponse verified = new PaymentResponse(
+                payment.getProviderPaymentId(), "succeeded", true, new Amount("100.00", "RUB"), null, null, null, null);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> paymentProcessor.onPaymentSucceeded(verified))
+                .isInstanceOf(YooKassaException.class)
+                .hasMessageContaining("amount");
+        verify(walletLedgerJdbc, never())
+                .credit(any(), anyLong(), anyString(), anyBoolean(), anyString(), any(), anyString());
+    }
+
+    @Test
     void legacySubscriptionWithoutSavedMethodDoesNotStorePaymentMethod() {
         UUID workspaceId = UuidV7.generate();
         UUID planId = UuidV7.generate();
@@ -177,6 +255,7 @@ class BillingWebhookUnsavedMethodTest {
         plan.setId(planId);
         plan.setCode("pro");
         plan.setName("Pro");
+        plan.setActive(true);
         when(planRepository.findById(planId)).thenReturn(Optional.of(plan));
         when(subscriptionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -213,6 +292,18 @@ class BillingWebhookUnsavedMethodTest {
                 .thenReturn(Optional.of(payment));
         when(paymentRepository.findById(payment.getId())).thenReturn(Optional.of(payment));
         when(workspaceRepository.findByIdForUpdate(workspace.getId())).thenReturn(Optional.of(workspace));
+        org.mockito.Mockito.lenient()
+                .when(invoiceRepository.findByWorkspaceIdOrderByCreatedAtDesc(workspace.getId()))
+                .thenReturn(java.util.List.of());
+        org.mockito.Mockito.lenient()
+                .when(paymentRepository.save(any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        org.mockito.Mockito.lenient()
+                .when(workspaceRepository.save(any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        org.mockito.Mockito.lenient()
+                .when(invoiceRepository.save(any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     private static PaymentEntity pendingTopup(UUID workspaceId) {
@@ -226,6 +317,7 @@ class BillingWebhookUnsavedMethodTest {
         payment.setCurrency("RUB");
         payment.setStatus("pending");
         payment.setPurpose("topup");
+        payment.setMetadata(new java.util.HashMap<>());
         return payment;
     }
 

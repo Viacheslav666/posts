@@ -28,6 +28,8 @@ import ru.posts.api.web.dto.common.ApiEnums;
 import ru.posts.api.web.dto.common.CursorPage;
 import ru.posts.api.web.support.CursorPages;
 import ru.posts.api.workspace.WorkspaceAccessService;
+import ru.posts.billing.PaymentReconcileResult;
+import ru.posts.billing.PaymentReconcileService;
 import ru.posts.common.uuid.UuidV7;
 import ru.posts.persistence.entity.AutopaySettingsEntity;
 import ru.posts.persistence.entity.InvoiceEntity;
@@ -88,6 +90,7 @@ public class BillingServiceImpl implements BillingService {
     private final InvoicePdfRenderer invoicePdfRenderer;
     private final YooKassaClient yooKassaClient;
     private final YooKassaProperties yooKassaProperties;
+    private final PaymentReconcileService paymentReconcileService;
     private final TransactionTemplate writeTx;
     private final ImpersonationGuard impersonationGuard;
     private final ServiceAdminService serviceAdminService;
@@ -113,6 +116,7 @@ public class BillingServiceImpl implements BillingService {
             InvoicePdfRenderer invoicePdfRenderer,
             YooKassaClient yooKassaClient,
             YooKassaProperties yooKassaProperties,
+            PaymentReconcileService paymentReconcileService,
             PlatformTransactionManager transactionManager,
             ImpersonationGuard impersonationGuard,
             ServiceAdminService serviceAdminService) {
@@ -136,6 +140,7 @@ public class BillingServiceImpl implements BillingService {
         this.invoicePdfRenderer = invoicePdfRenderer;
         this.yooKassaClient = yooKassaClient;
         this.yooKassaProperties = yooKassaProperties;
+        this.paymentReconcileService = paymentReconcileService;
         this.writeTx = new TransactionTemplate(transactionManager);
         this.impersonationGuard = impersonationGuard;
         this.serviceAdminService = serviceAdminService;
@@ -658,6 +663,30 @@ public class BillingServiceImpl implements BillingService {
         List<BillingDtos.PaymentListItem> items =
                 slice.items().stream().map(this::toPaymentListItem).toList();
         return new CursorPage.PaymentPage(items, slice.nextCursor(), slice.hasMore());
+    }
+
+    @Override
+    public BillingDtos.PaymentCheckResponse checkPayment(UUID userId, UUID workspaceId, UUID paymentId) {
+        access.requirePermission(workspaceId, userId, "billing.view");
+        access.requireWorkspace(workspaceId);
+        PaymentEntity payment = paymentRepository.findById(paymentId).orElse(null);
+        if (payment == null || !workspaceId.equals(payment.getWorkspaceId())) {
+            throw new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Payment not found");
+        }
+        try {
+            PaymentReconcileResult result = paymentReconcileService.reconcile(payment);
+            return new BillingDtos.PaymentCheckResponse(
+                    result.paymentId(),
+                    result.workspaceId(),
+                    result.status(),
+                    result.providerStatus(),
+                    result.credited(),
+                    result.amountKopecks(),
+                    result.balanceKopecks());
+        } catch (YooKassaException ex) {
+            throw new ApiException(
+                    HttpStatus.BAD_GATEWAY, ProblemCodes.PAYMENT_PROVIDER_ERROR, "Payment provider check failed");
+        }
     }
 
     @Override
