@@ -204,6 +204,11 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
         </div>
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline">
+            <Link href={`/app/${workspaceId}/posts/collections`} data-testid="posts-collections">
+              {t('collections')}
+            </Link>
+          </Button>
+          <Button asChild variant="outline">
             <Link href={`/app/${workspaceId}/posts/batch`} data-testid="posts-batch">
               {t('batch')}
             </Link>

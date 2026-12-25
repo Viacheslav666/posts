@@ -71,8 +71,9 @@ test.describe('FE-18 editor variables and times', () => {
     await expect(page.getByTestId('editor-media-block')).toBeVisible();
     await expect(page.getByTestId('editor-media-dropzone')).toBeVisible();
 
-    await page.goto(`/app/${demoWorkspace}/posts/batch`);
-    await expect(page.getByTestId('posts-batch-page')).toBeVisible();
+    await page.goto(`/app/${demoWorkspace}/posts/batch/images`);
+    await expect(page.getByTestId('batch-upload-images')).toBeVisible();
+    await expect(page.getByTestId('file-dropzone')).toBeVisible();
     await page.screenshot({
       path: 'artifacts/fe18-posts-batch.png',
       fullPage: true,

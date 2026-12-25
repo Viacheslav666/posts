@@ -32,6 +32,7 @@ export const CHANNEL_IDS = {
   maxBrand: '019a0000-chan-7000-8000-000000000004',
   vkShop: '019a0000-chan-7000-8000-000000000005',
   tgReauth: '019a0000-chan-7000-8000-000000000006',
+  vkProfile: '019a0000-chan-7000-8000-000000000009',
 } as const;
 
 export const CHANNEL_SET_ID = '019a0000-cset-7000-8000-000000000001';
@@ -224,6 +225,19 @@ function createInitialState(): ChannelStoreState {
         timezone: 'Europe/Moscow',
         createdAt: now,
         storyConnectionStatus: 'missing',
+      },
+      {
+        id: CHANNEL_IDS.vkProfile,
+        workspaceId: PERSONAL_WORKSPACE_ID,
+        projectId: DEFAULT_PROJECT_ID,
+        network: 'vk',
+        type: 'profile',
+        title: 'Моя страница VK',
+        username: 'id123456',
+        status: 'reauth_required',
+        statusReason: 'User token expired',
+        timezone: 'Europe/Moscow',
+        createdAt: now,
       },
     ],
   };

@@ -12,6 +12,7 @@ export type NavIcon =
   | 'messenger'
   | 'create-story'
   | 'posts'
+  | 'clips'
   | 'stories'
   | 'communities'
   | 'analytics'
@@ -250,6 +251,46 @@ export function buildNav(workspaceId: string): NavItem[] {
         { id: 'posts-published', label: 'Опубликованные', href: `${posts}?status=published`, permission: 'posts.view' },
         { id: 'posts-drafts', label: 'Черновики', href: `${posts}?status=draft`, permission: 'posts.view' },
         { id: 'posts-failed', label: 'Ошибки публикации', href: `${posts}?status=failed`, permission: 'posts.view', synonyms: ['ошибки'] },
+        {
+          id: 'posts-collections',
+          label: 'Наборы страниц',
+          href: path(workspaceId, '/posts/collections'),
+          permission: 'channel_sets.view',
+          synonyms: ['наборы', 'папки страниц', 'collections'],
+        },
+        {
+          id: 'posts-batch-images',
+          label: 'Пакетная загрузка картинок',
+          href: path(workspaceId, '/posts/batch/images'),
+          permission: 'posts.bulk',
+          synonyms: ['пакет картинок', 'массовая загрузка фото'],
+        },
+        {
+          id: 'posts-batch-videos',
+          label: 'Пакетная загрузка видео',
+          href: path(workspaceId, '/posts/batch/videos'),
+          permission: 'posts.bulk',
+          synonyms: ['пакет видео', 'массовая загрузка видео'],
+        },
+      ],
+    },
+    {
+      id: 'clips',
+      label: 'Клипы',
+      href: path(workspaceId, '/clips'),
+      priority: 'p0',
+      icon: 'clips',
+      permission: 'posts.view',
+      synonyms: ['клип', 'clips', 'vk клипы', 'короткие видео'],
+      children: [
+        { id: 'clips-all', label: 'Все клипы', href: path(workspaceId, '/clips'), permission: 'posts.view' },
+        {
+          id: 'clips-batch',
+          label: 'Пакетная загрузка клипов',
+          href: path(workspaceId, '/clips/batch'),
+          permission: 'posts.bulk',
+          synonyms: ['пакет клипов', 'массовая загрузка клипов'],
+        },
       ],
     },
     {
