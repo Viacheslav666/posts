@@ -70,6 +70,10 @@ describe('filterNav', () => {
     expect(ids).not.toContain('inbox');
     expect(ids).not.toContain('messenger');
     expect(ids).not.toContain('suggest');
+    expect(ids[0]).toBe('cabinet');
+    expect(ids).not.toContain('settings');
+    expect(visible.find((item) => item.id === 'cabinet')?.label).toBe('Личный кабинет');
+    expect(visible.find((item) => item.id === 'billing')).toBeUndefined();
     expect(ids.indexOf('dashboard')).toBeLessThan(ids.indexOf('analytics'));
     expect(ids.indexOf('automations')).toBeGreaterThan(ids.indexOf('analytics'));
     expect(visible.find((item) => item.id === 'automations')?.placement).toBe('bottom');

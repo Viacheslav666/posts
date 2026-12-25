@@ -36,6 +36,7 @@ import ru.posts.persistence.repository.AnnouncementRepository;
 import ru.posts.persistence.repository.ChannelRepository;
 import ru.posts.persistence.repository.FeatureFlagRepository;
 import ru.posts.persistence.repository.LedgerEntryRepository;
+import ru.posts.persistence.repository.PaymentRepository;
 import ru.posts.persistence.repository.PlanRepository;
 import ru.posts.persistence.repository.PromoCodeRepository;
 import ru.posts.persistence.repository.PublicationRepository;
@@ -62,6 +63,7 @@ public class AdminServiceImpl implements AdminService {
     private final PublicationRepository publicationRepository;
     private final SubscriptionRepository subscriptionRepository;
     private final LedgerEntryRepository ledgerEntryRepository;
+    private final PaymentRepository paymentRepository;
     private final PromoCodeRepository promoCodeRepository;
     private final FeatureFlagRepository featureFlagRepository;
     private final WorkspaceFeatureFlagRepository workspaceFeatureFlagRepository;
@@ -81,6 +83,7 @@ public class AdminServiceImpl implements AdminService {
             PublicationRepository publicationRepository,
             SubscriptionRepository subscriptionRepository,
             LedgerEntryRepository ledgerEntryRepository,
+            PaymentRepository paymentRepository,
             PromoCodeRepository promoCodeRepository,
             FeatureFlagRepository featureFlagRepository,
             WorkspaceFeatureFlagRepository workspaceFeatureFlagRepository,
@@ -98,6 +101,7 @@ public class AdminServiceImpl implements AdminService {
         this.publicationRepository = publicationRepository;
         this.subscriptionRepository = subscriptionRepository;
         this.ledgerEntryRepository = ledgerEntryRepository;
+        this.paymentRepository = paymentRepository;
         this.promoCodeRepository = promoCodeRepository;
         this.featureFlagRepository = featureFlagRepository;
         this.workspaceFeatureFlagRepository = workspaceFeatureFlagRepository;
@@ -112,17 +116,8 @@ public class AdminServiceImpl implements AdminService {
         List<UserEntity> all = userRepository.search(blankToNull(q), platformAdmin);
         CursorPages.Slice<UserEntity> slice =
                 CursorPages.slice(all, page.cursor(), page.limitOrDefault(), UserEntity::getId);
-        List<AdminDtos.UserSummary> items = slice.items().stream()
-                .map(u -> new AdminDtos.UserSummary(
-                        u.getId(),
-                        u.getEmail(),
-                        u.getName(),
-                        u.getEmailVerifiedAt() != null,
-                        u.isPlatformAdmin(),
-                        u.isTotpEnabled(),
-                        u.getCreatedAt(),
-                        workspaceMemberRepository.findByUserId(u.getId()).size()))
-                .toList();
+        List<AdminDtos.UserSummary> items =
+                slice.items().stream().map(this::toUserSummary).toList();
         return new CursorPage.AdminUserPage(items, slice.nextCursor(), slice.hasMore());
     }
 
@@ -758,6 +753,47 @@ public class AdminServiceImpl implements AdminService {
                 entity.getEndsAt(),
                 entity.getCreatedBy(),
                 entity.getCreatedAt());
+    }
+
+    private AdminDtos.UserSummary toUserSummary(UserEntity user) {
+        List<WorkspaceEntity> owned = workspaceRepository.findByOwnerUserIdAndDeletedAtIsNull(user.getId());
+        WorkspaceEntity primary = owned.isEmpty() ? null : owned.get(0);
+        String planCode = null;
+        ApiEnums.BillingStatus billingStatus = null;
+        Long balanceKopecks = null;
+        long spentKopecks = 0L;
+        if (primary != null) {
+            if (primary.getPlanId() != null) {
+                planCode = planRepository
+                        .findById(primary.getPlanId())
+                        .map(PlanEntity::getCode)
+                        .orElse(null);
+            }
+            try {
+                billingStatus = ApiEnums.BillingStatus.valueOf(primary.getBillingStatus());
+            } catch (RuntimeException ex) {
+                billingStatus = null;
+            }
+            balanceKopecks = ledgerEntryRepository.sumAmountKopecksByWorkspaceId(primary.getId());
+        }
+        if (!owned.isEmpty()) {
+            spentKopecks = paymentRepository.sumSucceededAmountKopecksByWorkspaceIdIn(
+                    owned.stream().map(WorkspaceEntity::getId).toList());
+        }
+        return new AdminDtos.UserSummary(
+                user.getId(),
+                user.getEmail(),
+                user.getName(),
+                user.getEmailVerifiedAt() != null,
+                user.isPlatformAdmin(),
+                user.isTotpEnabled(),
+                user.getCreatedAt(),
+                workspaceMemberRepository.findByUserId(user.getId()).size(),
+                planCode,
+                billingStatus,
+                balanceKopecks,
+                spentKopecks,
+                owned.size());
     }
 
     private static String blankToNull(String value) {

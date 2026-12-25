@@ -20,7 +20,7 @@ export class NotificationsPage {
   }
 
   async gotoNotificationSettings(workspaceId: string) {
-    await this.page.goto(`/app/${workspaceId}/settings/notifications`);
+    await this.page.goto(`/app/${workspaceId}/cabinet/notifications`);
   }
 
   bell() {

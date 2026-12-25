@@ -1,4 +1,4 @@
-import { SettingsHub } from '@/features/settings/components/settings-hub';
+import { redirect } from 'next/navigation';
 
 type SettingsRouteProps = {
   params: Promise<{ workspace: string }>;
@@ -6,5 +6,5 @@ type SettingsRouteProps = {
 
 export default async function WorkspaceSettingsPage({ params }: SettingsRouteProps) {
   const { workspace } = await params;
-  return <SettingsHub workspaceId={workspace} />;
+  redirect(`/app/${workspace}/cabinet`);
 }

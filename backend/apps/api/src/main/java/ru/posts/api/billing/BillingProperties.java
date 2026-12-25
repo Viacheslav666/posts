@@ -25,6 +25,12 @@ public class BillingProperties {
 
     private int lowBalanceDaysThreshold = 3;
 
+    /**
+     * When true, the personal cabinet shows «Тестовый режим» instead of a paid-until date.
+     * Local defaults stay in test mode until {@code POSTS_BILLING_TEST_MODE=false}.
+     */
+    private boolean testMode = true;
+
     public String getModel() {
         return model;
     }
@@ -99,5 +105,13 @@ public class BillingProperties {
 
     public void setLowBalanceDaysThreshold(int lowBalanceDaysThreshold) {
         this.lowBalanceDaysThreshold = lowBalanceDaysThreshold;
+    }
+
+    public boolean isTestMode() {
+        return testMode;
+    }
+
+    public void setTestMode(boolean testMode) {
+        this.testMode = testMode;
     }
 }

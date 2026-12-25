@@ -50,7 +50,12 @@ public final class BillingDtos {
             @Schema(description = "Forecast days remaining at current daily price") Integer daysRemaining,
             long priceDayKopecks,
             String planCode,
-            ApiEnums.BillingStatus billingStatus) {}
+            ApiEnums.BillingStatus billingStatus,
+            @Schema(description = "Subscription valid until, based on tariff daily price and wallet balance")
+                    Instant validUntil,
+            @Schema(description = "True when YooKassa or billing runs in test mode") boolean testMode,
+            @Schema(description = "True when the workspace owner is a service administrator with unlimited access")
+                    boolean unlimitedAccess) {}
 
     @Schema(name = "CheckoutRequest")
     public record CheckoutRequest(

@@ -216,7 +216,8 @@ class MediaPreviewUrlTest {
                 mock(ObjectProvider.class),
                 mock(IdempotencyService.class),
                 mock(PlatformTransactionManager.class),
-                mock(DataSource.class));
+                mock(DataSource.class),
+                mock(ru.posts.api.admin.PlatformAccessService.class));
     }
 
     private static MediaAssetEntity asset(String kind, String key, Map<String, Object> derivatives) {

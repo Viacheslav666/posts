@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.PlatformTransactionManager;
+import ru.posts.api.admin.PlatformAccessService;
 import ru.posts.api.config.S3Properties;
 import ru.posts.api.idempotency.IdempotencyService;
 import ru.posts.api.web.dto.media.MediaDtos;
@@ -50,7 +51,8 @@ class MediaServiceFoldersQuotaTest {
                 mock(ObjectProvider.class),
                 mock(IdempotencyService.class),
                 mock(PlatformTransactionManager.class),
-                mock(DataSource.class));
+                mock(DataSource.class),
+                mock(PlatformAccessService.class));
     }
 
     @Test

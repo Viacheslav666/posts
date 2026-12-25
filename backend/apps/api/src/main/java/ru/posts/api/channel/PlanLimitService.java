@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.posts.api.admin.PlatformAccessService;
 import ru.posts.api.error.ApiException;
 import ru.posts.api.error.ProblemCodes;
 import ru.posts.persistence.entity.PlanEntity;
@@ -43,6 +44,7 @@ public class PlanLimitService {
     private final AutomationRuleRepository automationRuleRepository;
     private final AntispamRuleRepository antispamRuleRepository;
     private final CrosspostRuleRepository crosspostRuleRepository;
+    private final PlatformAccessService platformAccessService;
 
     public PlanLimitService(
             WorkspaceRepository workspaceRepository,
@@ -54,7 +56,8 @@ public class PlanLimitService {
             InvitationRepository invitationRepository,
             AutomationRuleRepository automationRuleRepository,
             AntispamRuleRepository antispamRuleRepository,
-            CrosspostRuleRepository crosspostRuleRepository) {
+            CrosspostRuleRepository crosspostRuleRepository,
+            PlatformAccessService platformAccessService) {
         this.workspaceRepository = workspaceRepository;
         this.planRepository = planRepository;
         this.channelRepository = channelRepository;
@@ -65,10 +68,14 @@ public class PlanLimitService {
         this.automationRuleRepository = automationRuleRepository;
         this.antispamRuleRepository = antispamRuleRepository;
         this.crosspostRuleRepository = crosspostRuleRepository;
+        this.platformAccessService = platformAccessService;
     }
 
     public void ensureNotFrozen(UUID workspaceId) {
         WorkspaceEntity workspace = requireWorkspace(workspaceId);
+        if (platformAccessService.workspaceHasUnlimitedAccess(workspace)) {
+            return;
+        }
         if ("frozen".equals(workspace.getBillingStatus())) {
             throw new ApiException(
                     HttpStatus.PAYMENT_REQUIRED,
@@ -88,6 +95,9 @@ public class PlanLimitService {
     public void ensureCanAddChannels(UUID workspaceId, int additional) {
         ensureNotFrozen(workspaceId);
         WorkspaceEntity workspace = requireWorkspace(workspaceId);
+        if (platformAccessService.workspaceHasUnlimitedAccess(workspace)) {
+            return;
+        }
         int limit = effectiveChannelLimit(workspace);
         long current = channelRepository.countActiveByWorkspaceId(workspaceId);
         if (current + additional > limit) {
@@ -102,6 +112,9 @@ public class PlanLimitService {
     public void ensureCanAddSeat(UUID workspaceId, boolean includePendingInvites) {
         ensureNotFrozen(workspaceId);
         WorkspaceEntity workspace = requireWorkspace(workspaceId);
+        if (platformAccessService.workspaceHasUnlimitedAccess(workspace)) {
+            return;
+        }
         int seats = intLimit(workspace, "seats", 1);
         long members = workspaceMemberRepository.countByWorkspaceId(workspaceId);
         long pending = includePendingInvites ? invitationRepository.countPendingByWorkspaceId(workspaceId) : 0L;
@@ -117,6 +130,9 @@ public class PlanLimitService {
     public void ensureCanCreateGrabberRule(UUID workspaceId) {
         ensureNotFrozen(workspaceId);
         WorkspaceEntity workspace = requireWorkspace(workspaceId);
+        if (platformAccessService.workspaceHasUnlimitedAccess(workspace)) {
+            return;
+        }
         Integer limit = grabberRuleLimit(workspace);
         if (limit == null) {
             return;
@@ -136,6 +152,9 @@ public class PlanLimitService {
     public void ensureCanCreateAntispamRule(UUID workspaceId) {
         ensureNotFrozen(workspaceId);
         WorkspaceEntity workspace = requireWorkspace(workspaceId);
+        if (platformAccessService.workspaceHasUnlimitedAccess(workspace)) {
+            return;
+        }
         Integer limit = nullableIntLimit(workspace, "antispam_rules");
         if (limit == null) {
             return;
@@ -153,6 +172,9 @@ public class PlanLimitService {
     public void ensureCanCreateCrosspostRule(UUID workspaceId) {
         ensureNotFrozen(workspaceId);
         WorkspaceEntity workspace = requireWorkspace(workspaceId);
+        if (platformAccessService.workspaceHasUnlimitedAccess(workspace)) {
+            return;
+        }
         Integer limit = nullableIntLimit(workspace, "crosspost_rules");
         if (limit == null) {
             return;
@@ -171,6 +193,9 @@ public class PlanLimitService {
     public void ensureCanCreateStory(UUID workspaceId) {
         ensureNotFrozen(workspaceId);
         WorkspaceEntity workspace = requireWorkspace(workspaceId);
+        if (platformAccessService.workspaceHasUnlimitedAccess(workspace)) {
+            return;
+        }
         Integer limit = nullableIntLimit(workspace, "stories_month");
         if (limit == null) {
             return;
@@ -198,6 +223,10 @@ public class PlanLimitService {
     }
 
     public int remainingChannelSlots(UUID workspaceId) {
+        WorkspaceEntity workspace = requireWorkspace(workspaceId);
+        if (platformAccessService.workspaceHasUnlimitedAccess(workspace)) {
+            return ChannelTechnicalLimit.MAX;
+        }
         long current = channelRepository.countActiveByWorkspaceId(workspaceId);
         return (int) Math.max(0, effectiveChannelLimit(workspaceId) - current);
     }
@@ -229,6 +258,9 @@ public class PlanLimitService {
     }
 
     private int effectiveChannelLimit(WorkspaceEntity workspace) {
+        if (platformAccessService.workspaceHasUnlimitedAccess(workspace)) {
+            return ChannelTechnicalLimit.MAX;
+        }
         return Math.min(channelLimit(workspace), ChannelTechnicalLimit.MAX);
     }
 
@@ -236,6 +268,9 @@ public class PlanLimitService {
     public void ensureCanCreatePost(UUID workspaceId) {
         ensureNotFrozen(workspaceId);
         WorkspaceEntity workspace = requireWorkspace(workspaceId);
+        if (platformAccessService.workspaceHasUnlimitedAccess(workspace)) {
+            return;
+        }
         Integer limit = postsMonthLimit(workspace);
         if (limit == null) {
             return;

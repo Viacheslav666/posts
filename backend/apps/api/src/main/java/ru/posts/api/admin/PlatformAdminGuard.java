@@ -14,15 +14,18 @@ import ru.posts.persistence.repository.UserRepository;
 public class PlatformAdminGuard {
 
     private final UserRepository userRepository;
+    private final PlatformAccessService platformAccessService;
 
-    public PlatformAdminGuard(UserRepository userRepository) {
+    public PlatformAdminGuard(UserRepository userRepository, PlatformAccessService platformAccessService) {
         this.userRepository = userRepository;
+        this.platformAccessService = platformAccessService;
     }
 
     public UserEntity requirePlatformAdmin(UUID userId) {
         UserEntity user = userRepository
                 .findById(userId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "User not found"));
+        user = platformAccessService.ensureConfiguredAdmin(user);
         if (!user.isPlatformAdmin() || user.getDeletedAt() != null) {
             throw new ApiException(
                     HttpStatus.FORBIDDEN, ProblemCodes.PLATFORM_ADMIN_REQUIRED, "Platform admin required");

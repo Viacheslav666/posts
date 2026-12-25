@@ -183,6 +183,7 @@ posts:
     autopay-min-topup-kopecks: 10000
     daily-charge-batch-size: 500
     low-balance-days-threshold: 3
+    test-mode: ${POSTS_BILLING_TEST_MODE:true}
     yookassa:
       shop-id: ${POSTS_YOOKASSA_SHOP_ID:test-shop-id-00000000}
       secret-key: ${POSTS_YOOKASSA_SECRET_KEY:test-secret-key-not-a-real-credential}
@@ -190,6 +191,9 @@ posts:
       return-url: ${POSTS_YOOKASSA_RETURN_URL:http://localhost:3000/billing/return}
       # false omits save_payment_method. Shops without recurring payments reject that field with HTTP 403.
       save-payment-method: ${POSTS_BILLING_YOOKASSA_SAVE_PAYMENT_METHOD:${POSTS_BILLING_YOOKASSA_SAVEPAYMENTMETHOD:false}}
+
+  platform:
+    admin-ids: ${POSTS_PLATFORM_ADMIN_IDS:}
 
 logging:
   level:

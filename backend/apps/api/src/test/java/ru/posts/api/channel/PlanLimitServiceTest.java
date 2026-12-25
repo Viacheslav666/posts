@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import ru.posts.api.admin.PlatformAccessService;
 import ru.posts.api.error.ApiException;
 import ru.posts.api.error.ProblemCodes;
 import ru.posts.common.uuid.UuidV7;
@@ -63,6 +64,9 @@ class PlanLimitServiceTest {
     @Mock
     CrosspostRuleRepository crosspostRuleRepository;
 
+    @Mock
+    PlatformAccessService platformAccessService;
+
     PlanLimitService service;
     UUID workspaceId;
     UUID planId;
@@ -79,7 +83,8 @@ class PlanLimitServiceTest {
                 invitationRepository,
                 automationRuleRepository,
                 antispamRuleRepository,
-                crosspostRuleRepository);
+                crosspostRuleRepository,
+                platformAccessService);
         workspaceId = UuidV7.generate();
         planId = UuidV7.generate();
     }
@@ -147,6 +152,16 @@ class PlanLimitServiceTest {
         assertThatThrownBy(() -> service.ensureCanCreateStory(workspaceId))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThatProblemCode((ApiException) ex, ProblemCodes.PLAN_LIMIT_EXCEEDED));
+    }
+
+    @Test
+    void unlimitedAdminWorkspaceSkipsPlanLimits() {
+        WorkspaceEntity workspace = workspace(planId, "frozen");
+        when(workspaceRepository.findByIdAndDeletedAtIsNull(workspaceId)).thenReturn(Optional.of(workspace));
+        when(platformAccessService.workspaceHasUnlimitedAccess(workspace)).thenReturn(true);
+
+        assertThatCode(() -> service.ensureNotFrozen(workspaceId)).doesNotThrowAnyException();
+        assertThatCode(() -> service.ensureCanAddChannels(workspaceId, 50)).doesNotThrowAnyException();
     }
 
     private static void assertThatProblemCode(ApiException ex, String code) {

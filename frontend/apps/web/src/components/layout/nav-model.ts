@@ -28,7 +28,8 @@ export type NavIcon =
   | 'team'
   | 'settings'
   | 'billing'
-  | 'tools';
+  | 'tools'
+  | 'cabinet';
 
 export type NavNode = {
   id: string;
@@ -128,8 +129,49 @@ export function buildNav(workspaceId: string): NavItem[] {
   const team = path(workspaceId, '/team');
   const billing = path(workspaceId, '/billing');
   const tools = path(workspaceId, '/tools');
+  const cabinet = path(workspaceId, '/cabinet');
 
   return [
+    {
+      id: 'cabinet',
+      label: 'Личный кабинет',
+      href: cabinet,
+      priority: 'p0',
+      icon: 'cabinet',
+      permission: 'workspace.view',
+      synonyms: ['лк', 'кабинет', 'аккаунт', 'профиль', 'настройки'],
+      children: [
+        { id: 'cabinet-overview', label: 'Обзор', href: cabinet, synonyms: ['личный кабинет'] },
+        { id: 'cabinet-profile', label: 'Профиль', href: `${cabinet}/profile`, synonyms: ['аккаунт'] },
+        {
+          id: 'cabinet-tariffs',
+          label: 'Тарифы',
+          href: path(workspaceId, '/billing'),
+          permission: 'billing.view',
+          synonyms: ['тариф', 'подписка'],
+        },
+        {
+          id: 'cabinet-payments',
+          label: 'Оплата',
+          href: `${path(workspaceId, '/billing')}#billing-payments`,
+          permission: 'billing.view',
+          synonyms: ['пополнение', 'платежи'],
+        },
+        {
+          id: 'cabinet-notifications',
+          label: 'Уведомления',
+          href: `${cabinet}/notifications`,
+          permission: 'notifications.manage_self',
+        },
+        { id: 'cabinet-security', label: 'Безопасность', href: `${cabinet}/security` },
+        {
+          id: 'cabinet-workspace',
+          label: 'Пространство',
+          href: `${cabinet}/workspace`,
+          permission: 'workspace.update',
+        },
+      ],
+    },
     {
       id: 'dashboard',
       label: 'Дашборд',
@@ -185,7 +227,7 @@ export function buildNav(workspaceId: string): NavItem[] {
         {
           id: 'messenger-notifications',
           label: 'Настройки уведомлений',
-          href: path(workspaceId, '/settings/notifications'),
+          href: path(workspaceId, '/cabinet/notifications'),
           permission: 'notifications.manage_self',
           synonyms: ['уведомления'],
         },
@@ -587,46 +629,16 @@ export function buildNav(workspaceId: string): NavItem[] {
       ],
     },
     {
-      id: 'settings',
-      label: 'Настройки',
-      href: path(workspaceId, '/settings'),
-      priority: 'p2',
-      icon: 'settings',
-      permission: 'workspace.view',
-      synonyms: ['settings', 'параметры'],
-      children: [
-        { id: 'settings-profile', label: 'Профиль', href: path(workspaceId, '/settings/profile'), synonyms: ['аккаунт'] },
-        {
-          id: 'settings-workspace',
-          label: 'Пространство',
-          href: path(workspaceId, '/settings/workspace'),
-          permission: 'workspace.update',
-        },
-        {
-          id: 'settings-integrations',
-          label: 'Интеграции',
-          href: soon(workspaceId, 'settings-integrations'),
-          permission: 'workspace.update',
-        },
-        {
-          id: 'settings-notifications',
-          label: 'Уведомления',
-          href: path(workspaceId, '/settings/notifications'),
-          permission: 'notifications.manage_self',
-        },
-      ],
-    },
-    {
       id: 'billing',
       label: 'Тарифы',
       href: billing,
       priority: 'p2',
       icon: 'billing',
       permission: 'billing.view',
-      synonyms: ['оплата', 'тариф', 'подписка'],
+      synonyms: ['оплата', 'тариф', 'подписка', 'платежи'],
       children: [
         { id: 'billing-plan', label: 'Тариф', href: `${billing}#billing-plan`, permission: 'billing.view' },
-        { id: 'billing-payments', label: 'Платежи', href: `${billing}#billing-payments`, permission: 'billing.view' },
+        { id: 'billing-payments', label: 'Оплата', href: `${billing}#billing-payments`, permission: 'billing.view' },
         { id: 'billing-docs', label: 'Документы', href: `${billing}#billing-documents`, permission: 'billing.view', synonyms: ['счета'] },
       ],
     },

@@ -30,6 +30,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import ru.posts.api.admin.PlatformAccessService;
 import ru.posts.api.auth.ClientRequestContext;
 import ru.posts.api.config.S3Properties;
 import ru.posts.api.error.ApiException;
@@ -94,6 +95,7 @@ public class MediaServiceImpl implements MediaService {
     private final IdempotencyService idempotencyService;
     private final TransactionTemplate writeTx;
     private final JdbcClient jdbcClient;
+    private final PlatformAccessService platformAccessService;
     private final HttpClient httpClient = HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.NEVER)
             .connectTimeout(Duration.ofSeconds(10))
@@ -110,7 +112,8 @@ public class MediaServiceImpl implements MediaService {
             ObjectProvider<RabbitTemplate> rabbitTemplate,
             IdempotencyService idempotencyService,
             PlatformTransactionManager transactionManager,
-            javax.sql.DataSource dataSource) {
+            javax.sql.DataSource dataSource,
+            PlatformAccessService platformAccessService) {
         this.mediaAssetRepository = mediaAssetRepository;
         this.planRepository = planRepository;
         this.access = access;
@@ -122,6 +125,7 @@ public class MediaServiceImpl implements MediaService {
         this.idempotencyService = idempotencyService;
         this.writeTx = new TransactionTemplate(transactionManager);
         this.jdbcClient = JdbcClient.create(dataSource);
+        this.platformAccessService = platformAccessService;
     }
 
     @Override
@@ -513,6 +517,9 @@ public class MediaServiceImpl implements MediaService {
         WorkspaceEntity workspace = access.requireWorkspace(workspaceId);
         long used = mediaAssetRepository.sumSizeBytesByWorkspaceId(workspaceId);
         long limit = resolveStorageLimit(workspace);
+        if (platformAccessService.workspaceHasUnlimitedAccess(workspace)) {
+            return;
+        }
         if (used + additionalBytes > limit) {
             throw new ApiException(
                     HttpStatus.PAYMENT_REQUIRED,
@@ -523,6 +530,9 @@ public class MediaServiceImpl implements MediaService {
     }
 
     private long resolveMediaCountLimit(WorkspaceEntity workspace) {
+        if (platformAccessService.workspaceHasUnlimitedAccess(workspace)) {
+            return Long.MAX_VALUE;
+        }
         if (workspace.getPlanId() == null) {
             return 0L;
         }
@@ -549,6 +559,9 @@ public class MediaServiceImpl implements MediaService {
     }
 
     private long resolveStorageLimit(WorkspaceEntity workspace) {
+        if (platformAccessService.workspaceHasUnlimitedAccess(workspace)) {
+            return Long.MAX_VALUE;
+        }
         if (workspace.getPlanId() == null) {
             return 1073741824L;
         }

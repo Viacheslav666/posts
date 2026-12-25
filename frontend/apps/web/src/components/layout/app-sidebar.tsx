@@ -22,6 +22,7 @@ import {
   Sparkles,
   Star,
   Terminal,
+  UserRound,
   Users,
   Workflow,
   Wrench,
@@ -33,6 +34,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { WorkspaceSwitcher } from './workspace-switcher';
 import { UserAccountMenu } from './user-account-menu';
+import { SubscriptionCaption } from './subscription-caption';
 import { NavSubmenu } from './nav-submenu';
 import { useNavAccess } from './use-nav-access';
 import { useNavBadges } from './use-nav-badges';
@@ -76,6 +78,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   settings: Settings,
   billing: CreditCard,
   tools: Wrench,
+  cabinet: UserRound,
 };
 
 type AppSidebarProps = {
@@ -292,6 +295,7 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
     >
       <div className={cn('shrink-0 space-y-3 border-b border-border p-3', mode === 'drawer' && 'pr-10')}>
         <UserAccountMenu workspaceId={workspaceId} />
+        <SubscriptionCaption workspaceId={workspaceId} />
         <WorkspaceSwitcher currentWorkspaceId={workspaceId} />
         <button
           type="button"

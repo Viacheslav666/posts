@@ -50,6 +50,12 @@ public class DailyBillingJdbc {
                           AND w.billing_model = 'balance'
                           AND w.billing_status IN ('active', 'trial', 'grace')
                           AND NOT EXISTS (
+                              SELECT 1 FROM users u
+                              WHERE u.id = w.owner_user_id
+                                AND u.platform_admin = TRUE
+                                AND u.deleted_at IS NULL
+                          )
+                          AND NOT EXISTS (
                               SELECT 1 FROM daily_charges dc
                               WHERE dc.workspace_id = w.id AND dc.charge_date = :chargeDate
                           )
