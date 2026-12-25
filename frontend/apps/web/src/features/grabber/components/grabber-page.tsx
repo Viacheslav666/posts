@@ -1,23 +1,17 @@
 'use client';
 
 import type { Channel } from '@posts/api-client';
-import {
-  Button,
-  EmptyState,
-  Skeleton,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '@posts/ui';
+import { Button, EmptyState, Skeleton } from '@posts/ui';
 import { useQuery } from '@tanstack/react-query';
 import { ShieldOff, Workflow } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
+import { getAccountOverview } from '@/features/account/api/account-api';
 import { PlanLimitPaywall } from '@/features/billing/components/plan-limit-paywall';
 import { useBillingUsage } from '@/features/billing/hooks/use-billing-queries';
+import { formatKopecks } from '@/features/billing/model/money';
 import { isAtLimit } from '@/features/billing/model/limits';
 import { listChannels } from '@/features/channels/api/channels-api';
 import { listProjects } from '@/features/workspace/api/workspace-api';
@@ -27,13 +21,19 @@ import { useCan } from '@/shared/hooks/use-can';
 import { listIngestRules } from '../api/grabber-api';
 import { ModerationQueue } from './moderation-queue';
 import { RuleCard } from './rule-card';
+import { RuleForm } from './rule-form';
 
 type GrabberPageProps = {
   workspaceId: string;
-  initialTab?: 'queue' | 'rules';
+  initialTab?: 'queue' | 'home';
 };
 
-export function GrabberPage({ workspaceId, initialTab = 'queue' }: GrabberPageProps) {
+function scanIntervalLabel(minutes: number | undefined): string {
+  const value = minutes && minutes > 0 ? minutes : 180;
+  return `≈ ${value} минут`;
+}
+
+export function GrabberPage({ workspaceId, initialTab = 'home' }: GrabberPageProps) {
   const t = useTranslations('grabber');
   const canView = useCan('automations.view', workspaceId);
   const canManage = useCan('automations.manage', workspaceId);
@@ -44,18 +44,19 @@ export function GrabberPage({ workspaceId, initialTab = 'queue' }: GrabberPagePr
   const atGrabberLimit = grabberMetric
     ? isAtLimit(grabberMetric.used, grabberMetric.limit)
     : false;
-  const [tab, setTab] = useState(initialTab === 'rules' ? 'rules' : 'queue');
+  const [query, setQuery] = useState('');
 
   const projectsQuery = useQuery({
     queryKey: queryKeys.projects.list(workspaceId),
     queryFn: () => listProjects(workspaceId),
     enabled: canView,
   });
-  const projectId = projectsQuery.data?.items?.[0]?.id;
+  const project = projectsQuery.data?.items?.[0];
+  const projectId = project?.id;
 
   const rulesQuery = useQuery({
     queryKey: queryKeys.ingest.rules(workspaceId, projectId ?? '', {}),
-    queryFn: () => listIngestRules({ workspaceId, projectId: projectId! }),
+    queryFn: () => listIngestRules({ workspaceId, projectId: projectId!, limit: 100 }),
     enabled: canView && Boolean(projectId),
   });
 
@@ -65,7 +66,28 @@ export function GrabberPage({ workspaceId, initialTab = 'queue' }: GrabberPagePr
     enabled: canView,
   });
 
+  const accountQuery = useQuery({
+    queryKey: ['account', 'overview', workspaceId],
+    queryFn: () => getAccountOverview(workspaceId),
+    enabled: canView,
+  });
+
   const rules = useMemo(() => rulesQuery.data?.items ?? [], [rulesQuery.data?.items]);
+  const activeRules = useMemo(
+    () => rules.filter((rule) => rule.status !== 'archived'),
+    [rules],
+  );
+  const visibleRules = useMemo(() => {
+    const needle = query.trim().toLocaleLowerCase('ru-RU');
+    if (!needle) return activeRules;
+    return activeRules.filter((rule) => {
+      const haystack = [rule.name, rule.config?.rssUrl, ...(rule.config?.sourceIds ?? [])]
+        .filter(Boolean)
+        .join(' ')
+        .toLocaleLowerCase('ru-RU');
+      return haystack.includes(needle);
+    });
+  }, [activeRules, query]);
   const channelsById = useMemo(() => {
     const result = new Map<string, Channel>();
     for (const channel of channelsQuery.data?.items ?? []) {
@@ -73,6 +95,12 @@ export function GrabberPage({ workspaceId, initialTab = 'queue' }: GrabberPagePr
     }
     return result;
   }, [channelsQuery.data?.items]);
+
+  const intervalMinutes = activeRules[0]?.config?.scanIntervalMinutes;
+  const balanceKopecks =
+    accountQuery.data?.subscription?.balanceKopecks ?? usage.wallet?.balanceKopecks ?? 0;
+  const limitUsed = grabberMetric?.used ?? activeRules.length;
+  const limitMax = grabberMetric?.limit;
 
   if (!canView) {
     return (
@@ -93,20 +121,83 @@ export function GrabberPage({ workspaceId, initialTab = 'queue' }: GrabberPagePr
     );
   }
 
+  if (initialTab === 'queue') {
+    return (
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6" data-testid="grabber-page">
+        <header>
+          <p className="text-sm text-muted-foreground">{t('eyebrow')}</p>
+          <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
+        </header>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" asChild>
+            <Link href={`/app/${workspaceId}/automations/grabber`}>{t('backHome')}</Link>
+          </Button>
+        </div>
+        <div data-testid="grabber-tab-queue">
+          <ModerationQueue
+            channels={channelsQuery.data?.items ?? []}
+            workspaceId={workspaceId}
+            rules={activeRules}
+            canModerate={canModerate}
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6" data-testid="grabber-page">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6" data-testid="grabber-page">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-sm text-muted-foreground">{t('eyebrow')}</p>
           <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{t('description')}</p>
         </div>
-        {canManage && !atGrabberLimit ? (
-          <Button asChild data-testid="grabber-create-rule">
-            <Link href={`/app/${workspaceId}/automations/grabber/new`}>{t('createRule')}</Link>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" asChild>
+            <Link href={`/app/${workspaceId}/automations/grabber?tab=queue`} data-testid="grabber-tab-queue">
+              {t('tabs.queue')}
+            </Link>
           </Button>
-        ) : null}
+          <Button variant="outline" size="sm" asChild>
+            <Link href={`/app/${workspaceId}/automations/grabber/archive`}>{t('archiveLink')}</Link>
+          </Button>
+        </div>
       </header>
+
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" data-testid="grabber-kpi">
+        <article className="rounded-xl border border-border bg-card p-4">
+          <p className="text-sm text-muted-foreground">{t('kpi.limit')}</p>
+          <p className="mt-1 text-2xl font-semibold" data-testid="grabber-kpi-limit">
+            {limitMax == null ? `${limitUsed}` : `${limitUsed} из ${limitMax}`}
+          </p>
+          <Link
+            href={`/app/${workspaceId}/account?tab=tariffs`}
+            className="mt-2 inline-block text-sm text-primary underline-offset-2 hover:underline"
+            data-testid="grabber-kpi-change-plan"
+          >
+            {t('kpi.change')}
+          </Link>
+        </article>
+        <article className="rounded-xl border border-border bg-card p-4">
+          <p className="text-sm text-muted-foreground">{t('kpi.count')}</p>
+          <p className="mt-1 text-2xl font-semibold" data-testid="grabber-kpi-count">
+            {activeRules.length}
+          </p>
+        </article>
+        <article className="rounded-xl border border-border bg-card p-4">
+          <p className="text-sm text-muted-foreground">{t('kpi.balance')}</p>
+          <p className="mt-1 text-2xl font-semibold" data-testid="grabber-kpi-balance">
+            {formatKopecks(balanceKopecks)}
+          </p>
+        </article>
+        <article className="rounded-xl border border-border bg-card p-4">
+          <p className="text-sm text-muted-foreground">{t('kpi.interval')}</p>
+          <p className="mt-1 text-2xl font-semibold" data-testid="grabber-kpi-interval">
+            {scanIntervalLabel(intervalMinutes)}
+          </p>
+        </article>
+      </section>
 
       {atGrabberLimit ? (
         <PlanLimitPaywall
@@ -117,53 +208,56 @@ export function GrabberPage({ workspaceId, initialTab = 'queue' }: GrabberPagePr
         />
       ) : null}
 
-      <Tabs value={tab} onValueChange={setTab}>
-        <TabsList aria-label={t('tabsLabel')}>
-          <TabsTrigger value="queue" data-testid="grabber-tab-queue">
-            {t('tabs.queue')}
-          </TabsTrigger>
-          <TabsTrigger value="rules" data-testid="grabber-tab-rules">
-            {t('tabs.rules')}
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="queue" className="mt-4">
-          <ModerationQueue
-            channels={channelsQuery.data?.items ?? []}
-            workspaceId={workspaceId}
-            rules={rules}
-            canModerate={canModerate}
-          />
-        </TabsContent>
-
-        <TabsContent value="rules" className="mt-4">
-          <section aria-label={t('tabs.rules')} data-testid="grabber-rules-list">
-            <div className="mb-3">
-              <h2 className="text-lg font-semibold">{t('activeRules')}</h2>
-              <p className="text-sm text-muted-foreground">{t('activeRulesHint')}</p>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section className="rounded-xl border border-border bg-card p-4" data-testid="grabber-create-panel">
+          <h2 className="text-center text-lg font-semibold">{t('createPanel')}</h2>
+          {canManage && project && !atGrabberLimit ? (
+            <div className="mt-4">
+              <RuleForm
+                workspaceId={workspaceId}
+                project={project}
+                channels={channelsQuery.data?.items ?? []}
+                compact
+                stayOnSuccess
+              />
             </div>
-            {rules.length === 0 ? (
+          ) : (
+            <p className="mt-3 text-sm text-muted-foreground">{t('createUnavailable')}</p>
+          )}
+        </section>
+
+        <section aria-label={t('activeCommunities')} data-testid="grabber-rules-list">
+          <h2 className="text-center text-lg font-semibold">{t('activeCommunities')}</h2>
+          <input
+            className="mt-3 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            placeholder={t('searchPlaceholder')}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            data-testid="grabber-search"
+          />
+          {visibleRules.length === 0 ? (
+            <div className="mt-4">
               <EmptyState
                 icon={<Workflow className="h-6 w-6" aria-hidden />}
                 title={t('emptyRulesTitle')}
                 description={t('emptyRulesBody')}
               />
-            ) : (
-              <div>
-                {rules.map((rule) => (
-                  <RuleCard
-                    key={rule.id}
-                    rule={rule}
-                    workspaceId={workspaceId}
-                    channel={rule.targetChannelId ? channelsById.get(rule.targetChannelId) : undefined}
-                    canManage={canManage}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-        </TabsContent>
-      </Tabs>
+            </div>
+          ) : (
+            <div className="mt-4 space-y-3">
+              {visibleRules.map((rule) => (
+                <RuleCard
+                  key={rule.id}
+                  rule={rule}
+                  workspaceId={workspaceId}
+                  channel={rule.targetChannelId ? channelsById.get(rule.targetChannelId) : undefined}
+                  canManage={canManage}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ru.posts.persistence.entity.GrabberItemEntity;
@@ -29,6 +30,10 @@ public interface GrabberItemRepository extends JpaRepository<GrabberItemEntity, 
     Optional<GrabberItemEntity> findByIdForUpdate(@Param("id") UUID id);
 
     List<GrabberItemEntity> findByRuleIdOrderByDetectedAtDesc(UUID ruleId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("delete from GrabberItemEntity i where i.ruleId = :ruleId")
+    int deleteByRuleId(@Param("ruleId") UUID ruleId);
 
     List<GrabberItemEntity> findByRuleIdAndStatusOrderByDetectedAtDesc(UUID ruleId, String status);
 

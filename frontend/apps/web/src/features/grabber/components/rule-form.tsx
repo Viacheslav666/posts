@@ -56,9 +56,18 @@ type RuleFormProps = {
   project: Project;
   channels: Channel[];
   rule?: GrabberRule;
+  compact?: boolean;
+  stayOnSuccess?: boolean;
 };
 
-export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps) {
+export function RuleForm({
+  workspaceId,
+  project,
+  channels,
+  rule,
+  compact = false,
+  stayOnSuccess = false,
+}: RuleFormProps) {
   const t = useTranslations('grabber.form');
   const tProblems = useTranslations('grabber.problems');
   const tCommonProblems = useTranslations('problems');
@@ -71,6 +80,7 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
   const [previewLines, setPreviewLines] = useState<string[]>([]);
   const [showPaywall, setShowPaywall] = useState(false);
   const [lockVersion, setLockVersion] = useState(rule?.configVersion ?? 1);
+  const [showFullSettings, setShowFullSettings] = useState(!compact);
 
   useEffect(() => {
     if (rule?.configVersion != null) {
@@ -175,6 +185,10 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
     onSuccess: async (saved) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.ingest.all(workspaceId) });
       toast({ title: rule ? t('updateSuccess') : t('createSuccess') });
+      if (stayOnSuccess && !rule) {
+        reset(defaultFormValues(channels[0]?.id));
+        return;
+      }
       router.push(`/app/${workspaceId}/automations/grabber/${saved.id}`);
     },
     onError: (error) => {
@@ -294,7 +308,9 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
         />
       ) : (
         <LocalImportControl
-          siblingRules={(siblingRulesQuery.data?.items ?? []).filter((item) => item.config)}
+          siblingRules={(siblingRulesQuery.data?.items ?? []).filter(
+            (item) => item.config && item.status !== 'archived',
+          )}
           onImport={(imported) => reset(applyClonedConfigToForm(watch(), imported))}
         />
       )}
@@ -460,6 +476,19 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
         </div>
       ) : null}
 
+      {compact && !showFullSettings ? (
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => setShowFullSettings(true)}
+          data-testid="grabber-show-full-settings"
+        >
+          {t('showFullSettings')}
+        </Button>
+      ) : null}
+
+      {showFullSettings ? (
+      <>
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-1.5">
           <label className="text-sm font-medium">{t('interval')}</label>
@@ -595,6 +624,8 @@ export function RuleForm({ workspaceId, project, channels, rule }: RuleFormProps
         error={fieldError('attributionTemplate')}
         {...register('attributionTemplate')}
       />
+      </>
+      ) : null}
 
       <label className="flex items-start gap-3 rounded-md border border-border p-3 text-sm">
         <input

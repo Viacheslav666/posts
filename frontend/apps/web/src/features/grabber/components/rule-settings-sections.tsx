@@ -68,6 +68,7 @@ export function RuleSettingsSections({
       <SettingsSection
         title={t('sections.doNotPublish')}
         description={t('sections.doNotPublishHint')}
+        centered
         data-testid="grabber-section-filters"
       >
         <div className="grid gap-2 sm:grid-cols-2">
@@ -83,7 +84,7 @@ export function RuleSettingsSections({
           <CheckboxRow label={t('filters.onlyGroupPosts')} {...register('onlyGroupPosts')} />
         </div>
 
-        <p className="text-xs font-medium text-muted-foreground">{t('filters.missingTypes')}</p>
+        <p className="text-center text-base font-semibold text-foreground">{t('filters.missingTypes')}</p>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {SKIP_IF_NO_ATTACHMENT_FLAGS.map((flag) => (
             <CheckboxRow key={flag} label={t(`filters.${flag}`)} {...register(flag)} />
@@ -95,7 +96,7 @@ export function RuleSettingsSections({
           />
         </div>
 
-        <p className="text-xs font-medium text-muted-foreground">{t('filters.hasTypes')}</p>
+        <p className="text-center text-base font-semibold text-foreground">{t('filters.hasTypes')}</p>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {SKIP_IF_HAS_ATTACHMENT_FLAGS.map((flag) => (
             <CheckboxRow key={flag} label={t(`filters.${flag}`)} {...register(flag)} />
@@ -150,8 +151,8 @@ export function RuleSettingsSections({
           <span className="block text-xs text-muted-foreground">{t('filters.stopWordsHint')}</span>
         </label>
         <div className="space-y-2 rounded-md border border-border p-3" data-testid="grabber-only-these">
-          <p className="text-sm font-medium">{t('filters.onlyThese')}</p>
-          <p className="text-xs text-muted-foreground">{t('filters.onlyTheseHint')}</p>
+          <p className="text-center text-base font-semibold">{t('filters.onlyThese')}</p>
+          <p className="text-center text-base font-semibold text-foreground">{t('filters.onlyTheseHint')}</p>
           <CheckboxRow label={t('filters.requirePhone')} {...register('requirePhone')} />
           <CheckboxRow
             label={t('filters.requirePhoneOrSignature')}
@@ -209,6 +210,7 @@ export function RuleSettingsSections({
       <SettingsSection
         title={t('sections.strip')}
         description={t('sections.stripHint')}
+        centered
         data-testid="grabber-section-strip"
       >
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -221,6 +223,7 @@ export function RuleSettingsSections({
       <SettingsSection
         title={t('sections.replacements')}
         description={t('sections.replacementsHint')}
+        centered
         data-testid="grabber-section-replacements"
       >
         <label className="block space-y-1 text-sm">
@@ -247,6 +250,7 @@ export function RuleSettingsSections({
       <SettingsSection
         title={t('sections.schedule')}
         description={t('sections.scheduleHint')}
+        centered
         data-testid="grabber-section-schedule"
       >
         <CheckboxRow label={t('schedule.enabled')} {...register('scheduleEnabled')} />
@@ -267,7 +271,7 @@ export function RuleSettingsSections({
               </datalist>
             </label>
             <fieldset>
-              <legend className="mb-2 text-sm font-medium">{t('schedule.days')}</legend>
+              <legend className="mb-2 w-full text-center text-base font-semibold">{t('schedule.days')}</legend>
               <div className="flex flex-wrap gap-3">
                 {DAYS_OF_WEEK.map((day) => (
                   <Controller
@@ -329,6 +333,7 @@ export function RuleSettingsSections({
       <SettingsSection
         title={t('sections.limits')}
         description={t('sections.limitsHint')}
+        centered
         data-testid="grabber-section-limits"
       >
         <div className="grid gap-3 sm:grid-cols-2">
@@ -401,6 +406,7 @@ export function RuleSettingsSections({
       <SettingsSection
         title={t('sections.firstComment')}
         description={t('sections.firstCommentHint')}
+        centered
         data-testid="grabber-section-first-comment"
       >
         <p className="text-xs text-muted-foreground">{t('publish.modeHint')}</p>
@@ -463,6 +469,7 @@ export function RuleSettingsSections({
       <SettingsSection
         title={t('sections.vkPublish')}
         description={t('sections.vkPublishHint')}
+        centered
         data-testid="grabber-section-vk-publish"
       >
         <CheckboxRow label={t('publish.closeComments')} {...register('closeComments')} />
@@ -547,6 +554,7 @@ export function RuleSettingsSections({
       <SettingsSection
         title={t('sections.attached')}
         description={t('sections.attachedHint')}
+        centered
         data-testid="grabber-section-attached"
       >
         <label className="block space-y-1 text-sm">
@@ -600,7 +608,7 @@ export function RuleSettingsSections({
           <CheckboxRow label={t('attached.linkToAuthor')} {...register('linkToAuthor')} />
         </div>
         <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">{t('attached.mode')}</legend>
+          <legend className="w-full text-center text-base font-semibold">{t('attached.mode')}</legend>
           <Controller
             control={control}
             name="attachmentsMode"

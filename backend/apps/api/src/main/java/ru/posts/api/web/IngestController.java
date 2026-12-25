@@ -18,6 +18,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -214,6 +215,26 @@ public class IngestController {
             content = @Content(schema = @Schema(implementation = IngestDtos.GrabberRule.class)))
     public IngestDtos.GrabberRule archive(@PathVariable UUID ruleId, HttpServletRequest httpRequest) {
         return ingestService.archive(
+                SecurityAuthSupport.requirePrincipal().userId(), ruleId, ClientRequestContexts.from(httpRequest));
+    }
+
+    @PostMapping("/api/v1/ingest/rules/{ruleId}/restore")
+    @Operation(operationId = "ingestRulesRestore", summary = "Restore archived ingest rule")
+    @ApiResponse(
+            responseCode = "200",
+            description = "Restored rule",
+            content = @Content(schema = @Schema(implementation = IngestDtos.GrabberRule.class)))
+    public IngestDtos.GrabberRule restore(@PathVariable UUID ruleId, HttpServletRequest httpRequest) {
+        return ingestService.restore(
+                SecurityAuthSupport.requirePrincipal().userId(), ruleId, ClientRequestContexts.from(httpRequest));
+    }
+
+    @DeleteMapping("/api/v1/ingest/rules/{ruleId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(operationId = "ingestRulesDelete", summary = "Permanently delete an archived ingest rule")
+    @ApiResponse(responseCode = "204", description = "Archived rule deleted")
+    public void delete(@PathVariable UUID ruleId, HttpServletRequest httpRequest) {
+        ingestService.deleteArchived(
                 SecurityAuthSupport.requirePrincipal().userId(), ruleId, ClientRequestContexts.from(httpRequest));
     }
 

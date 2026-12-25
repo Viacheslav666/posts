@@ -29,7 +29,8 @@ public final class ContentTransformer {
             List<Map<String, Object>> attachments,
             Map<String, Object> config,
             MacroExpander.Context macroCtx) {
-        Map<String, Object> transform = GrabberConfigSupport.transform(config);
+        Map<String, Object> resolved = GrabberConfigSupport.withDefaults(config);
+        Map<String, Object> transform = GrabberConfigSupport.transform(resolved);
         String result = text == null ? "" : text;
         List<Map<String, Object>> atts = attachments == null ? new ArrayList<>() : new ArrayList<>(attachments);
 
@@ -42,7 +43,8 @@ public final class ContentTransformer {
         if (bool(transform.get("strip_mentions"))) {
             result = TextSignals.stripMentions(result);
         }
-        if (bool(transform.get("strip_all_links")) || bool(transform.get("strip_links"))) {
+        boolean excludeLinks = excludeLinks(resolved);
+        if (excludeLinks || bool(transform.get("strip_all_links")) || bool(transform.get("strip_links"))) {
             result = TextSignals.stripLinks(result);
         }
         if (bool(transform.get("strip_phones"))) {
@@ -67,7 +69,10 @@ public final class ContentTransformer {
             result = p.matcher(result).replaceAll(Matcher.quoteReplacement(e.getValue() == null ? "" : e.getValue()));
         }
 
-        Set<String> stripKinds = stripKindSet(transform);
+        Set<String> stripKinds = new HashSet<>(stripKindSet(transform));
+        if (excludeLinks) {
+            stripKinds.add(GrabbedAttachments.LINK);
+        }
         if (!stripKinds.isEmpty()) {
             atts.removeIf(att -> stripKinds.contains(GrabbedAttachments.kindOf(att)));
         }
@@ -83,8 +88,8 @@ public final class ContentTransformer {
         }
 
         MacroExpander.Context ctx = macroCtx == null ? MacroExpander.Context.of("", "", "") : macroCtx;
-        String prepend = MacroExpander.expand(string(transform.get("prepend_text")), config, ctx);
-        String append = MacroExpander.expand(string(transform.get("append_text")), config, ctx);
+        String prepend = MacroExpander.expand(string(transform.get("prepend_text")), resolved, ctx);
+        String append = MacroExpander.expand(string(transform.get("append_text")), resolved, ctx);
         if (!prepend.isBlank()) {
             result = prepend + (result.isBlank() ? "" : "\n" + result);
         }
@@ -95,7 +100,7 @@ public final class ContentTransformer {
         if (bool(transform.get("link_to_source"))
                 && ctx.remotePostId() != null
                 && !ctx.remotePostId().isBlank()
-                && !attributionIncludesSourceUrl(config)) {
+                && !attributionIncludesSourceUrl(resolved)) {
             String permalink = "https://vk.com/" + ctx.remotePostId();
             if (!result.contains(permalink)) {
                 result = result + (result.isBlank() ? "" : "\n") + permalink;
@@ -140,23 +145,54 @@ public final class ContentTransformer {
     }
 
     public static String withAttribution(String text, Map<String, Object> config, String sourceName, String sourceUrl) {
-        if (!GrabberConfigSupport.attributionEnabled(config)) {
-            return text;
+        Map<String, Object> resolved = GrabberConfigSupport.withDefaults(config);
+        String original = text == null ? "" : text;
+        if (!GrabberConfigSupport.attributionEnabled(resolved)) {
+            return excludeLinks(resolved) ? TextSignals.stripLinks(original) : original;
         }
-        String template = GrabberConfigSupport.attributionTemplate(config);
+        String template = GrabberConfigSupport.attributionTemplate(resolved);
         String footer = template.replace("{source_name}", sourceName == null ? "" : sourceName)
                 .replace("{source_url}", sourceUrl == null ? "" : sourceUrl)
                 .replace("{author}", sourceName == null ? "" : sourceName);
+        if (!footer.isBlank() && original.contains(footer)) {
+            return original;
+        }
+        String body = excludeLinks(resolved) ? TextSignals.stripLinks(original) : original;
         if (footer.isBlank()) {
+            return keepSourceUrl(body, sourceUrl, excludeLinks(resolved));
+        }
+        if (body.isBlank()) {
+            return keepSourceUrl(footer, sourceUrl, excludeLinks(resolved));
+        }
+        if (body.contains(footer)) {
+            return keepSourceUrl(body, sourceUrl, excludeLinks(resolved));
+        }
+        return keepSourceUrl(body + "\n\n" + footer, sourceUrl, excludeLinks(resolved));
+    }
+
+    /** After leftover URLs are stripped, the copied post keeps only the source permalink. */
+    private static String keepSourceUrl(String text, String sourceUrl, boolean excludeLinks) {
+        if (!excludeLinks || sourceUrl == null || sourceUrl.isBlank()) {
+            return text;
+        }
+        if (text != null && text.contains(sourceUrl)) {
             return text;
         }
         if (text == null || text.isBlank()) {
-            return footer;
+            return sourceUrl;
         }
-        if (text.contains(footer)) {
-            return text;
+        return text + "\n" + sourceUrl;
+    }
+
+    private static boolean excludeLinks(Map<String, Object> config) {
+        Object value = GrabberConfigSupport.filters(config).get("exclude_links");
+        if (value == null) {
+            return true;
         }
-        return text + "\n\n" + footer;
+        if (value instanceof Boolean flag) {
+            return flag;
+        }
+        return Boolean.parseBoolean(value.toString());
     }
 
     static boolean attributionIncludesSourceUrl(Map<String, Object> config) {

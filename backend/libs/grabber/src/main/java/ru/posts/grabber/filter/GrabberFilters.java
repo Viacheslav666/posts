@@ -37,13 +37,14 @@ public final class GrabberFilters {
         }
         // Working window delays publication (GrabberPublishSchedule); it does not drop the post.
 
-        Map<String, Object> filters = GrabberConfigSupport.filters(config);
+        Map<String, Object> resolved = GrabberConfigSupport.withDefaults(config);
+        Map<String, Object> filters = GrabberConfigSupport.filters(resolved);
         String text = candidate.contentText() == null ? "" : candidate.contentText();
         String textLower = text.toLowerCase(Locale.ROOT);
         List<Map<String, Object>> attachments = candidate.attachments() == null ? List.of() : candidate.attachments();
         Set<String> presentTypes = AttachmentTypes.presentTypes(attachments);
 
-        int maxAgeDays = GrabberConfigSupport.maxAgeDays(config);
+        int maxAgeDays = GrabberConfigSupport.maxAgeDays(resolved);
         if (maxAgeDays > 0 && candidate.publishedAt() != null) {
             Instant cutoff = now.minus(maxAgeDays, ChronoUnit.DAYS);
             if (candidate.publishedAt().isBefore(cutoff)) {
@@ -60,7 +61,7 @@ public final class GrabberFilters {
         if (bool(filters.get("only_group_posts"), false) && !candidate.fromGroup()) {
             return "only_group_posts";
         }
-        if (bool(filters.get("exclude_links"), false)
+        if (bool(filters.get("exclude_links"), true)
                 && (TextSignals.containsLink(text) || presentTypes.contains("link"))) {
             return "exclude_links";
         }

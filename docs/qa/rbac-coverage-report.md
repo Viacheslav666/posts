@@ -8,12 +8,12 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 297 |
-| В матрице RBAC | 228 |
+| OpenAPI operationId | 299 |
+| В матрице RBAC | 230 |
 | Вне RBAC (auth/me/public) | 69 |
 | Роли | 5 |
-| Ячейки роль×эндпоинт | 1140 |
-| Реализованы (hint) | 227 |
+| Ячейки роль×эндпоинт | 1150 |
+| Реализованы (hint) | 229 |
 | Stub / 501 (hint) | 1 — HTTP skip до реализации |
 
 ## Матрица (ожидание HTTP)
@@ -122,6 +122,7 @@
 | `ingestItemsEditAndApprove` | `automations.moderate` | yes | A | A | A | D | D |
 | `ingestItemsReject` | `automations.moderate` | yes | A | A | A | D | D |
 | `ingestPreview` | `automations.view` | yes | A | A | A | A | A |
+| `ingestRulesDelete` | `automations.manage` | yes | A | A | A | D | D |
 | `ingestRulesGet` | `automations.view` | yes | A | A | A | A | A |
 | `ingestRulesPatch` | `automations.manage` | yes | A | A | A | D | D |
 | `ingestRulesActivate` | `automations.manage` | yes | A | A | A | D | D |
@@ -131,6 +132,7 @@
 | `ingestItemsExport` | `automations.view` | yes | A | A | A | A | A |
 | `ingestRulesPause` | `automations.manage` | yes | A | A | A | D | D |
 | `ingestRulesRateLimitResume` | `automations.manage` | yes | A | A | A | D | D |
+| `ingestRulesRestore` | `automations.manage` | yes | A | A | A | D | D |
 | `ingestRulesResume` | `automations.manage` | yes | A | A | A | D | D |
 | `ingestRunsList` | `automations.view` | yes | A | A | A | A | A |
 | `ingestRulesRun` | `automations.manage` | yes | A | A | A | D | D |

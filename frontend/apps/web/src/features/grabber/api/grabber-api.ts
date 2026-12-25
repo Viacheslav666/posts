@@ -133,6 +133,25 @@ export async function archiveIngestRule(ruleId: string): Promise<GrabberRule> {
   );
 }
 
+export async function restoreIngestRule(ruleId: string): Promise<GrabberRule> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/ingest/rules/{ruleId}/restore', {
+      params: { path: { ruleId } },
+    }),
+  );
+}
+
+export async function deleteArchivedIngestRule(ruleId: string): Promise<void> {
+  const client = getApiClient();
+  const result = await client.DELETE('/api/v1/ingest/rules/{ruleId}', {
+    params: { path: { ruleId } },
+  });
+  if (!result.response.ok) {
+    unwrapApi(result);
+  }
+}
+
 export async function startIngestRun(ruleId: string): Promise<GrabberRun> {
   const client = getApiClient();
   return unwrapApi(
