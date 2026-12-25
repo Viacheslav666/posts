@@ -67,7 +67,10 @@ class CoreContractWebMvcTest {
                         false,
                         java.util.Map.of(),
                         null,
-                        List.of()));
+                        List.of(),
+                        1L,
+                        "1",
+                        false));
 
         try (MockedStatic<SecurityAuthSupport> mocked = Mockito.mockStatic(SecurityAuthSupport.class)) {
             mocked.when(SecurityAuthSupport::requirePrincipal).thenReturn(principal);

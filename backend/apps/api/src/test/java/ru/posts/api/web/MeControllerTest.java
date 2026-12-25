@@ -51,7 +51,10 @@ class MeControllerTest {
                 false,
                 java.util.Map.of(),
                 null,
-                List.of());
+                List.of(),
+                1L,
+                "1",
+                false);
         when(authService.me(principal)).thenReturn(expected);
 
         try (MockedStatic<SecurityAuthSupport> mocked = Mockito.mockStatic(SecurityAuthSupport.class)) {

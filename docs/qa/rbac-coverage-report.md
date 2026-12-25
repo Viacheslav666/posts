@@ -8,9 +8,9 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 292 |
+| OpenAPI operationId | 297 |
 | В матрице RBAC | 228 |
-| Вне RBAC (auth/me/public) | 64 |
+| Вне RBAC (auth/me/public) | 69 |
 | Роли | 5 |
 | Ячейки роль×эндпоинт | 1140 |
 | Реализованы (hint) | 227 |

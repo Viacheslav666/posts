@@ -12,10 +12,15 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
+import ru.posts.common.admin.ServiceAdminIds;
+import ru.posts.persistence.entity.UserEntity;
+import ru.posts.persistence.entity.UserIdentityEntity;
 import ru.posts.persistence.jdbc.DailyBillingJdbc;
 import ru.posts.persistence.jdbc.DailyBillingJdbc.ChargeOutcome;
 import ru.posts.persistence.jdbc.DailyBillingJdbc.WorkspaceChargeCandidate;
 import ru.posts.persistence.jdbc.WalletLedgerJdbc;
+import ru.posts.persistence.repository.UserIdentityRepository;
+import ru.posts.persistence.repository.UserRepository;
 
 /**
  * Daily balance charges for up to ~300k workspaces (BE-31).
@@ -35,20 +40,29 @@ public class BillingDailyChargeScheduler {
     private final int batchSize;
     private final int maxCatchUpDays;
     private final int lowBalanceDays;
+    private final UserRepository userRepository;
+    private final UserIdentityRepository userIdentityRepository;
+    private final java.util.Set<String> adminUserIds;
 
     public BillingDailyChargeScheduler(
             DailyBillingJdbc dailyBillingJdbc,
             WalletLedgerJdbc walletLedgerJdbc,
             TransactionTemplate tx,
+            UserRepository userRepository,
+            UserIdentityRepository userIdentityRepository,
             @Value("${posts.billing.daily-charge-batch-size:500}") int batchSize,
             @Value("${posts.billing.max-catch-up-days:14}") int maxCatchUpDays,
-            @Value("${posts.billing.low-balance-days-threshold:3}") int lowBalanceDays) {
+            @Value("${posts.billing.low-balance-days-threshold:3}") int lowBalanceDays,
+            @Value("${posts.admin.user-ids:}") String adminUserIds) {
         this.dailyBillingJdbc = dailyBillingJdbc;
         this.walletLedgerJdbc = walletLedgerJdbc;
         this.tx = tx;
+        this.userRepository = userRepository;
+        this.userIdentityRepository = userIdentityRepository;
         this.batchSize = batchSize;
         this.maxCatchUpDays = maxCatchUpDays;
         this.lowBalanceDays = lowBalanceDays;
+        this.adminUserIds = ServiceAdminIds.parse(adminUserIds);
     }
 
     @Scheduled(cron = "${posts.billing.daily-charge.cron:0 5 3 * * *}", zone = "Europe/Moscow")
@@ -100,6 +114,10 @@ public class BillingDailyChargeScheduler {
             if (dailyBillingJdbc.existsCharge(candidate.workspaceId(), day)) {
                 continue;
             }
+            if (ownerIsServiceAdmin(candidate.ownerUserId())) {
+                lastOutcome = new ChargeOutcome(candidate.workspaceId(), day, "skipped_free", 0, null, false);
+                continue;
+            }
             int channels = dailyBillingJdbc.countBillableChannels(candidate.workspaceId());
             lastOutcome = dailyBillingJdbc.chargeWorkspaceDay(candidate, day, channels);
             if (lastOutcome.frozen()) {
@@ -116,6 +134,24 @@ public class BillingDailyChargeScheduler {
             maybeNotifyLowBalance(candidate);
         }
         return lastOutcome;
+    }
+
+    private boolean ownerIsServiceAdmin(java.util.UUID ownerUserId) {
+        if (ownerUserId == null) {
+            return false;
+        }
+        UserEntity user = userRepository.findById(ownerUserId).orElse(null);
+        if (user == null || user.getDeletedAt() != null) {
+            return false;
+        }
+        if (user.isPlatformAdmin()) {
+            return true;
+        }
+        java.util.List<String> externalIds =
+                userIdentityRepository.findByUserIdOrderByCreatedAtAsc(ownerUserId).stream()
+                        .map(UserIdentityEntity::getProviderUserId)
+                        .toList();
+        return ServiceAdminIds.matches(adminUserIds, user.getId(), user.getCabinetId(), externalIds);
     }
 
     private void maybeNotifyLowBalance(WorkspaceChargeCandidate candidate) {

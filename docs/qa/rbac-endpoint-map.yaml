@@ -21,6 +21,26 @@ endpoints:
   path: /.well-known/jwks.json
   implementedHint: true
   rbac: none
+- operationId: accountGet
+  method: GET
+  path: /api/v1/account
+  implementedHint: true
+  rbac: none
+- operationId: accountActivity
+  method: GET
+  path: /api/v1/account/activity
+  implementedHint: true
+  rbac: none
+- operationId: accountPaidAccess
+  method: POST
+  path: /api/v1/account/paid-access
+  implementedHint: true
+  rbac: none
+- operationId: accountPartnership
+  method: GET
+  path: /api/v1/account/partnership
+  implementedHint: true
+  rbac: none
 - operationId: adminAnnouncementsList
   method: GET
   path: /api/v1/admin/announcements
@@ -49,6 +69,11 @@ endpoints:
 - operationId: adminFeatureFlagsUpsert
   method: PUT
   path: /api/v1/admin/feature-flags
+  implementedHint: true
+  rbac: none
+- operationId: adminMembersList
+  method: GET
+  path: /api/v1/admin/members
   implementedHint: true
   rbac: none
 - operationId: adminPlansList

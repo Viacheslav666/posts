@@ -20,6 +20,7 @@ import {
   Radio,
   Settings,
   Sparkles,
+  UserRound,
   Star,
   Trophy,
   Terminal,
@@ -33,6 +34,12 @@ import {
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
+
+import { useQuery } from '@tanstack/react-query';
+
+import { getAccountOverview } from '@/features/account/api/account-api';
+import { formatSubscriptionStatus } from '@/features/account/model/subscription-status';
+import { useMe } from '@/shared/hooks/use-me';
 
 import { WorkspaceSwitcher } from './workspace-switcher';
 import { UserAccountMenu } from './user-account-menu';
@@ -78,6 +85,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   projects: FolderKanban,
   team: Users,
   settings: Settings,
+  account: UserRound,
   billing: CreditCard,
   tools: Wrench,
 };
@@ -95,8 +103,20 @@ type OpenMenu = {
 
 export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSidebarProps) {
   const pathname = usePathname() ?? '';
+  const { data: me } = useMe();
   const access = useNavAccess(workspaceId);
   const items = useMemo(() => filterNav(buildNav(workspaceId), access), [access, workspaceId]);
+  const accountItem = items.find((item) => item.id === 'account');
+  const overviewQuery = useQuery({
+    queryKey: ['account', 'overview', workspaceId],
+    queryFn: () => getAccountOverview(workspaceId),
+  });
+  const subscriptionLabel =
+    overviewQuery.data?.subscription?.label ??
+    formatSubscriptionStatus({
+      serviceAdmin: Boolean(me?.platformAdmin),
+      billingStatus: me?.memberships?.find((entry) => entry.workspaceId === workspaceId)?.billingStatus,
+    });
   const suggestVisible = items.some((item) => item.badge === 'suggest');
   const badges = useNavBadges(workspaceId, suggestVisible);
   const counts: Partial<Record<NavBadgeKey, number | undefined>> = { suggest: badges.suggest };
@@ -143,7 +163,7 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
   const pinned = favorites
     .map((id) => items.find((item) => item.id === id))
     .filter((item): item is NavItem => Boolean(item));
-  const mainItems = items.filter((item) => item.placement !== 'bottom');
+  const mainItems = items.filter((item) => item.placement !== 'bottom' && item.id !== 'account');
   const bottomItems = items.filter((item) => item.placement === 'bottom');
   const p0 = mainItems.filter((item) => item.priority === 'p0');
   const p1 = mainItems.filter((item) => item.priority === 'p1');
@@ -294,7 +314,27 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
       aria-label="Sidebar"
     >
       <div className={cn('shrink-0 space-y-3 border-b border-border p-3', mode === 'drawer' && 'pr-10')}>
-        <UserAccountMenu workspaceId={workspaceId} />
+        <div className="flex items-start gap-2">
+          <UserAccountMenu workspaceId={workspaceId} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium text-foreground" data-testid="sidebar-user-name">
+              {me?.name?.trim() || me?.email || 'Аккаунт'}
+            </p>
+            <p className="truncate text-xs text-muted-foreground" data-testid="sidebar-subscription-status">
+              {subscriptionLabel}
+            </p>
+          </div>
+        </div>
+        {accountItem ? (
+          <Link
+            href={accountItem.href}
+            data-testid="nav-item-account"
+            className="flex h-8 items-center gap-2 rounded-md px-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <UserRound className="h-4 w-4 shrink-0" aria-hidden />
+            Личный кабинет
+          </Link>
+        ) : null}
         <WorkspaceSwitcher currentWorkspaceId={workspaceId} />
       </div>
       <nav className="flex-1 space-y-0.5 overflow-y-auto p-2" aria-label="Main">

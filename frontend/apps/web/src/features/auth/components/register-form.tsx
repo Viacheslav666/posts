@@ -3,7 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, toast } from '@posts/ui';
 import { useTranslations } from 'next-intl';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 
@@ -19,6 +19,7 @@ export function RegisterForm() {
   const t = useTranslations('auth');
   const tErrors = useTranslations('auth.validation');
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [submitting, setSubmitting] = useState(false);
 
   const {
@@ -45,6 +46,7 @@ export function RegisterForm() {
         password: values.password,
         locale: 'ru',
         timezone: 'Europe/Moscow',
+        referralCode: searchParams.get('ref') ?? undefined,
       });
       toast({
         title: t('register.successTitle'),

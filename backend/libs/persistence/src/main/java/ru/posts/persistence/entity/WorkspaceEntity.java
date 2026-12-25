@@ -32,6 +32,9 @@ public class WorkspaceEntity extends BaseUuidEntity {
     @Column(name = "billing_model", nullable = false)
     private String billingModel = "balance";
 
+    @Column(name = "paid_access_enabled", nullable = false)
+    private boolean paidAccessEnabled = true;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -95,6 +98,14 @@ public class WorkspaceEntity extends BaseUuidEntity {
 
     public void setBillingModel(String billingModel) {
         this.billingModel = billingModel;
+    }
+
+    public boolean isPaidAccessEnabled() {
+        return paidAccessEnabled;
+    }
+
+    public void setPaidAccessEnabled(boolean paidAccessEnabled) {
+        this.paidAccessEnabled = paidAccessEnabled;
     }
 
     public Instant getCreatedAt() {

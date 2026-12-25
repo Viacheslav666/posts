@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import ru.posts.api.admin.ServiceAdminService;
 import ru.posts.api.error.ApiException;
 import ru.posts.api.error.ProblemCodes;
 import ru.posts.common.uuid.UuidV7;
@@ -63,6 +64,9 @@ class PlanLimitServiceTest {
     @Mock
     CrosspostRuleRepository crosspostRuleRepository;
 
+    @Mock
+    ServiceAdminService serviceAdminService;
+
     PlanLimitService service;
     UUID workspaceId;
     UUID planId;
@@ -79,7 +83,8 @@ class PlanLimitServiceTest {
                 invitationRepository,
                 automationRuleRepository,
                 antispamRuleRepository,
-                crosspostRuleRepository);
+                crosspostRuleRepository,
+                serviceAdminService);
         workspaceId = UuidV7.generate();
         planId = UuidV7.generate();
     }

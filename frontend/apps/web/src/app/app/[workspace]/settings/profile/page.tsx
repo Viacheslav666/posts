@@ -1,4 +1,4 @@
-import { ProfileSettingsForm } from '@/features/settings/components/profile-settings-form';
+import { redirect } from 'next/navigation';
 
 type ProfileSettingsRouteProps = {
   params: Promise<{ workspace: string }>;
@@ -6,5 +6,5 @@ type ProfileSettingsRouteProps = {
 
 export default async function ProfileSettingsRoute({ params }: ProfileSettingsRouteProps) {
   const { workspace } = await params;
-  return <ProfileSettingsForm workspaceId={workspace} />;
+  redirect(`/app/${workspace}/account?tab=settings&section=profile`);
 }

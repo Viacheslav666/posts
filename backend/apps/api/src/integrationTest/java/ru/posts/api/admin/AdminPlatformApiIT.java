@@ -109,6 +109,10 @@ class AdminPlatformApiIT {
         mockMvc.perform(get("/api/v1/admin/users").header("Authorization", bearer(userToken)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(ProblemCodes.PLATFORM_ADMIN_REQUIRED));
+
+        mockMvc.perform(get("/api/v1/admin/members").header("Authorization", bearer(userToken)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(ProblemCodes.PLATFORM_ADMIN_REQUIRED));
     }
 
     @Test

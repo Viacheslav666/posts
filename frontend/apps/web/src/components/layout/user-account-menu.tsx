@@ -127,7 +127,7 @@ export function UserAccountMenu({ workspaceId }: UserAccountMenuProps) {
           }}
         >
           <Link
-            href={`/app/${workspaceId}/settings/profile`}
+            href={`/app/${workspaceId}/account?tab=settings&section=profile`}
             className="flex items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             role="menuitem"
             onClick={() => setOpen(false)}
@@ -136,7 +136,7 @@ export function UserAccountMenu({ workspaceId }: UserAccountMenuProps) {
             Профиль
           </Link>
           <Link
-            href={`/app/${workspaceId}/settings/security`}
+            href={`/app/${workspaceId}/account?tab=settings&section=security`}
             className="flex items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             role="menuitem"
             onClick={() => setOpen(false)}

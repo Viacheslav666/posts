@@ -22,7 +22,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import ru.posts.api.admin.AdminMembersService;
 import ru.posts.api.admin.AdminService;
+import ru.posts.api.web.dto.account.AccountDtos;
 import ru.posts.api.web.dto.admin.AdminDtos;
 import ru.posts.api.web.dto.billing.BillingDtos;
 import ru.posts.api.web.dto.common.CursorPage;
@@ -39,9 +41,23 @@ import ru.posts.security.auth.SecurityAuthSupport;
 public class AdminController {
 
     private final AdminService adminService;
+    private final AdminMembersService adminMembersService;
 
-    public AdminController(AdminService adminService) {
+    public AdminController(AdminService adminService, AdminMembersService adminMembersService) {
         this.adminService = adminService;
+        this.adminMembersService = adminMembersService;
+    }
+
+    @GetMapping("/members")
+    @Operation(operationId = "adminMembersList", summary = "Registered service members with KPI (service admin)")
+    @ApiResponse(
+            responseCode = "200",
+            content = @Content(schema = @Schema(implementation = AccountDtos.MembersPage.class)))
+    public AccountDtos.MembersPage listMembers(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String order) {
+        return adminMembersService.listMembers(actor().userId(), q, sort, order);
     }
 
     @GetMapping("/users")

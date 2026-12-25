@@ -33,7 +33,7 @@ class AuthControllerStubTest {
     void registerDelegatesToAuthService() {
         when(authService.register(any())).thenReturn(new AuthDtos.MessageResponse("verification_email_sent"));
         AuthDtos.MessageResponse response = controller.register(
-                new AuthDtos.RegisterRequest("a@b.co", "password12345", "A", "Europe/Moscow", "ru"));
+                new AuthDtos.RegisterRequest("a@b.co", "password12345", "A", "Europe/Moscow", "ru", null));
         assertThat(response.message()).isEqualTo("verification_email_sent");
     }
 }

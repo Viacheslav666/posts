@@ -35,6 +35,9 @@ public final class LocalFixtures {
                 false,
                 Map.of(),
                 null,
-                List.of());
+                List.of(),
+                1L,
+                null,
+                false);
     }
 }

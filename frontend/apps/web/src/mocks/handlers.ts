@@ -480,6 +480,143 @@ export const handlers = [
     return HttpResponse.json(getDemoAdminProfile(request));
   }),
 
+  http.get('/api/v1/account', ({ request }) => {
+    const unauthorized = requireBearer(request);
+    if (unauthorized) return unauthorized;
+    const url = new URL(request.url);
+    const workspaceId = url.searchParams.get('workspaceId');
+    if (!workspaceId) {
+      return problem(400, 'validation_failed', 'workspaceId required', 'Validation failed');
+    }
+    const profile = getDemoAdminProfile(request);
+    const wallet = getWallet(workspaceId);
+    const admin = Boolean(profile.platformAdmin);
+    return HttpResponse.json({
+      userId: profile.id,
+      cabinetId: 1001,
+      vkId: '123456',
+      email: profile.email,
+      name: profile.name,
+      serviceAdmin: admin,
+      identities: [{ provider: 'vk', providerUserId: '123456' }],
+      subscription: {
+        kind: admin ? 'admin' : wallet.billingStatus === 'trial' ? 'trial' : 'paid',
+        label: admin
+          ? 'Безлимит (админ)'
+          : wallet.billingStatus === 'trial'
+            ? 'Тестовый режим'
+            : 'Подписка до 27.12.2026',
+        paidUntil: '2026-12-27',
+        daysRemaining: wallet.daysRemaining,
+        unlimited: admin,
+        planCode: wallet.planCode,
+        planName: wallet.planCode,
+        priceDayKopecks: wallet.priceDayKopecks,
+        balanceKopecks: wallet.balanceKopecks,
+        lastChargeKopecks: 2700,
+        lastChargeAt: new Date().toISOString(),
+        paidAccessEnabled: true,
+        billingStatus: wallet.billingStatus,
+      },
+      referralCode: 'LK1001',
+      referralUrl: 'http://localhost:3000/register?ref=LK1001',
+    });
+  }),
+
+  http.get('/api/v1/account/partnership', ({ request }) => {
+    const unauthorized = requireBearer(request);
+    if (unauthorized) return unauthorized;
+    return HttpResponse.json({
+      referralCode: 'LK1001',
+      referralUrl: 'http://localhost:3000/register?ref=LK1001',
+      invitedCount: 0,
+      earnedKopecks: 0,
+      invited: [],
+    });
+  }),
+
+  http.get('/api/v1/account/activity', ({ request }) => {
+    const unauthorized = requireBearer(request);
+    if (unauthorized) return unauthorized;
+    return HttpResponse.json({
+      items: [
+        {
+          id: '019a0000-0002-7000-8000-000000000050',
+          createdAt: new Date().toISOString(),
+          action: 'session',
+          detail: 'Вход в кабинет',
+          ip: '203.0.113.10',
+        },
+      ],
+      nextCursor: null,
+      hasMore: false,
+    });
+  }),
+
+  http.post('/api/v1/account/paid-access', async ({ request }) => {
+    const unauthorized = requireBearer(request);
+    if (unauthorized) return unauthorized;
+    const body = (await request.json()) as { workspaceId?: string; enabled?: boolean };
+    const wallet = getWallet(body.workspaceId ?? '');
+    return HttpResponse.json({
+      kind: 'paid',
+      label: body.enabled ? 'Подписка до 27.12.2026' : 'Подписка истекла',
+      paidAccessEnabled: Boolean(body.enabled),
+      billingStatus: body.enabled ? wallet.billingStatus : 'frozen',
+      balanceKopecks: wallet.balanceKopecks,
+      priceDayKopecks: wallet.priceDayKopecks,
+      planCode: wallet.planCode,
+    });
+  }),
+
+  http.post('/api/v1/billing/promo/apply', async ({ request }) => {
+    const unauthorized = requireBearer(request);
+    if (unauthorized) return unauthorized;
+    const body = (await request.json()) as { workspaceId?: string; code?: string };
+    if (!body.code) {
+      return problem(400, 'validation_failed', 'code required', 'Validation failed');
+    }
+    return HttpResponse.json({ code: body.code, kind: 'fixed', creditedKopecks: 10000 });
+  }),
+
+  http.get('/api/v1/admin/members', ({ request }) => {
+    const unauthorized = requireBearer(request);
+    if (unauthorized) return unauthorized;
+    if (!requirePlatformAdmin(request)) {
+      return problem(403, 'platform_admin_required', 'Platform admin required', 'Forbidden');
+    }
+    const url = new URL(request.url);
+    const q = (url.searchParams.get('q') ?? '').toLowerCase();
+    const items = [
+      {
+        userId: '019a0000-0002-7000-8000-000000000001',
+        cabinetId: 1001,
+        vkId: '123456',
+        name: 'Demo User',
+        email: 'demo@posts.app',
+        registeredAt: new Date().toISOString(),
+        planCode: 'pro',
+        status: 'admin',
+        balanceKopecks: 50000,
+        spentKopecks: 12000,
+        channelCount: 3,
+        lastActivityAt: new Date().toISOString(),
+        serviceAdmin: true,
+      },
+    ].filter(
+      (row) =>
+        !q ||
+        row.name.toLowerCase().includes(q) ||
+        row.email.toLowerCase().includes(q) ||
+        String(row.cabinetId).includes(q),
+    );
+    return HttpResponse.json({
+      kpi: { totalUsers: 1, activeUsers: 1, paidUsers: 1, revenueKopecks: 150000 },
+      items,
+      total: items.length,
+    });
+  }),
+
   http.patch('/api/v1/me', async ({ request }) => {
     const unauthorized = requireBearer(request);
     if (unauthorized) {

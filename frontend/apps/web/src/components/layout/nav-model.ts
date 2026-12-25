@@ -31,6 +31,7 @@ export type NavIcon =
   | 'projects'
   | 'team'
   | 'settings'
+  | 'account'
   | 'billing'
   | 'tools';
 
@@ -647,33 +648,17 @@ export function buildNav(workspaceId: string): NavItem[] {
       ],
     },
     {
-      id: 'settings',
-      label: 'Настройки',
-      href: path(workspaceId, '/settings'),
-      priority: 'p2',
-      icon: 'settings',
+      id: 'account',
+      label: 'Личный кабинет',
+      href: path(workspaceId, '/account'),
+      priority: 'p0',
+      icon: 'account',
       permission: 'workspace.view',
-      synonyms: ['settings', 'параметры'],
+      synonyms: ['кабинет', 'аккаунт', 'настройки', 'settings'],
       children: [
-        { id: 'settings-profile', label: 'Профиль', href: path(workspaceId, '/settings/profile'), synonyms: ['аккаунт'] },
-        {
-          id: 'settings-workspace',
-          label: 'Пространство',
-          href: path(workspaceId, '/settings/workspace'),
-          permission: 'workspace.update',
-        },
-        {
-          id: 'settings-integrations',
-          label: 'Интеграции',
-          href: soon(workspaceId, 'settings-integrations'),
-          permission: 'workspace.update',
-        },
-        {
-          id: 'settings-notifications',
-          label: 'Уведомления',
-          href: path(workspaceId, '/settings/notifications'),
-          permission: 'notifications.manage_self',
-        },
+        { id: 'account-payments', label: 'Платежи', href: path(workspaceId, '/account?tab=payments') },
+        { id: 'account-plans', label: 'Тарифы', href: path(workspaceId, '/account?tab=plans') },
+        { id: 'account-settings', label: 'Настройки', href: path(workspaceId, '/account?tab=settings') },
       ],
     },
     {

@@ -56,6 +56,8 @@ springdoc:
   writer-with-order-by-keys: true
 
 posts:
+  admin:
+    user-ids: ${POSTS_ADMIN_USER_IDS:}
   public-base-url: ${POSTS_PUBLIC_BASE_URL:http://127.0.0.1:8080}
   social-inbound:
     public-base-url: ${POSTS_PUBLIC_BASE_URL:http://127.0.0.1:8080}

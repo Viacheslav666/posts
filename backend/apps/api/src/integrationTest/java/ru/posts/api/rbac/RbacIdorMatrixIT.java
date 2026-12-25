@@ -229,4 +229,13 @@ class RbacIdorMatrixIT {
                 .as("TC-IDOR %s foreign → 404 (not 403)", endpoint.operationId())
                 .isEqualTo(404);
     }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("non-admin cannot list service members")
+    void adminMembersForbiddenForNonAdmin() throws Exception {
+        int status = probes.performAdminMembers(ids.ownerToken());
+        assertThat(status)
+                .as("GET /api/v1/admin/members without service admin → 403")
+                .isEqualTo(403);
+    }
 }

@@ -102,6 +102,8 @@ tags:
 - description: Platform admin API (E7 / A13). Requires users.platform_admin — not
     a workspace role.
   name: Admin
+- description: "Personal cabinet: overview, partnership, activity, paid access"
+  name: Account
 - description: Batch scheduled stories (BE-16 / E11)
   name: Stories
 - description: "Posts, variants, schedule actions, preview, bulk"
@@ -171,6 +173,261 @@ paths:
       summary: JSON Web Key Set (ES256)
       tags:
       - JWKS
+  /api/v1/account:
+    get:
+      operationId: accountGet
+      parameters:
+      - in: query
+        name: workspaceId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountOverview"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Personal cabinet overview
+      tags:
+      - Account
+  /api/v1/account/activity:
+    get:
+      operationId: accountActivity
+      parameters:
+      - in: query
+        name: workspaceId
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: cursor
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountActivityPage"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Personal cabinet activity log
+      tags:
+      - Account
+  /api/v1/account/paid-access:
+    post:
+      operationId: accountPaidAccess
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaidAccessRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountSubscription"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Enable or disable paid access for a workspace
+      tags:
+      - Account
+  /api/v1/account/partnership:
+    get:
+      operationId: accountPartnership
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountPartnership"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Referral link and invited users
+      tags:
+      - Account
   /api/v1/admin/announcements:
     get:
       operationId: adminAnnouncementsList
@@ -598,6 +855,78 @@ paths:
                 $ref: "#/components/schemas/ProblemDetail"
           description: Stub — not implemented yet (BE-3)
       summary: Create or update a global feature flag
+      tags:
+      - Admin
+  /api/v1/admin/members:
+    get:
+      operationId: adminMembersList
+      parameters:
+      - in: query
+        name: q
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: sort
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: order
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminMembersPage"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Registered service members with KPI (service admin)
       tags:
       - Admin
   /api/v1/admin/plans:
@@ -19974,6 +20303,140 @@ components:
           type: string
       required:
       - token
+    AccountActivityEntry:
+      type: object
+      properties:
+        action:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        detail:
+          type: string
+        id:
+          type: string
+          format: uuid
+        ip:
+          type: string
+        userAgent:
+          type: string
+        workspaceId:
+          type: string
+          format: uuid
+    AccountActivityPage:
+      type: object
+      properties:
+        hasMore:
+          type: boolean
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountActivityEntry"
+        nextCursor:
+          type: string
+    AccountIdentity:
+      type: object
+      properties:
+        linkedAt:
+          type: string
+          format: date-time
+        provider:
+          type: string
+        providerUserId:
+          type: string
+    AccountInvitedUser:
+      type: object
+      properties:
+        cabinetId:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+        name:
+          type: string
+        userId:
+          type: string
+          format: uuid
+    AccountOverview:
+      type: object
+      properties:
+        cabinetId:
+          type: integer
+          format: int64
+        email:
+          type: string
+        identities:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountIdentity"
+        name:
+          type: string
+        referralCode:
+          type: string
+        referralUrl:
+          type: string
+        serviceAdmin:
+          type: boolean
+        subscription:
+          $ref: "#/components/schemas/AccountSubscription"
+        userId:
+          type: string
+          format: uuid
+        vkId:
+          type: string
+    AccountPartnership:
+      type: object
+      properties:
+        earnedKopecks:
+          type: integer
+          format: int64
+        invited:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountInvitedUser"
+        invitedCount:
+          type: integer
+          format: int32
+        referralCode:
+          type: string
+        referralUrl:
+          type: string
+    AccountSubscription:
+      type: object
+      properties:
+        balanceKopecks:
+          type: integer
+          format: int64
+        billingStatus:
+          type: string
+        daysRemaining:
+          type: integer
+          format: int32
+        kind:
+          type: string
+        label:
+          type: string
+        lastChargeAt:
+          type: string
+          format: date-time
+        lastChargeKopecks:
+          type: integer
+          format: int64
+        paidAccessEnabled:
+          type: boolean
+        paidUntil:
+          type: string
+          format: date
+        planCode:
+          type: string
+        planName:
+          type: string
+        priceDayKopecks:
+          type: integer
+          format: int64
+        unlimited:
+          type: boolean
     AdMarking:
       type: object
       description: "Full advertiser / ORD marking block (feature spec §3.4, BE-25).\
@@ -20426,6 +20889,69 @@ components:
         workspaceId:
           type: string
           format: uuid
+    AdminMemberRow:
+      type: object
+      properties:
+        balanceKopecks:
+          type: integer
+          format: int64
+        cabinetId:
+          type: integer
+          format: int64
+        channelCount:
+          type: integer
+          format: int32
+        email:
+          type: string
+        lastActivityAt:
+          type: string
+          format: date-time
+        name:
+          type: string
+        planCode:
+          type: string
+        registeredAt:
+          type: string
+          format: date-time
+        serviceAdmin:
+          type: boolean
+        spentKopecks:
+          type: integer
+          format: int64
+        status:
+          type: string
+        userId:
+          type: string
+          format: uuid
+        vkId:
+          type: string
+    AdminMembersKpi:
+      type: object
+      properties:
+        activeUsers:
+          type: integer
+          format: int64
+        paidUsers:
+          type: integer
+          format: int64
+        revenueKopecks:
+          type: integer
+          format: int64
+        totalUsers:
+          type: integer
+          format: int64
+    AdminMembersPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminMemberRow"
+        kpi:
+          $ref: "#/components/schemas/AdminMembersKpi"
+        total:
+          type: integer
+          format: int32
     AdminPlanUpsertRequest:
       type: object
       properties:
@@ -24649,6 +25175,16 @@ components:
       required:
       - amountWithVat
       - vatRate
+    PaidAccessRequest:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        workspaceId:
+          type: string
+          format: uuid
+      required:
+      - workspaceId
     PasswordForgotRequest:
       type: object
       properties:
@@ -25431,6 +25967,9 @@ components:
           example: correct-horse-battery
           maxLength: 128
           minLength: 10
+        referralCode:
+          type: string
+          description: Optional referral code from /register?ref=
         timezone:
           type: string
           example: Europe/Moscow
@@ -26487,6 +27026,10 @@ components:
             $ref: "#/components/schemas/AnnouncementBanner"
         avatarUrl:
           type: string
+        cabinetId:
+          type: integer
+          format: int64
+          description: Numeric personal cabinet id
         createdAt:
           type: string
           format: date-time
@@ -26524,11 +27067,17 @@ components:
         platformAdmin:
           type: boolean
           description: Platform admin (E7 /admin); not a workspace role
+        serviceAdmin:
+          type: boolean
+          description: Service administrator (platform_admin or POSTS_ADMIN_USER_IDS)
         timezone:
           type: string
           example: Europe/Moscow
         totpEnabled:
           type: boolean
+        vkId:
+          type: string
+          description: Linked VK user id when present
     ValidationIssue:
       type: object
       properties:

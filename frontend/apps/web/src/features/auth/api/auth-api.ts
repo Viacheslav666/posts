@@ -8,6 +8,7 @@ import type {
 } from '@posts/api-client';
 
 import {
+  apiFetch,
   applyTokenResponse,
   clearAccessToken,
   clearPendingLogin,
@@ -56,9 +57,24 @@ export async function completeTwoFactorLogin(input: {
   return result.tokens;
 }
 
-export async function registerRequest(body: RegisterRequest): Promise<MessageResponse> {
-  const client = getApiClient();
-  return unwrapApi(await client.POST('/api/v1/auth/register', { body }));
+export async function registerRequest(
+  body: RegisterRequest & { referralCode?: string | null },
+): Promise<MessageResponse> {
+  const response = await apiFetch('/api/v1/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    let problem: unknown = { title: response.statusText };
+    try {
+      problem = await response.json();
+    } catch {
+      // ignore
+    }
+    throw toApiProblemError(problem, response.status);
+  }
+  return (await response.json()) as MessageResponse;
 }
 
 export async function verifyEmailRequest(body: { token: string }): Promise<MessageResponse> {

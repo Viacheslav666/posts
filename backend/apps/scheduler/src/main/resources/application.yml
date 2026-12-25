@@ -53,6 +53,8 @@ management:
         enabled: true
 
 posts:
+  admin:
+    user-ids: ${POSTS_ADMIN_USER_IDS:}
   autopub:
     kinopoisk-api-key: ${POSTS_KINOPOISK_API_KEY:}
     vk-base-url: ${POSTS_SOCIAL_VK_BASE_URL:${POSTS_VK_API_BASE_URL:${POSTS_SOCIAL_BASE_URL:https://api.vk.com}}}

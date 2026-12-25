@@ -35,7 +35,11 @@ public final class UserDtos {
                     Map<String, Boolean> features,
             @Schema(description = "Present when access token is an impersonation session")
                     ImpersonationBanner impersonation,
-            @Schema(description = "Active platform announcements (banners)") List<AnnouncementBanner> announcements) {}
+            @Schema(description = "Active platform announcements (banners)") List<AnnouncementBanner> announcements,
+            @Schema(description = "Numeric personal cabinet id") Long cabinetId,
+            @Schema(description = "Linked VK user id when present") String vkId,
+            @Schema(description = "Service administrator (platform_admin or POSTS_ADMIN_USER_IDS)")
+                    boolean serviceAdmin) {}
 
     @Schema(name = "MembershipSummary")
     public record MembershipSummary(
