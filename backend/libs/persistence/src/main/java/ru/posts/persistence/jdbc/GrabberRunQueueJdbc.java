@@ -56,8 +56,13 @@ public class GrabberRunQueueJdbc {
      * Claims due rules and writes each run plus outbox before the transaction commits. A broker
      * outage leaves the rows unpublished and the runs queued.
      */
+    public int clearExpiredRateLimitPauses(Instant now) {
+        return claimJdbc.clearExpiredRateLimitPauses(now);
+    }
+
     public int dispatchDue(int batch, Instant now, Instant leaseUntil) {
         Integer sent = tx.execute(status -> {
+            claimJdbc.clearExpiredRateLimitPauses(now);
             List<AutomationRuleClaimJdbc.DueAutomationRule> due = claimJdbc.claimDue(batch, now, leaseUntil);
             if (due == null || due.isEmpty()) {
                 return 0;

@@ -47,7 +47,8 @@
     "settings": "Настройки",
     "billing": "Тарифы",
     "dashboard": "Дашборд",
-    "stories": "Истории"
+    "stories": "Истории",
+    "bots": "Боты"
   },
   "workspaceSwitcher": {
     "label": "Пространство",
@@ -943,6 +944,31 @@
       "link": "Ссылка",
       "linkPrompt": "URL ссылки"
     },
+    "rewrite": {
+      "button": "Рерайт",
+      "loading": "Рерайт…",
+      "undo": "Отменить",
+      "tone": "Тон рерайта",
+      "error": "Не удалось выполнить рерайт",
+      "tones": {
+        "neutral": "Нейтральный",
+        "friendly": "Дружелюбный",
+        "formal": "Деловой",
+        "selling": "Продающий"
+      }
+    },
+    "attachmentsToolbar": {
+      "label": "Быстрые вложения",
+      "photo": "Фото",
+      "video": "Видео",
+      "document": "Документ/файл",
+      "audio": "Аудио/VK-вложение",
+      "poll": "Опрос",
+      "geo": "Геолокация",
+      "copyright": "Источник (copyright)",
+      "firstComment": "Первый комментарий",
+      "vkLink": "Ссылка/товар/статья VK"
+    },
     "channels": {
       "label": "Каналы публикации",
       "title": "Каналы",
@@ -1061,6 +1087,8 @@
       "closeComments": "Закрыть комментарии",
       "pin": "Закрепить",
       "removeAfterPublish": "Удалить из Posts после публикации",
+      "deleteTaskAt": "Удалить задание в конкретную дату",
+      "deleteTaskAtHint": "В указанное время задание исчезнет из списка запланированных.",
       "donutDays": "VK Donut (дней)",
       "donutDaysTooltip": "Сколько дней пост виден только подписчикам VK Donut. 0 — для всех, максимум 7.",
       "unpinAtLabel": "Открепить пост: когда",
@@ -1694,6 +1722,8 @@
       "checkNow": "Проверить сейчас",
       "pause": "Пауза",
       "resume": "Возобновить",
+      "resumeNow": "Возобновить сейчас",
+      "resumeNowSuccess": "Проверка граббера возобновлена",
       "activate": "Активировать",
       "open": "Открыть",
       "runSuccess": "Ручная проверка запущена",

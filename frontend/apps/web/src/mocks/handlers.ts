@@ -140,8 +140,11 @@ import {
 } from './channel-store';
 import { antispamHandlers } from './antispam-store';
 import { coversHandlers } from './covers-store';
+import { botsHandlers } from './bots-store';
+import { autopubHandlers } from './autopub-store';
 import { communityMessagesHandlers } from './community-messages-store';
 import { crosspostHandlers } from './crosspost-store';
+import { vkToolsHandlers } from './vk-tools-store';
 import { eventSubscriptionHandlers } from './event-subscription-store';
 import {
   activateRule,
@@ -162,6 +165,7 @@ import {
   previewSource,
   rejectItem,
   resumeRule,
+  resumeRuleRateLimit,
   startRun,
   type GrabberMutationError,
 } from './grabber-store';
@@ -2040,6 +2044,21 @@ export const handlers = [
     });
   }),
 
+  http.post('/api/v1/posts/rewrite', async ({ request }) => {
+    const unauthorized = requireBearer(request);
+    if (unauthorized) return unauthorized;
+    const deniedUpdate = requirePermission(request, 'posts.update');
+    if (deniedUpdate) return deniedUpdate;
+    const body = (await request.json()) as { workspaceId?: string; text?: string; tone?: string };
+    if (!body.workspaceId || !body.text?.trim()) {
+      return problem(422, 'validation_failed', 'Введите текст поста, чтобы сделать рерайт.', 'Validation failed');
+    }
+    const deniedWs = requireWorkspaceAccess(request, body.workspaceId);
+    if (deniedWs) return deniedWs;
+    const tonePrefix = body.tone && body.tone !== 'neutral' ? `[${body.tone}] ` : '';
+    return HttpResponse.json({ text: `${tonePrefix}${body.text.trim()}`, model: 'stub' });
+  }),
+
   http.post('/api/v1/posts/preview', async ({ request }) => {
     const unauthorized = requireBearer(request);
     if (unauthorized) return unauthorized;
@@ -2447,6 +2466,16 @@ export const handlers = [
     const deniedManage = requirePermission(request, 'automations.manage');
     if (deniedManage) return deniedManage;
     const result = resumeRule(String(params.ruleId));
+    if (isGrabberError(result)) return grabberError(result);
+    return HttpResponse.json(result);
+  }),
+
+  http.post('/api/v1/ingest/rules/:ruleId/rate-limit-resume', ({ request, params }) => {
+    const denied = requireBearer(request);
+    if (denied) return denied;
+    const deniedManage = requirePermission(request, 'automations.manage');
+    if (deniedManage) return deniedManage;
+    const result = resumeRuleRateLimit(String(params.ruleId));
     if (isGrabberError(result)) return grabberError(result);
     return HttpResponse.json(result);
   }),
@@ -3471,5 +3500,8 @@ export const handlers = [
   ...antispamHandlers,
   ...crosspostHandlers,
   ...coversHandlers,
+  ...botsHandlers,
+  ...autopubHandlers,
+  ...vkToolsHandlers,
   ...communityMessagesHandlers,
 ];

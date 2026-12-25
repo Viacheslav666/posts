@@ -127,6 +127,12 @@ class RbacIdorMatrixIT {
     @Autowired
     private ru.posts.persistence.repository.VkCoverConfigRepository vkCoverConfigRepository;
 
+    @Autowired
+    private ru.posts.persistence.repository.VkBotConfigRepository vkBotConfigRepository;
+
+    @Autowired
+    private ru.posts.persistence.repository.AutopubRuleRepository autopubRuleRepository;
+
     private RbacHttpProbeSupport probes;
     private EndpointIds ids;
 
@@ -157,7 +163,9 @@ class RbacIdorMatrixIT {
                     antispamRuleRepository,
                     antispamWordListRepository,
                     antispamLogJdbc,
-                    vkCoverConfigRepository);
+                    vkCoverConfigRepository,
+                    vkBotConfigRepository,
+                    autopubRuleRepository);
         }
         if (ids == null) {
             ids = probes.seedTeamFixture();
@@ -183,6 +191,7 @@ class RbacIdorMatrixIT {
                 || endpoint.path().contains("{setId}")
                 || endpoint.path().contains("{invitationId}")
                 || endpoint.path().contains("{ruleId}")
+                || endpoint.path().contains("/autopub/rules/{id}")
                 || endpoint.path().contains("{itemId}")
                 || endpoint.path().contains("{invoiceId}")
                 || endpoint.path().contains("{listId}")
@@ -192,7 +201,13 @@ class RbacIdorMatrixIT {
                 || endpoint.path().startsWith("/api/v1/covers/{")
                 // Tenant in JSON body (not path/query).
                 || "ordEridCheck".equals(endpoint.operationId())
-                || "ordReportsRun".equals(endpoint.operationId());
+                || "ordReportsRun".equals(endpoint.operationId())
+                || "botsConfigsCreate".equals(endpoint.operationId())
+                || "botsConfigsPatch".equals(endpoint.operationId())
+                || "botsConfigsDelete".equals(endpoint.operationId())
+                || "botsConfigsLogs".equals(endpoint.operationId())
+                || "autopubRulesCreate".equals(endpoint.operationId())
+                || "autopubRulesList".equals(endpoint.operationId());
     }
 
     @ParameterizedTest(name = "TC-IDOR {0}")

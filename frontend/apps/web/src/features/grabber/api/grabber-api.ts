@@ -115,6 +115,15 @@ export async function resumeIngestRule(ruleId: string): Promise<GrabberRule> {
   );
 }
 
+export async function resumeIngestRuleRateLimit(ruleId: string): Promise<GrabberRule> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/ingest/rules/{ruleId}/rate-limit-resume', {
+      params: { path: { ruleId } },
+    }),
+  );
+}
+
 export async function archiveIngestRule(ruleId: string): Promise<GrabberRule> {
   const client = getApiClient();
   return unwrapApi(

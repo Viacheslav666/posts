@@ -22,8 +22,11 @@ import {
   Sparkles,
   Star,
   Terminal,
+  Bot,
   Users,
   Workflow,
+  Repeat,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -60,11 +63,13 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   analytics: BarChart3,
   automations: Workflow,
   grabber: Workflow,
+  autopub: Repeat,
   suggest: MessageSquarePlus,
   antispam: Ban,
   crosspost: GitBranch,
   ord: BadgeCheck,
   scripts: Terminal,
+  bots: Bot,
   channels: Radio,
   media: FolderOpen,
   covers: ImageIcon,
@@ -72,6 +77,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   team: Users,
   settings: Settings,
   billing: CreditCard,
+  tools: Wrench,
 };
 
 type AppSidebarProps = {

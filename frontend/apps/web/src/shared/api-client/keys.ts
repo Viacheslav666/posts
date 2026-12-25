@@ -217,6 +217,14 @@ export const queryKeys = {
       [...queryKeys.crosspost.rule(workspaceId, ruleId), 'items', filters ?? {}] as const,
   },
 
+  autopub: {
+    all: (workspaceId: string) =>
+      [...queryKeys.workspaces.detail(workspaceId), 'autopub'] as const,
+    modules: (workspaceId: string) => [...queryKeys.autopub.all(workspaceId), 'modules'] as const,
+    rules: (workspaceId: string, filters?: Record<string, unknown>) =>
+      [...queryKeys.autopub.all(workspaceId), 'rules', filters ?? {}] as const,
+  },
+
   antispam: {
     all: (workspaceId: string) =>
       [...queryKeys.workspaces.detail(workspaceId), 'antispam'] as const,
@@ -230,6 +238,25 @@ export const queryKeys = {
       [...queryKeys.antispam.all(workspaceId), 'wordLists', filters ?? {}] as const,
     log: (workspaceId: string, filters?: Record<string, unknown>) =>
       [...queryKeys.antispam.all(workspaceId), 'log', filters ?? {}] as const,
+  },
+
+  bots: {
+    all: (workspaceId: string) => [...queryKeys.workspaces.detail(workspaceId), 'bots'] as const,
+    types: () => [...queryKeys.root, 'bots', 'types'] as const,
+    configs: (workspaceId: string) => [...queryKeys.bots.all(workspaceId), 'configs'] as const,
+    logs: (workspaceId: string, configId: string) =>
+      [...queryKeys.bots.all(workspaceId), 'logs', configId] as const,
+  },
+
+  tools: {
+    all: (workspaceId: string) => [...queryKeys.workspaces.detail(workspaceId), 'tools'] as const,
+    jobs: (workspaceId: string) => [...queryKeys.tools.all(workspaceId), 'jobs'] as const,
+    job: (workspaceId: string, jobId: string) => [...queryKeys.tools.jobs(workspaceId), jobId] as const,
+    albums: (workspaceId: string, channelId: string) =>
+      [...queryKeys.tools.all(workspaceId), 'albums', channelId] as const,
+    audit: (workspaceId: string, channelId: string) =>
+      [...queryKeys.tools.all(workspaceId), 'audit', channelId] as const,
+    exportGroups: (workspaceId: string) => [...queryKeys.tools.all(workspaceId), 'groups-export'] as const,
   },
 
   communityMessages: {

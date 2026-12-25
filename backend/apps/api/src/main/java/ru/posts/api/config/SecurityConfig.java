@@ -27,7 +27,7 @@ public class SecurityConfig {
 
         http.csrf(csrf -> csrf.csrfTokenRepository(csrfTokenRepository)
                         .csrfTokenRequestHandler(requestHandler)
-                        .ignoringRequestMatchers("/hooks/**", "/webhooks/**"))
+                        .ignoringRequestMatchers("/hooks/**", "/webhooks/**", "/api/v1/webhooks/**"))
                 .cors(Customizer.withDefaults())
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth.requestMatchers(
@@ -47,6 +47,7 @@ public class SecurityConfig {
                                 "/hooks/telegram-notify",
                                 "/hooks/telegram-notify/**",
                                 "/webhooks/**",
+                                "/api/v1/webhooks/**",
                                 "/ws",
                                 "/ws/**",
                                 "/.well-known/jwks.json",

@@ -26,12 +26,11 @@ import ru.posts.ratelimit.SocialRateLimiter;
 
 @AutoConfiguration
 @ConditionalOnClass(LettuceBasedProxyManager.class)
-@EnableConfigurationProperties(PostsRateLimitProperties.class)
+@EnableConfigurationProperties({PostsRateLimitProperties.class, VkRateLimitCooldownProperties.class})
 public class RateLimitAutoConfiguration {
 
     @Bean(destroyMethod = "shutdown")
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(name = "posts.ratelimit.enabled", havingValue = "true", matchIfMissing = true)
     RedisClient postsRateLimitRedisClient(PostsRateLimitProperties properties) {
         RedisURI uri = RedisURI.create(properties.redisUri());
         return RedisClient.create(uri);
@@ -55,7 +54,6 @@ public class RateLimitAutoConfiguration {
 
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean(RateLimitPenaltyStore.class)
-    @ConditionalOnProperty(name = "posts.ratelimit.enabled", havingValue = "true", matchIfMissing = true)
     RateLimitPenaltyStore rateLimitPenaltyStore(RedisClient postsRateLimitRedisClient) {
         return new RedisRateLimitPenaltyStore(postsRateLimitRedisClient);
     }

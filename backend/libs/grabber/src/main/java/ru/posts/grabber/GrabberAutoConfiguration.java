@@ -29,7 +29,11 @@ import ru.posts.security.oauth.VkIdUserTokenRefresher;
  */
 @AutoConfiguration
 @Profile("!openapi")
-@EnableConfigurationProperties({SsrfProperties.class, GrabberProperties.class})
+@EnableConfigurationProperties({
+    SsrfProperties.class,
+    GrabberProperties.class,
+    ru.posts.ratelimit.config.VkRateLimitCooldownProperties.class
+})
 public class GrabberAutoConfiguration {
 
     @Bean

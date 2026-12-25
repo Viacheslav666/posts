@@ -66,8 +66,10 @@ posts:
     partition-ahead-days: 7
     hook-body-max-bytes: 1048576
   # Social Bucket4j/Redis limiter is for publisher (BE-4). API uses in-memory LoginRateLimiter only.
+  # Redis penalties stay available so a manual grabber resume can clear a shared VK token cooldown.
   ratelimit:
     enabled: false
+    redis-uri: redis://${POSTS_REDIS_HOST:localhost}:${POSTS_REDIS_PORT:6379}
   idempotency:
     ttl: 24h
     in-flight-wait: 5s
@@ -81,6 +83,8 @@ posts:
     secret-key: ${POSTS_S3_SECRET_KEY:postsposts}
     path-style-access: true
     presign-ttl: 15m
+  bots:
+    ai-api-key: ${POSTS_BOTS_AI_API_KEY:}
   crypto:
     kek: ${POSTS_DEV_KEK:local-dev-posts-kek}
   notifications:
@@ -89,6 +93,14 @@ posts:
     vapid-public-key: ${POSTS_NOTIFY_VAPID_PUBLIC_KEY:}
     telegram-link-code-ttl-minutes: 15
     unsubscribe-token-ttl-days: 30
+  tools:
+    vk:
+      min-interval-ms: 450
+      jitter-ms: 150
+      max-scan-items: 5000
+      page-size: 100
+      worker-enabled: true
+      max-backoff-attempts: 5
   channels:
     social-base-url: ${POSTS_SOCIAL_BASE_URL:http://127.0.0.1:8090}
     social-public-base-url: ${POSTS_SOCIAL_PUBLIC_BASE_URL:}
@@ -142,6 +154,10 @@ posts:
         redirect-uri: ${POSTS_OAUTH_YANDEX_REDIRECT_URI:http://localhost:3000/auth/callback/yandex}
         scopes: login:email login:info
 
+  autopub:
+    kinopoisk-api-key: ${POSTS_KINOPOISK_API_KEY:}
+    vk-base-url: ${POSTS_SOCIAL_VK_BASE_URL:${POSTS_VK_API_BASE_URL:https://api.vk.com}}
+    vk-api-version: "5.199"
   grabber:
     multi-target-enabled: ${POSTS_GRABBER_MULTI_TARGET_ENABLED:true}
     website-enabled: true

@@ -27,9 +27,12 @@ import {
   listIngestItems,
   pauseIngestRule,
   resumeIngestRule,
+  resumeIngestRuleRateLimit,
   startIngestRun,
 } from '../api/grabber-api';
+import { isRateLimitPaused } from '../model/rate-limit-pause';
 import { DeleteGrabberButton } from './delete-grabber-button';
+import { RateLimitPauseBanner } from './rate-limit-pause-banner';
 import { HistoryExportButtons } from './history-export-buttons';
 import { ModerationQueue } from './moderation-queue';
 import { RuleForm } from './rule-form';
@@ -73,10 +76,11 @@ export function RuleDetailPage({ workspaceId, ruleId }: RuleDetailPageProps) {
   });
 
   const actionMutation = useMutation({
-    mutationFn: async (action: 'activate' | 'pause' | 'resume' | 'run') => {
+    mutationFn: async (action: 'activate' | 'pause' | 'resume' | 'run' | 'rateLimitResume') => {
       if (action === 'activate') return activateIngestRule(ruleId);
       if (action === 'pause') return pauseIngestRule(ruleId);
       if (action === 'resume') return resumeIngestRule(ruleId);
+      if (action === 'rateLimitResume') return resumeIngestRuleRateLimit(ruleId);
       return startIngestRun(ruleId);
     },
     onSuccess: async () => {
@@ -130,6 +134,13 @@ export function RuleDetailPage({ workspaceId, ruleId }: RuleDetailPageProps) {
         <RuleStatusBadge status={rule.status} />
       </div>
 
+      <RateLimitPauseBanner
+        rule={rule}
+        canManage={canManage}
+        pending={actionMutation.isPending}
+        onResumeNow={() => actionMutation.mutate('rateLimitResume')}
+      />
+
       {canManage ? (
         <div className="flex flex-wrap gap-2">
           {rule.status === 'draft' ? (
@@ -146,6 +157,7 @@ export function RuleDetailPage({ workspaceId, ruleId }: RuleDetailPageProps) {
               <Button
                 size="sm"
                 variant="outline"
+                disabled={actionMutation.isPending || isRateLimitPaused(rule.rateLimitPausedUntil)}
                 onClick={() => actionMutation.mutate('run')}
                 data-testid="grabber-detail-run"
               >

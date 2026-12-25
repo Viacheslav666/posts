@@ -29,6 +29,9 @@ public interface IngestService {
 
     IngestDtos.GrabberRule resume(UUID userId, UUID ruleId, ClientRequestContext ctx);
 
+    /** Clears a VK API cooldown pause so the rule can scan again immediately. */
+    IngestDtos.GrabberRule resumeRateLimit(UUID userId, UUID ruleId, ClientRequestContext ctx);
+
     IngestDtos.GrabberRule archive(UUID userId, UUID ruleId, ClientRequestContext ctx);
 
     IngestDtos.GrabberRun startRun(UUID userId, UUID ruleId, String idempotencyKey, ClientRequestContext ctx);
