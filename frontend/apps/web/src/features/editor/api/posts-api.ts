@@ -6,6 +6,8 @@ import type {
   Post,
   PreviewRequest,
   PreviewResponse,
+  RewritePostRequest,
+  RewritePostResponse,
   UpdatePostRequest,
 } from '@posts/api-client';
 
@@ -33,6 +35,11 @@ export async function registerPostOrd(postId: string): Promise<OrdRegisterCreati
       params: { path: { postId } },
     }),
   );
+}
+
+export async function rewritePostText(body: RewritePostRequest): Promise<RewritePostResponse> {
+  const client = getApiClient();
+  return unwrapApi(await client.POST('/api/v1/posts/rewrite', { body }));
 }
 
 export async function previewPost(body: PreviewRequest): Promise<PreviewResponse> {

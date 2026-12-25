@@ -8,12 +8,12 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 250 |
-| В матрице RBAC | 183 |
-| Вне RBAC (auth/me/public) | 67 |
+| OpenAPI operationId | 289 |
+| В матрице RBAC | 221 |
+| Вне RBAC (auth/me/public) | 68 |
 | Роли | 5 |
-| Ячейки роль×эндпоинт | 915 |
-| Реализованы (hint) | 182 |
+| Ячейки роль×эндпоинт | 1105 |
+| Реализованы (hint) | 220 |
 | Stub / 501 (hint) | 1 — HTTP skip до реализации |
 
 ## Матрица (ожидание HTTP)
@@ -35,6 +35,13 @@
 | `antispamRulesStats` | `automations.view` | yes | A | A | A | A | A |
 | `antispamWordListsDelete` | `automations.manage` | yes | A | A | A | D | D |
 | `antispamWordListsPatch` | `automations.manage` | yes | A | A | A | D | D |
+| `autopubModulesList` | `automations.view` | yes | A | A | A | A | A |
+| `autopubModulesPreview` | `automations.view` | yes | A | A | A | A | A |
+| `autopubRulesList` | `automations.view` | yes | A | A | A | A | A |
+| `autopubRulesCreate` | `automations.manage` | yes | A | A | A | D | D |
+| `autopubRulesDelete` | `automations.manage` | yes | A | A | A | D | D |
+| `autopubRulesPatch` | `automations.manage` | yes | A | A | A | D | D |
+| `autopubRulesRun` | `automations.manage` | yes | A | A | A | D | D |
 | `billingGetAutopay` | `billing.view` | yes | A | D | D | D | D |
 | `billingUpdateAutopay` | `billing.manage` | yes | A | D | D | D | D |
 | `billingCheckout` | `billing.manage` | yes | A | D | D | D | D |
@@ -52,6 +59,12 @@
 | `billingListTransactions` | `billing.view` | yes | A | D | D | D | D |
 | `billingStartTrial` | `billing.manage` | yes | A | D | D | D | D |
 | `billingGetWallet` | `billing.view` | yes | A | D | D | D | D |
+| `botsConfigsList` | `automations.view` | yes | A | A | A | A | A |
+| `botsConfigsCreate` | `automations.manage` | yes | A | A | A | D | D |
+| `botsConfigsDelete` | `automations.manage` | yes | A | A | A | D | D |
+| `botsConfigsPatch` | `automations.manage` | yes | A | A | A | D | D |
+| `botsConfigsLogs` | `automations.view` | yes | A | A | A | A | A |
+| `botsTypesList` | `automations.view` | yes | A | A | A | A | A |
 | `calendarList` | `calendar.view` | yes | A | A | A | A | A |
 | `calendarMove` | `calendar.move` | yes | A | A | A | D | D |
 | `channelSetsList` | `channel_sets.view` | yes | A | A | A | A | A |
@@ -72,6 +85,23 @@
 | `channelsEventSubscriptionRepair` | `automations.manage` | yes | A | A | A | D | D |
 | `channelsStoryConnectionGet` | `channels.view` | yes | A | A | A | A | A |
 | `channelsStoryConnectionStart` | `channels.manage` | yes | A | A | D | D | D |
+| `vkToolsCommunityAudit` | `channels.view` | yes | A | A | A | A | A |
+| `vkToolsMembersCleanup` | `channels.manage` | yes | A | A | D | D | D |
+| `vkToolsMembersPreview` | `channels.view` | yes | A | A | A | A | A |
+| `vkToolsPhotoAlbums` | `channels.view` | yes | A | A | A | A | A |
+| `vkToolsPhotosDelete` | `channels.manage` | yes | A | A | D | D | D |
+| `vkToolsPhotosPreview` | `channels.view` | yes | A | A | A | A | A |
+| `vkToolsVideosDelete` | `channels.manage` | yes | A | A | D | D | D |
+| `vkToolsVideosPreview` | `channels.view` | yes | A | A | A | A | A |
+| `vkToolsWallDelete` | `channels.manage` | yes | A | A | D | D | D |
+| `vkToolsWallPreview` | `channels.view` | yes | A | A | A | A | A |
+| `coversList` | `automations.view` | yes | A | A | A | A | A |
+| `coversCreate` | `automations.manage` | yes | A | A | A | D | D |
+| `coversTemplates` | `automations.view` | yes | A | A | A | A | A |
+| `coversDelete` | `automations.manage` | yes | A | A | A | D | D |
+| `coversPatch` | `automations.manage` | yes | A | A | A | D | D |
+| `coversPreview` | `automations.view` | yes | A | A | A | A | A |
+| `coversPublish` | `automations.manage` | yes | A | A | A | D | D |
 | `crosspostItemsRetry` | `automations.moderate` | yes | A | A | A | D | D |
 | `crosspostRulesGet` | `automations.view` | yes | A | A | A | A | A |
 | `crosspostRulesPatch` | `automations.manage` | yes | A | A | A | D | D |
@@ -93,6 +123,7 @@
 | `ingestItemsList` | `automations.view` | yes | A | A | A | A | A |
 | `ingestItemsExport` | `automations.view` | yes | A | A | A | A | A |
 | `ingestRulesPause` | `automations.manage` | yes | A | A | A | D | D |
+| `ingestRulesRateLimitResume` | `automations.manage` | yes | A | A | A | D | D |
 | `ingestRulesResume` | `automations.manage` | yes | A | A | A | D | D |
 | `ingestRunsList` | `automations.view` | yes | A | A | A | A | A |
 | `ingestRulesRun` | `automations.manage` | yes | A | A | A | D | D |
@@ -123,6 +154,7 @@
 | `postsBatch` | `posts.bulk` | yes | A | A | A | D | D |
 | `postsBulk` | `posts.bulk` | yes | A | A | A | D | D |
 | `postsPreview` | `posts.view` | yes | A | A | A | A | A |
+| `postsRewrite` | `posts.update` | yes | A | A | A | A | D |
 | `postsDelete` | `posts.delete` | yes | A | A | A | A | D |
 | `postsGet` | `posts.view` | yes | A | A | A | A | A |
 | `postsUpdate` | `posts.update` | yes | A | A | A | A | D |
@@ -203,6 +235,12 @@
 | `ingestRulesCreate` | `automations.manage` | yes | A | A | A | D | D |
 | `suggestSettingsList` | `automations.view` | yes | A | A | A | A | A |
 | `suggestSettingsCreate` | `automations.manage` | yes | A | A | A | D | D |
+| `vkToolsGroupsExport` | `channels.view` | yes | A | A | A | A | A |
+| `vkToolsJobsList` | `channels.view` | yes | A | A | A | A | A |
+| `vkToolsJobGet` | `channels.view` | yes | A | A | A | A | A |
+| `vkToolsJobCancel` | `channels.manage` | yes | A | A | D | D | D |
+| `vkToolsJobResume` | `channels.manage` | yes | A | A | D | D | D |
+| `vkToolsResolve` | `channels.view` | yes | A | A | A | A | A |
 | `vkConnectionGet` | `channels.view` | yes | A | A | A | A | A |
 | `vkConnectionCheck` | `channels.manage` | yes | A | A | D | D | D |
 | `vkConnectionResumePublications` | `channels.manage` | yes | A | A | D | D | D |

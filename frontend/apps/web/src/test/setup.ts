@@ -5,8 +5,10 @@ import { afterAll, afterEach, beforeAll } from 'vitest';
 import { clearAccessToken, clearPendingLogin, resetApiClient } from '@/shared/api-client';
 import { resetAdminStore } from '@/mocks/admin-store';
 import { resetAntispamStore } from '@/mocks/antispam-store';
+import { resetAutopubStore } from '@/mocks/autopub-store';
 import { resetBillingStore } from '@/mocks/billing-store';
 import { resetChannelStore } from '@/mocks/channel-store';
+import { resetCoversStore } from '@/mocks/covers-store';
 import { resetCommunityMessagesStore, seedCommunityMessagesStore } from '@/mocks/community-messages-store';
 import { resetCrosspostStore } from '@/mocks/crosspost-store';
 import { resetEventSubscriptionStore } from '@/mocks/event-subscription-store';
@@ -16,6 +18,7 @@ import { resetNotificationStoreForTests } from '@/mocks/notification-store';
 import { resetOrdStore } from '@/mocks/ord-store';
 import { resetPostStore } from '@/mocks/post-store';
 import { resetSuggestStore } from '@/mocks/suggest-store';
+import { resetVkToolsStore } from '@/mocks/vk-tools-store';
 import { server } from '@/mocks/server';
 import { resetWorkspaceStore } from '@/mocks/workspace-store';
 
@@ -67,6 +70,12 @@ beforeAll(() => {
     if (!Element.prototype.scrollIntoView) {
       Element.prototype.scrollIntoView = () => undefined;
     }
+    if (typeof URL.createObjectURL !== 'function') {
+      URL.createObjectURL = () => 'blob:posts-test';
+    }
+    if (typeof URL.revokeObjectURL !== 'function') {
+      URL.revokeObjectURL = () => undefined;
+    }
   }
 });
 
@@ -87,7 +96,10 @@ afterEach(() => {
   resetEventSubscriptionStore();
   resetSuggestStore();
   resetAntispamStore();
+  resetAutopubStore();
   resetCrosspostStore();
+  resetCoversStore();
+  resetVkToolsStore();
   resetMediaStoreForTests();
   resetPostStore();
   resetOrdStore();

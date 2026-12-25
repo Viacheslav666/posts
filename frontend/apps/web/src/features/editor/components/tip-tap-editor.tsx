@@ -14,6 +14,7 @@ import { VariablesSuggestion } from './variables-suggestion';
 export type TipTapEditorHandle = {
   insertText: (text: string) => void;
   getEditor: () => Editor | null;
+  replaceContent: (doc: TiptapNode) => void;
 };
 
 type TipTapEditorProps = {
@@ -134,6 +135,9 @@ export const TipTapEditor = forwardRef<TipTapEditorHandle, TipTapEditorProps>(
           editor?.chain().focus().insertContent(text).run();
         },
         getEditor: () => editor,
+        replaceContent: (doc: TiptapNode) => {
+          editor?.commands.setContent(doc);
+        },
       }),
       [editor],
     );

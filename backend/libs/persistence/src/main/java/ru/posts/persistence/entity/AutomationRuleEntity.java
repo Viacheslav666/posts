@@ -54,6 +54,18 @@ public class AutomationRuleEntity extends BaseUuidEntity {
     @Column(name = "consecutive_failures", nullable = false)
     private int consecutiveFailures;
 
+    @Column(name = "rate_limit_paused_until")
+    private Instant rateLimitPausedUntil;
+
+    @Column(name = "rate_limit_pause_reason")
+    private String rateLimitPauseReason;
+
+    @Column(name = "rate_limit_consecutive_hits", nullable = false)
+    private int rateLimitConsecutiveHits;
+
+    @Column(name = "rate_limit_last_code")
+    private Integer rateLimitLastCode;
+
     @Column(name = "created_by", nullable = false)
     private UUID createdBy;
 
@@ -169,6 +181,47 @@ public class AutomationRuleEntity extends BaseUuidEntity {
 
     public void setConsecutiveFailures(int consecutiveFailures) {
         this.consecutiveFailures = consecutiveFailures;
+    }
+
+    public Instant getRateLimitPausedUntil() {
+        return rateLimitPausedUntil;
+    }
+
+    public void setRateLimitPausedUntil(Instant rateLimitPausedUntil) {
+        this.rateLimitPausedUntil = rateLimitPausedUntil;
+    }
+
+    public String getRateLimitPauseReason() {
+        return rateLimitPauseReason;
+    }
+
+    public void setRateLimitPauseReason(String rateLimitPauseReason) {
+        this.rateLimitPauseReason = rateLimitPauseReason;
+    }
+
+    public int getRateLimitConsecutiveHits() {
+        return rateLimitConsecutiveHits;
+    }
+
+    public void setRateLimitConsecutiveHits(int rateLimitConsecutiveHits) {
+        this.rateLimitConsecutiveHits = rateLimitConsecutiveHits;
+    }
+
+    public Integer getRateLimitLastCode() {
+        return rateLimitLastCode;
+    }
+
+    public void setRateLimitLastCode(Integer rateLimitLastCode) {
+        this.rateLimitLastCode = rateLimitLastCode;
+    }
+
+    public boolean isRateLimitPaused(Instant now) {
+        return rateLimitPausedUntil != null && now != null && rateLimitPausedUntil.isAfter(now);
+    }
+
+    public void clearRateLimitPause() {
+        this.rateLimitPausedUntil = null;
+        this.rateLimitPauseReason = null;
     }
 
     public UUID getCreatedBy() {

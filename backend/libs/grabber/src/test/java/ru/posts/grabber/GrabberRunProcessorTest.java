@@ -232,7 +232,8 @@ class GrabberRunProcessorTest {
                 checkpoints,
                 runSources,
                 properties,
-                attemptGuard);
+                attemptGuard,
+                new ru.posts.grabber.fetch.GrabberVkRateLimitPauseService());
     }
 
     @Test
@@ -470,6 +471,48 @@ class GrabberRunProcessorTest {
         assertThatThrownBy(() -> processor.process(rule.getId(), null, "scheduled", "lost", 4))
                 .isInstanceOf(GrabberAttemptLostException.class);
         verify(walls, never()).fetchPageWithRetry(any(), any(), anyInt(), anyInt());
+    }
+
+    @Test
+    void pausedRuleDoesNotCallVk() {
+        rule.getConfig().put("source_ids", List.of("-123"));
+        rule.setRateLimitPausedUntil(Instant.now().plusSeconds(3600));
+        rule.setRateLimitPauseReason("Приостановлено из-за ошибки VK API #29 «Rate limit reached» до 2026-12-25 18:10");
+
+        GrabberRunEntity run = processor.process(rule.getId(), null, "scheduled", "paused");
+
+        assertThat(run.getStatus()).isEqualTo("failed");
+        assertThat(run.getErrorCode()).isEqualTo("vk_rate_limit_paused");
+        verify(walls, never()).fetchPageWithRetry(any(), any(), anyInt(), anyInt());
+    }
+
+    @Test
+    void expiredPauseResumesAndCallsVk() {
+        rule.getConfig().put("source_ids", List.of("-123"));
+        disableSimilarity();
+        rule.setRateLimitPausedUntil(Instant.now().minusSeconds(5));
+        rule.setRateLimitPauseReason("expired");
+        wallBySource.put("-123", postsBetween(1, 3));
+
+        GrabberRunEntity run = processor.process(rule.getId(), null, "scheduled", "resume");
+
+        assertThat(run.getStatus()).isEqualTo("succeeded");
+        assertThat(rule.getRateLimitPausedUntil()).isNull();
+        verify(walls, atLeast(1)).fetchPageWithRetry(any(), any(), anyInt(), anyInt());
+    }
+
+    @Test
+    void error29PausesRuleAndSkipsRemainingSources() {
+        rule.getConfig().put("source_ids", List.of("-123", "-456"));
+        failureBySource.put("-123", VkWallFetcher.WallPage.error(29, "Rate limit reached"));
+
+        GrabberRunEntity run = processor.process(rule.getId(), null, "scheduled", "rl");
+
+        assertThat(run.getErrorCode()).isEqualTo("vk_rate_limit_paused");
+        assertThat(rule.getRateLimitPausedUntil()).isAfter(Instant.now().plusSeconds(50 * 60));
+        assertThat(rule.getRateLimitPauseReason()).contains("VK API #29");
+        assertThat(rule.getRateLimitPauseReason()).contains("Rate limit reached");
+        verify(walls, never()).fetchPageWithRetry(eq("-456"), any(), anyInt(), anyInt());
     }
 
     private void disableSimilarity() {

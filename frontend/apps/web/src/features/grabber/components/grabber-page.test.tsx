@@ -49,5 +49,12 @@ describe('GrabberPage (FE-14 / TC-GRAB)', () => {
     const list = await screen.findByTestId('grabber-rules-list');
     expect(within(list).getByTestId(`grabber-rule-${RULE_IDS.vkActive}`)).toBeInTheDocument();
     expect(within(list).getByTestId(`grabber-rule-${RULE_IDS.rssModerate}`)).toBeInTheDocument();
+    expect(within(list).getByTestId(`grabber-rule-${RULE_IDS.vkRateLimited}`)).toBeInTheDocument();
+    expect(
+      within(list).getByTestId(`grabber-rate-limit-pause-${RULE_IDS.vkRateLimited}`),
+    ).toHaveTextContent('Приостановлено из-за ошибки VK API #29 «Rate limit reached» до ');
+    expect(
+      within(list).getByTestId(`grabber-rate-limit-resume-${RULE_IDS.vkRateLimited}`),
+    ).toHaveTextContent('Возобновить сейчас');
   });
 });

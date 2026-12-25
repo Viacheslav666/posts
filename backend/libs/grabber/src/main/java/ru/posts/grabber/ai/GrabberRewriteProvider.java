@@ -16,7 +16,11 @@ public interface GrabberRewriteProvider {
 
     RewriteResult rewrite(RewriteRequest request);
 
-    record RewriteRequest(String text, String model, long costKopecksOverride) {}
+    record RewriteRequest(String text, String model, long costKopecksOverride, String tone) {
+        public RewriteRequest(String text, String model, long costKopecksOverride) {
+            this(text, model, costKopecksOverride, null);
+        }
+    }
 
     record RewriteResult(String text, long costKopecks, String model) {}
 }

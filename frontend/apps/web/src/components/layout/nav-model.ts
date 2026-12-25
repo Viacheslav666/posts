@@ -17,18 +17,22 @@ export type NavIcon =
   | 'analytics'
   | 'automations'
   | 'grabber'
+  | 'autopub'
   | 'suggest'
   | 'antispam'
   | 'crosspost'
   | 'ord'
   | 'scripts'
+  | 'bots'
   | 'channels'
   | 'media'
+  | 'covers'
   | 'projects'
   | 'team'
   | 'settings'
   | 'account'
-  | 'billing';
+  | 'billing'
+  | 'tools';
 
 export type NavNode = {
   id: string;
@@ -122,11 +126,14 @@ export function buildNav(workspaceId: string): NavItem[] {
   const posts = path(workspaceId, '/posts');
   const stories = path(workspaceId, '/stories');
   const grabber = path(workspaceId, '/automations/grabber');
+  const autopubModules = path(workspaceId, '/autopub/modules');
+  const autopubCommunities = path(workspaceId, '/autopub/communities');
   const antispam = path(workspaceId, '/automations/antispam');
   const crosspost = path(workspaceId, '/automations/crosspost');
   const ord = path(workspaceId, '/ord');
   const team = path(workspaceId, '/team');
   const billing = path(workspaceId, '/billing');
+  const tools = path(workspaceId, '/tools');
 
   return [
     {
@@ -378,6 +385,32 @@ export function buildNav(workspaceId: string): NavItem[] {
       ],
     },
     {
+      id: 'autopub',
+      label: 'Автопубликации',
+      href: autopubModules,
+      priority: 'p1',
+      icon: 'autopub',
+      permission: 'automations.view',
+      testId: 'nav-autopub',
+      synonyms: ['автопубликации', 'autopub', 'модули'],
+      children: [
+        {
+          id: 'autopub-modules',
+          label: 'Модули',
+          href: autopubModules,
+          permission: 'automations.view',
+          synonyms: ['модули автопубликаций'],
+        },
+        {
+          id: 'autopub-communities',
+          label: 'Добавленные сообщества',
+          href: autopubCommunities,
+          permission: 'automations.view',
+          synonyms: ['подключённые сообщества'],
+        },
+      ],
+    },
+    {
       id: 'grabber',
       label: 'Граббер',
       href: grabber,
@@ -448,6 +481,24 @@ export function buildNav(workspaceId: string): NavItem[] {
       ],
     },
     {
+      id: 'bots',
+      label: 'Боты',
+      href: path(workspaceId, '/bots'),
+      priority: 'p1',
+      icon: 'bots',
+      permission: 'automations.view',
+      synonyms: ['бот', 'vk боты', 'сообщества боты', 'чат-бот'],
+      children: [
+        { id: 'bots-types', label: 'Виды ботов', href: `${path(workspaceId, '/bots')}?tab=types`, permission: 'automations.view' },
+        {
+          id: 'bots-connected',
+          label: 'Подключённые сообщества',
+          href: `${path(workspaceId, '/bots')}?tab=connected`,
+          permission: 'automations.view',
+        },
+      ],
+    },
+    {
       id: 'ord',
       label: 'Реклама / ОРД',
       href: ord,
@@ -483,6 +534,40 @@ export function buildNav(workspaceId: string): NavItem[] {
         { id: 'scripts-videos', label: 'Чистка видео', href: soon(workspaceId, 'scripts-videos') },
         { id: 'scripts-groups', label: 'Аналитика групп', href: soon(workspaceId, 'scripts-groups') },
         { id: 'scripts-jobs', label: 'Запущенные задачи', href: soon(workspaceId, 'scripts-jobs') },
+      ],
+    },
+    {
+      id: 'covers',
+      label: 'Конструктор обложек',
+      href: path(workspaceId, '/covers'),
+      priority: 'p1',
+      icon: 'covers',
+      permission: 'automations.view',
+      synonyms: ['обложки', 'конструктор', 'covers', 'cover'],
+    },
+    {
+      id: 'tools',
+      label: 'Полезные инструменты',
+      href: tools,
+      priority: 'p1',
+      icon: 'tools',
+      permission: 'channels.view',
+      placement: 'bottom',
+      testId: 'nav-tools',
+      synonyms: ['инструменты', 'vk tools', 'id', 'чистка', 'удаление'],
+      children: [
+        { id: 'tools-resolve', label: 'Узнать ID', href: `${tools}/resolve-id`, permission: 'channels.view' },
+        { id: 'tools-wall', label: 'Удаление постов', href: `${tools}/wall-delete`, permission: 'channels.view' },
+        { id: 'tools-photos', label: 'Удаление фото', href: `${tools}/photos-delete`, permission: 'channels.view' },
+        { id: 'tools-videos', label: 'Удаление видео', href: `${tools}/videos-delete`, permission: 'channels.view' },
+        {
+          id: 'tools-members',
+          label: 'Чистка участников',
+          href: `${tools}/members-cleanup`,
+          permission: 'channels.view',
+        },
+        { id: 'tools-audit', label: 'Аудит сообщества', href: `${tools}/community-audit`, permission: 'channels.view' },
+        { id: 'tools-export', label: 'Экспорт групп', href: `${tools}/groups-export`, permission: 'channels.view' },
       ],
     },
     {

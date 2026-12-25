@@ -321,6 +321,59 @@ endpoints:
   path: /api/v1/auth/register
   implementedHint: true
   rbac: none
+- operationId: autopubModulesList
+  method: GET
+  path: /api/v1/autopub/modules
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+- operationId: autopubModulesPreview
+  method: POST
+  path: /api/v1/autopub/modules/{type}/preview
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  pathParams:
+    type: facts
+- operationId: autopubRulesList
+  method: GET
+  path: /api/v1/autopub/rules
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  query:
+    workspaceId: '{workspaceId}'
+- operationId: autopubRulesCreate
+  method: POST
+  path: /api/v1/autopub/rules
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+- operationId: autopubRulesDelete
+  method: DELETE
+  path: /api/v1/autopub/rules/{id}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{autopubRuleId}'
+  destructive: true
+- operationId: autopubRulesPatch
+  method: PATCH
+  path: /api/v1/autopub/rules/{id}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{autopubRuleId}'
+- operationId: autopubRulesRun
+  method: POST
+  path: /api/v1/autopub/rules/{id}/run
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{autopubRuleId}'
 - operationId: billingGetAutopay
   method: GET
   path: /api/v1/billing/autopay
@@ -463,6 +516,51 @@ endpoints:
   action: billing.view
   query:
     workspaceId: '{workspaceId}'
+- operationId: botsConfigsList
+  method: GET
+  path: /api/v1/bots/configs
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  query:
+    workspaceId: '{workspaceId}'
+- operationId: botsConfigsCreate
+  method: POST
+  path: /api/v1/bots/configs
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+- operationId: botsConfigsDelete
+  method: DELETE
+  path: /api/v1/bots/configs/{id}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{botConfigId}'
+  destructive: true
+- operationId: botsConfigsPatch
+  method: PATCH
+  path: /api/v1/bots/configs/{id}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{botConfigId}'
+- operationId: botsConfigsLogs
+  method: GET
+  path: /api/v1/bots/configs/{id}/logs
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  pathParams:
+    id: '{botConfigId}'
+- operationId: botsTypesList
+  method: GET
+  path: /api/v1/bots/types
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
 - operationId: calendarList
   method: GET
   path: /api/v1/calendar
@@ -627,6 +725,141 @@ endpoints:
   action: channels.manage
   pathParams:
     channelId: '{channelId}'
+- operationId: vkToolsCommunityAudit
+  method: GET
+  path: /api/v1/channels/{channelId}/tools/vk/audit
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    channelId: '{channelId}'
+- operationId: vkToolsMembersCleanup
+  method: POST
+  path: /api/v1/channels/{channelId}/tools/vk/members/cleanup
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    channelId: '{channelId}'
+- operationId: vkToolsMembersPreview
+  method: POST
+  path: /api/v1/channels/{channelId}/tools/vk/members/preview
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    channelId: '{channelId}'
+- operationId: vkToolsPhotoAlbums
+  method: GET
+  path: /api/v1/channels/{channelId}/tools/vk/photo-albums
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    channelId: '{channelId}'
+- operationId: vkToolsPhotosDelete
+  method: POST
+  path: /api/v1/channels/{channelId}/tools/vk/photos/delete
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    channelId: '{channelId}'
+- operationId: vkToolsPhotosPreview
+  method: POST
+  path: /api/v1/channels/{channelId}/tools/vk/photos/preview
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    channelId: '{channelId}'
+- operationId: vkToolsVideosDelete
+  method: POST
+  path: /api/v1/channels/{channelId}/tools/vk/videos/delete
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    channelId: '{channelId}'
+- operationId: vkToolsVideosPreview
+  method: POST
+  path: /api/v1/channels/{channelId}/tools/vk/videos/preview
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    channelId: '{channelId}'
+- operationId: vkToolsWallDelete
+  method: POST
+  path: /api/v1/channels/{channelId}/tools/vk/wall/delete
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    channelId: '{channelId}'
+- operationId: vkToolsWallPreview
+  method: POST
+  path: /api/v1/channels/{channelId}/tools/vk/wall/preview
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    channelId: '{channelId}'
+- operationId: coversList
+  method: GET
+  path: /api/v1/covers
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  query:
+    workspaceId: '{workspaceId}'
+- operationId: coversCreate
+  method: POST
+  path: /api/v1/covers
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+- operationId: coversTemplates
+  method: GET
+  path: /api/v1/covers/templates
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  query:
+    workspaceId: '{workspaceId}'
+- operationId: coversDelete
+  method: DELETE
+  path: /api/v1/covers/{id}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{coverId}'
+  destructive: true
+- operationId: coversPatch
+  method: PATCH
+  path: /api/v1/covers/{id}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{coverId}'
+- operationId: coversPreview
+  method: POST
+  path: /api/v1/covers/{id}/preview
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  pathParams:
+    id: '{coverId}'
+- operationId: coversPublish
+  method: POST
+  path: /api/v1/covers/{id}/publish
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{coverId}'
 - operationId: crosspostItemsRetry
   method: POST
   path: /api/v1/crosspost/items/{itemId}/retry
@@ -795,6 +1028,14 @@ endpoints:
 - operationId: ingestRulesPause
   method: POST
   path: /api/v1/ingest/rules/{ruleId}/pause
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    ruleId: '{ruleId}'
+- operationId: ingestRulesRateLimitResume
+  method: POST
+  path: /api/v1/ingest/rules/{ruleId}/rate-limit-resume
   implementedHint: true
   rbac: matrix
   action: automations.manage
@@ -1114,6 +1355,12 @@ endpoints:
   implementedHint: true
   rbac: matrix
   action: posts.view
+- operationId: postsRewrite
+  method: POST
+  path: /api/v1/posts/rewrite
+  implementedHint: true
+  rbac: matrix
+  action: posts.update
 - operationId: postsDelete
   method: DELETE
   path: /api/v1/posts/{postId}
@@ -1380,6 +1627,11 @@ endpoints:
   action: automations.manage
   pathParams:
     settingsId: '{settingsId}'
+- operationId: webhooksVkBots
+  method: POST
+  path: /api/v1/webhooks/vk-bots/{channelId}
+  implementedHint: true
+  rbac: none
 - operationId: workspacesList
   method: GET
   path: /api/v1/workspaces
@@ -1801,6 +2053,57 @@ endpoints:
   pathParams:
     workspaceId: '{workspaceId}'
     projectId: '{projectId}'
+- operationId: vkToolsGroupsExport
+  method: GET
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/groups-export
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: vkToolsJobsList
+  method: GET
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/jobs
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: vkToolsJobGet
+  method: GET
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/jobs/{jobId}
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+    jobId: '{jobId}'
+- operationId: vkToolsJobCancel
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/jobs/{jobId}/cancel
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
+    jobId: '{jobId}'
+- operationId: vkToolsJobResume
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/jobs/{jobId}/resume
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
+    jobId: '{jobId}'
+- operationId: vkToolsResolve
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/resolve
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    workspaceId: '{workspaceId}'
 - operationId: vkConnectionGet
   method: GET
   path: /api/v1/workspaces/{workspaceId}/vk-connection

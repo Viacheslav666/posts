@@ -63,6 +63,13 @@ posts:
   ratelimit:
     enabled: ${POSTS_RATELIMIT_ENABLED:true}
     redis-uri: redis://${POSTS_REDIS_HOST:localhost}:${POSTS_REDIS_PORT:6379}
+    vk-cooldown:
+      rate-limit-pause: ${POSTS_VK_RATE_LIMIT_PAUSE:1h}
+      rate-limit-pause-max: ${POSTS_VK_RATE_LIMIT_PAUSE_MAX:4h}
+      flood-pause: ${POSTS_VK_FLOOD_PAUSE:15m}
+      too-many-repeat-threshold: ${POSTS_VK_TOO_MANY_REPEAT_THRESHOLD:8}
+      too-many-repeat-pause: ${POSTS_VK_TOO_MANY_REPEAT_PAUSE:2m}
+      timezone: ${POSTS_VK_COOLDOWN_TIMEZONE:Europe/Moscow}
     networks:
       vk:
         global-per-second: 20

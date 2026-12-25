@@ -1,0 +1,95 @@
+package ru.posts.api.web.dto.tools;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+public final class VkToolsDtos {
+
+    private VkToolsDtos() {}
+
+    @Schema(name = "VkToolsResolveRequest")
+    public record ResolveRequest(@NotBlank String query) {}
+
+    @Schema(name = "VkToolsResolveResponse")
+    public record ResolveResponse(
+            String query,
+            String type,
+            long id,
+            Long ownerId,
+            String name,
+            String screenName,
+            String avatarUrl,
+            String url) {}
+
+    @Schema(name = "VkToolsScanFilters")
+    public record ScanFilters(
+            Instant from,
+            Instant to,
+            Boolean onlyReposts,
+            Boolean onlyWithLinks,
+            String keyword,
+            Integer limit,
+            String albumId) {}
+
+    @Schema(name = "VkToolsPreviewResponse")
+    public record PreviewResponse(int matchedCount, int scannedCount, List<PreviewItem> sample) {}
+
+    @Schema(name = "VkToolsPreviewItem")
+    public record PreviewItem(String id, String title, Instant date) {}
+
+    @Schema(name = "VkToolsDeleteRequest")
+    public record DeleteRequest(@NotNull Boolean confirm, @NotNull Integer confirmCount, ScanFilters filters) {}
+
+    @Schema(name = "VkToolsJob")
+    public record Job(
+            UUID id,
+            UUID workspaceId,
+            UUID channelId,
+            String tool,
+            String status,
+            Map<String, Object> filters,
+            int matchedCount,
+            int processedCount,
+            int deletedCount,
+            int failedCount,
+            boolean cancelRequested,
+            String errorCode,
+            String errorMessage,
+            Instant createdAt,
+            Instant startedAt,
+            Instant finishedAt) {}
+
+    @Schema(name = "VkToolsJobList")
+    public record JobList(List<Job> items) {}
+
+    @Schema(name = "VkToolsAlbum")
+    public record Album(String id, String title, int size) {}
+
+    @Schema(name = "VkToolsAlbumList")
+    public record AlbumList(List<Album> items) {}
+
+    @Schema(name = "VkToolsAuditResponse")
+    public record AuditResponse(
+            UUID channelId,
+            String title,
+            String screenName,
+            long ownerId,
+            Integer membersCount,
+            Integer wallCount,
+            Integer photoCount,
+            Integer videoCount,
+            boolean verified,
+            String description,
+            List<String> notes) {}
+
+    @Schema(name = "VkToolsGroupExportItem")
+    public record GroupExportItem(String id, String name, String screenName, String url, String source) {}
+
+    @Schema(name = "VkToolsGroupExport")
+    public record GroupExport(List<GroupExportItem> items) {}
+}

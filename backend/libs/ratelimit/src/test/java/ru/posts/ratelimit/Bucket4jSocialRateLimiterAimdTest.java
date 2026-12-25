@@ -48,4 +48,23 @@ class Bucket4jSocialRateLimiterAimdTest {
         assertThat(limiter.tryAcquire("vk", "acct-a", null).allowed()).isFalse();
         assertThat(limiter.tryAcquire("vk", "acct-b", null).allowed()).isTrue();
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void longVkTokenCooldownDoesNotBlockADifferentToken() {
+        ProxyManager<byte[]> proxyManager = Mockito.mock(ProxyManager.class);
+        Mockito.when(proxyManager.builder()).thenThrow(new IllegalStateException("redis down"));
+        Bucket4jSocialRateLimiter limiter = new Bucket4jSocialRateLimiter(
+                proxyManager,
+                Map.of(
+                        "vk",
+                        new NetworkLimitConfig(
+                                LimitSpec.perSecond(100), LimitSpec.perSecond(100), LimitSpec.perMinute(100))),
+                new SimpleMeterRegistry());
+
+        limiter.penalize("vk", "vk-token:aaa", null, Duration.ofHours(1));
+        assertThat(limiter.penaltyUntil("vk", "vk-token:aaa")).isAfter(java.time.Instant.now());
+        assertThat(limiter.tryAcquire("vk", "vk-token:aaa", null).allowed()).isFalse();
+        assertThat(limiter.tryAcquire("vk", "vk-token:bbb", null).allowed()).isTrue();
+    }
 }

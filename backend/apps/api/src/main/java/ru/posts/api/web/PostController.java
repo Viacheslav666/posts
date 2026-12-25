@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import ru.posts.api.auth.ClientRequestContexts;
+import ru.posts.api.post.PostRewriteService;
 import ru.posts.api.post.PostService;
 import ru.posts.api.web.dto.auth.AuthDtos;
 import ru.posts.api.web.dto.common.ApiEnums;
@@ -40,9 +41,11 @@ import ru.posts.security.auth.SecurityAuthSupport;
 public class PostController {
 
     private final PostService postService;
+    private final PostRewriteService postRewriteService;
 
-    public PostController(PostService postService) {
+    public PostController(PostService postService, PostRewriteService postRewriteService) {
         this.postService = postService;
+        this.postRewriteService = postRewriteService;
     }
 
     @GetMapping
@@ -228,6 +231,21 @@ public class PostController {
                 request,
                 idempotencyKey,
                 ClientRequestContexts.from(httpRequest));
+    }
+
+    @PostMapping("/rewrite")
+    @Operation(
+            operationId = "postsRewrite",
+            summary = "Rewrite post text with the workspace AI provider",
+            description =
+                    "Authenticated, workspace-scoped. Reuses GrabberRewriteProvider. When no AI key or provider is"
+                            + " configured, returns ai_rewrite_unavailable without changing the post.")
+    @ApiResponse(
+            responseCode = "200",
+            description = "Rewritten text",
+            content = @Content(schema = @Schema(implementation = PostDtos.RewritePostResponse.class)))
+    public PostDtos.RewritePostResponse rewrite(@Valid @RequestBody PostDtos.RewritePostRequest request) {
+        return postRewriteService.rewrite(SecurityAuthSupport.requirePrincipal().userId(), request);
     }
 
     @PostMapping("/preview")

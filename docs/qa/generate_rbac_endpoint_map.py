@@ -56,6 +56,13 @@ ACTION: dict[str, str | None] = {
     "hooksMax": None,
     "webhooksYookassa": None,
     "hooksTelegramNotify": None,
+    "webhooksVkBots": None,
+    "botsTypesList": "automations.view",
+    "botsConfigsList": "automations.view",
+    "botsConfigsCreate": "automations.manage",
+    "botsConfigsPatch": "automations.manage",
+    "botsConfigsDelete": "automations.manage",
+    "botsConfigsLogs": "automations.view",
     "billingListPlans": None,
     "workspacesGet": "workspace.view",
     "workspacesUpdate": "workspace.update",
@@ -120,6 +127,22 @@ ACTION: dict[str, str | None] = {
     "channelSetsCreate": "channel_sets.manage",
     "channelSetsUpdate": "channel_sets.manage",
     "channelSetsDelete": "channel_sets.manage",
+    "vkToolsResolve": "channels.view",
+    "vkToolsJobsList": "channels.view",
+    "vkToolsJobGet": "channels.view",
+    "vkToolsJobCancel": "channels.manage",
+    "vkToolsJobResume": "channels.manage",
+    "vkToolsGroupsExport": "channels.view",
+    "vkToolsWallPreview": "channels.view",
+    "vkToolsWallDelete": "channels.manage",
+    "vkToolsPhotoAlbums": "channels.view",
+    "vkToolsPhotosPreview": "channels.view",
+    "vkToolsPhotosDelete": "channels.manage",
+    "vkToolsVideosPreview": "channels.view",
+    "vkToolsVideosDelete": "channels.manage",
+    "vkToolsMembersPreview": "channels.view",
+    "vkToolsMembersCleanup": "channels.manage",
+    "vkToolsCommunityAudit": "channels.view",
     "postsList": "posts.view",
     "postsGet": "posts.view",
     "postsCreate": "posts.create",
@@ -133,6 +156,7 @@ ACTION: dict[str, str | None] = {
     "postsBulk": "posts.bulk",
     "postsBatch": "posts.bulk",
     "postsPreview": "posts.view",
+    "postsRewrite": "posts.update",
     "postsListPublications": "posts.view",
     "storiesBatch": "posts.bulk",
     "mediaList": "media.view",
@@ -193,6 +217,7 @@ ACTION: dict[str, str | None] = {
     "ingestRulesActivate": "automations.manage",
     "ingestRulesPause": "automations.manage",
     "ingestRulesResume": "automations.manage",
+    "ingestRulesRateLimitResume": "automations.manage",
     "ingestRulesArchive": "automations.manage",
     "ingestRulesRun": "automations.manage",
     "ingestRunsList": "automations.view",
@@ -206,6 +231,13 @@ ACTION: dict[str, str | None] = {
     "ingestRulesCloneConfig": "automations.manage",
     "ingestPreview": "automations.view",
     # BE-35 antispam
+    "coversList": "automations.view",
+    "coversCreate": "automations.manage",
+    "coversTemplates": "automations.view",
+    "coversPatch": "automations.manage",
+    "coversDelete": "automations.manage",
+    "coversPreview": "automations.view",
+    "coversPublish": "automations.manage",
     "antispamRulesList": "automations.view",
     "antispamRulesCreate": "automations.manage",
     "antispamRulesGet": "automations.view",
@@ -248,6 +280,14 @@ ACTION: dict[str, str | None] = {
     "crosspostRulesPreview": "automations.view",
     "crosspostItemsList": "automations.view",
     "crosspostItemsRetry": "automations.moderate",
+    # Autopublications
+    "autopubModulesList": "automations.view",
+    "autopubModulesPreview": "automations.view",
+    "autopubRulesList": "automations.view",
+    "autopubRulesCreate": "automations.manage",
+    "autopubRulesPatch": "automations.manage",
+    "autopubRulesDelete": "automations.manage",
+    "autopubRulesRun": "automations.manage",
     # BE-13 platform admin (users.platform_admin) — вне workspace RBAC
     "adminUsersSearch": None,
     "adminUsersGet": None,
@@ -342,6 +382,22 @@ IMPLEMENTED = {
     "vkConnectionResumePublications",
     "channelsConnectStart",
     "channelsConnectConfirm",
+    "vkToolsResolve",
+    "vkToolsJobsList",
+    "vkToolsJobGet",
+    "vkToolsJobCancel",
+    "vkToolsJobResume",
+    "vkToolsGroupsExport",
+    "vkToolsWallPreview",
+    "vkToolsWallDelete",
+    "vkToolsPhotoAlbums",
+    "vkToolsPhotosPreview",
+    "vkToolsPhotosDelete",
+    "vkToolsVideosPreview",
+    "vkToolsVideosDelete",
+    "vkToolsMembersPreview",
+    "vkToolsMembersCleanup",
+    "vkToolsCommunityAudit",
     "channelsConnectCallback",
     "channelsStoryConnectionGet",
     "channelsStoryConnectionStart",
@@ -359,6 +415,13 @@ IMPLEMENTED = {
     "hooksMax",
     "webhooksYookassa",
     "hooksTelegramNotify",
+    "webhooksVkBots",
+    "botsTypesList",
+    "botsConfigsList",
+    "botsConfigsCreate",
+    "botsConfigsPatch",
+    "botsConfigsDelete",
+    "botsConfigsLogs",
     "billingListPlans",
     "billingGetSubscription",
     "billingCheckout",
@@ -388,6 +451,7 @@ IMPLEMENTED = {
     "postsBulk",
     "postsBatch",
     "postsPreview",
+    "postsRewrite",
     "postsListPublications",
     "storiesBatch",
     "calendarList",
@@ -428,6 +492,7 @@ IMPLEMENTED = {
     "ingestRulesActivate",
     "ingestRulesPause",
     "ingestRulesResume",
+    "ingestRulesRateLimitResume",
     "ingestRulesArchive",
     "ingestRulesRun",
     "ingestRunsList",
@@ -440,6 +505,13 @@ IMPLEMENTED = {
     "ingestItemsExport",
     "ingestRulesCloneConfig",
     "ingestPreview",
+    "coversList",
+    "coversCreate",
+    "coversTemplates",
+    "coversPatch",
+    "coversDelete",
+    "coversPreview",
+    "coversPublish",
     "antispamRulesList",
     "antispamRulesCreate",
     "antispamRulesGet",
@@ -480,6 +552,13 @@ IMPLEMENTED = {
     "crosspostRulesPreview",
     "crosspostItemsList",
     "crosspostItemsRetry",
+    "autopubModulesList",
+    "autopubModulesPreview",
+    "autopubRulesList",
+    "autopubRulesCreate",
+    "autopubRulesPatch",
+    "autopubRulesDelete",
+    "autopubRulesRun",
     "billingChangePlan",
     "billingDeletePaymentMethod",
     "billingGetAutopay",
@@ -541,6 +620,9 @@ DESTRUCTIVE = {
     "ordInvoicesDelete",
     "billingDeletePaymentMethod",
     "antispamWordListsDelete",
+    "coversDelete",
+    "botsConfigsDelete",
+    "autopubRulesDelete",
 }
 
 WORKSPACE_QUERY_OPS = {
@@ -562,6 +644,7 @@ WORKSPACE_QUERY_OPS = {
     "billingDeletePaymentMethod",
     "billingGetWallet",
     "accountGet",
+    "botsConfigsList",
     "billingListPayments",
     "billingListTransactions",
     "billingRequestInvoice",
@@ -575,7 +658,7 @@ WORKSPACE_QUERY_OPS = {
     "notificationTelegramUnlink",
     "notificationWebPushSubscribe",
     "notificationWebPushUnsubscribe",
-    # postsPreview / postsBulk / postsBatch: no workspaceId query — tenant via body/resource id
+    # postsPreview / postsRewrite / postsBulk / postsBatch: no workspaceId query — tenant via body/resource id
     # notificationVapidPublicKey / notificationUnsubscribe: no workspace query
     "mediaCreateUpload",
     "mediaImportUrl",
@@ -590,6 +673,9 @@ WORKSPACE_QUERY_OPS = {
     "ordInnMemoryGet",
     "ingestPreview",
     "storiesBatch",
+    "coversList",
+    "coversTemplates",
+    "autopubRulesList",
 }
 
 # Extra query params beyond workspaceId (probe fixtures / required OpenAPI params).
@@ -656,6 +742,7 @@ def placeholders(path: str) -> dict[str, str]:
         "{inn}": ("inn", "7707083893"),
         "{invoiceId}": ("invoiceId", "{invoiceId}"),
         "{contractId}": ("contractId", "{contractId}"),
+        "{type}": ("type", "facts"),
         # Billing invoice PDF/act paths use generic {id}; probe resolves via {invoiceId}.
         "{id}": ("id", "{invoiceId}"),
     }
@@ -665,6 +752,15 @@ def placeholders(path: str) -> dict[str, str]:
     # Antispam rule IDs must not collide with grabber/crosspost {ruleId} fixtures.
     if "/antispam/" in path and "ruleId" in ph:
         ph["ruleId"] = "{antispamRuleId}"
+    # Cover builder paths use generic {id}; probe resolves via {coverId}, not invoice fixtures.
+    if path.startswith("/api/v1/covers/") and "id" in ph:
+        ph["id"] = "{coverId}"
+    # Bot config paths use generic {id}; probe resolves via {botConfigId}.
+    if "/bots/" in path and "id" in ph:
+        ph["id"] = "{botConfigId}"
+    # Autopub rule IDs use generic {id}; probe resolves via {autopubRuleId}.
+    if "/autopub/" in path and "id" in ph:
+        ph["id"] = "{autopubRuleId}"
     return ph
 
 

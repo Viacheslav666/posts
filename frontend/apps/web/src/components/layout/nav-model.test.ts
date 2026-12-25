@@ -67,6 +67,7 @@ describe('filterNav', () => {
     const ids = visible.map((item) => item.id);
     expect(ids).not.toContain('billing');
     expect(ids).not.toContain('scripts');
+    expect(ids).toContain('bots');
     expect(ids).not.toContain('inbox');
     expect(ids).toContain('messenger');
     expect(visible.find((item) => item.id === 'messenger')?.label).toBe('Сообщения сообществ');
@@ -75,7 +76,10 @@ describe('filterNav', () => {
     expect(ids.indexOf('dashboard')).toBeLessThan(ids.indexOf('analytics'));
     expect(ids.indexOf('automations')).toBeGreaterThan(ids.indexOf('analytics'));
     expect(visible.find((item) => item.id === 'automations')?.placement).toBe('bottom');
+    expect(visible.find((item) => item.id === 'tools')?.placement).toBe('bottom');
+    expect(visible.find((item) => item.id === 'tools')?.label).toBe('Полезные инструменты');
     expect(visible.find((item) => item.id === 'media')?.placement).toBe('bottom');
+    expect(visible.find((item) => item.id === 'covers')?.label).toBe('Конструктор обложек');
 
     const posts = visible.find((item) => item.id === 'posts');
     const childIds = posts?.children?.map((child) => child.id) ?? [];
@@ -95,6 +99,11 @@ describe('filterNav', () => {
     const automations = visible.find((item) => item.id === 'automations');
     const childIds = automations?.children?.map((child) => child.id) ?? [];
     expect(childIds).toContain('automations-grabber');
+    expect(visible.map((item) => item.id)).toContain('autopub');
+    expect(visible.find((item) => item.id === 'autopub')?.children?.map((child) => child.id)).toEqual([
+      'autopub-modules',
+      'autopub-communities',
+    ]);
     expect(childIds).not.toContain('automations-suggest');
     expect(childIds).not.toContain('automations-funnels');
   });

@@ -262,7 +262,7 @@ class VkSocialAdapterWireMockTest {
                 .satisfies(ex -> {
                     SocialApiException api = (SocialApiException) ex;
                     assertThat(api.errorClass()).isEqualTo(ErrorClass.RATE_LIMITED);
-                    assertThat(api.retryAfter()).contains(Duration.ofHours(1));
+                    assertThat(api.retryAfter()).contains(Duration.ofMinutes(15));
                 });
     }
 
@@ -294,7 +294,7 @@ class VkSocialAdapterWireMockTest {
                 .satisfies(ex -> {
                     SocialApiException api = (SocialApiException) ex;
                     assertThat(api.errorClass()).isEqualTo(ErrorClass.RATE_LIMITED);
-                    assertThat(api.retryAfter()).contains(Duration.ofMinutes(15));
+                    assertThat(api.retryAfter()).contains(Duration.ofHours(1));
                 });
     }
 

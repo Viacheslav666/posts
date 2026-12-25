@@ -11,6 +11,7 @@ import {
   FolderKanban,
   FolderOpen,
   GitBranch,
+  Image as ImageIcon,
   Inbox,
   LayoutDashboard,
   Megaphone,
@@ -22,8 +23,11 @@ import {
   UserRound,
   Star,
   Terminal,
+  Bot,
   Users,
   Workflow,
+  Repeat,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -66,18 +70,22 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   analytics: BarChart3,
   automations: Workflow,
   grabber: Workflow,
+  autopub: Repeat,
   suggest: MessageSquarePlus,
   antispam: Ban,
   crosspost: GitBranch,
   ord: BadgeCheck,
   scripts: Terminal,
+  bots: Bot,
   channels: Radio,
   media: FolderOpen,
+  covers: ImageIcon,
   projects: FolderKanban,
   team: Users,
   settings: Settings,
   account: UserRound,
   billing: CreditCard,
+  tools: Wrench,
 };
 
 type AppSidebarProps = {

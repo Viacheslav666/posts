@@ -13,7 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public class AutomationRuleClaimJdbc {
 
-    private static final String CLAIM_DUE =
+    static final String CLAIM_DUE =
             """
             WITH due AS (
               SELECT id
@@ -23,6 +23,7 @@ public class AutomationRuleClaimJdbc {
                 AND type IN ('grabber', 'rss')
                 AND next_run_at IS NOT NULL
                 AND next_run_at <= :now
+                AND (rate_limit_paused_until IS NULL OR rate_limit_paused_until <= :now)
                 AND NOT EXISTS (
                   SELECT 1 FROM grabber_runs gr
                   WHERE gr.rule_id = automation_rules.id
@@ -39,6 +40,16 @@ public class AutomationRuleClaimJdbc {
             WHERE r.id = due.id
             RETURNING r.id, r.workspace_id, r.type,
                       coalesce((r.config->>'scan_interval_minutes')::int, 180) AS scan_interval_minutes
+            """;
+
+    static final String CLEAR_EXPIRED_PAUSES =
+            """
+            UPDATE automation_rules
+            SET rate_limit_paused_until = NULL,
+                rate_limit_pause_reason = NULL,
+                updated_at = :now
+            WHERE rate_limit_paused_until IS NOT NULL
+              AND rate_limit_paused_until <= :now
             """;
 
     private final JdbcClient jdbcClient;
@@ -64,6 +75,18 @@ public class AutomationRuleClaimJdbc {
                         rs.getString("type"),
                         rs.getInt("scan_interval_minutes")))
                 .list();
+    }
+
+    /**
+     * Clears expired VK cooldown pauses so the next claim can resume polling. Consecutive hit
+     * counters stay until a successful scan.
+     */
+    @Transactional
+    public int clearExpiredRateLimitPauses(Instant now) {
+        return jdbcClient
+                .sql(CLEAR_EXPIRED_PAUSES)
+                .param("now", Timestamp.from(now))
+                .update();
     }
 
     public record DueAutomationRule(UUID ruleId, UUID workspaceId, String type, int scanIntervalMinutes) {}
