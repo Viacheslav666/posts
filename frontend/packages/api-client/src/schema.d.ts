@@ -2313,6 +2313,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/posts/rewrite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rewrite post text with the workspace AI provider
+         * @description Authenticated, workspace-scoped. Reuses GrabberRewriteProvider. When no AI key or provider is configured, returns ai_rewrite_unavailable without changing the post.
+         */
+        post: operations["postsRewrite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/posts/{postId}": {
         parameters: {
             query?: never;
@@ -4421,6 +4441,8 @@ export interface components {
             baseContent: components["schemas"]["PostContent"];
             /** @enum {string} */
             contentKind?: "post" | "story";
+            /** Format: date-time */
+            deleteTaskAt?: string;
             /** Format: uuid */
             projectId?: string;
             recurrence?: components["schemas"]["Recurrence"];
@@ -5612,6 +5634,11 @@ export interface components {
             contentKind?: "post" | "story";
             /** Format: date-time */
             createdAt?: string;
+            /**
+             * Format: date-time
+             * @description When set, the scheduled task is archived at this instant
+             */
+            deleteTaskAt?: string;
             /** Format: uuid */
             id?: string;
             /** Format: uuid */
@@ -6036,6 +6063,19 @@ export interface components {
             overdueCount?: number;
             /** Format: int32 */
             resumedCount?: number;
+        };
+        RewritePostRequest: {
+            /** @description Optional model id; default is the first enabled provider model */
+            model?: string;
+            text: string;
+            /** @description Optional rewrite tone: neutral, friendly, formal, selling */
+            tone?: string;
+            /** Format: uuid */
+            workspaceId: string;
+        };
+        RewritePostResponse: {
+            model?: string;
+            text?: string;
         };
         SchedulePostRequest: {
             recurrence?: components["schemas"]["Recurrence"];
@@ -6497,6 +6537,8 @@ export interface components {
                 [key: string]: Record<string, never>;
             };
             baseContent?: components["schemas"]["PostContent"];
+            /** Format: date-time */
+            deleteTaskAt?: string;
             /** Format: uuid */
             projectId?: string;
             recurrence?: components["schemas"]["Recurrence"];
@@ -19985,6 +20027,93 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PreviewResponse"];
+                };
+            };
+            /** @description Validation failed (`validation_failed`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unauthorized (`unauthorized`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not found or IDOR (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`, `idempotency_conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Stub — not implemented yet (BE-3) */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    postsRewrite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RewritePostRequest"];
+            };
+        };
+        responses: {
+            /** @description Rewritten text */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewritePostResponse"];
                 };
             };
             /** @description Validation failed (`validation_failed`) */

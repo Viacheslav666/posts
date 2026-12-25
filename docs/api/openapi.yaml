@@ -53,6 +53,7 @@ info:
     - story_batch_limit — batch exceeds posts.stories.batch_max (default 50)
     - post_batch_limit — batch exceeds posts.batch_max (default 50)
     - vk_string_attachment_invalid — string attachment token is not a valid VK attachment id
+    - ai_rewrite_unavailable — editor rewrite provider is disabled, unconfigured, or failed
     - vk_clips_unavailable — VK shortVideo / clips API not available for token or app
     - vk_birthdays_forbidden — groups.getMembers with bdate denied (missing rights)
     - platform_admin_required — /admin endpoints require users.platform_admin
@@ -10675,6 +10676,71 @@ paths:
       summary: Server-side render/validate a variant for a network
       tags:
       - Posts
+  /api/v1/posts/rewrite:
+    post:
+      description: "Authenticated, workspace-scoped. Reuses GrabberRewriteProvider.\
+        \ When no AI key or provider is configured, returns ai_rewrite_unavailable\
+        \ without changing the post."
+      operationId: postsRewrite
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RewritePostRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RewritePostResponse"
+          description: Rewritten text
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Rewrite post text with the workspace AI provider
+      tags:
+      - Posts
   /api/v1/posts/{postId}:
     delete:
       operationId: postsDelete
@@ -18161,6 +18227,9 @@ components:
           enum:
           - post
           - story
+        deleteTaskAt:
+          type: string
+          format: date-time
         projectId:
           type: string
           format: uuid
@@ -20328,6 +20397,10 @@ components:
         createdAt:
           type: string
           format: date-time
+        deleteTaskAt:
+          type: string
+          format: date-time
+          description: "When set, the scheduled task is archived at this instant"
         id:
           type: string
           format: uuid
@@ -21044,6 +21117,32 @@ components:
         resumedCount:
           type: integer
           format: int32
+    RewritePostRequest:
+      type: object
+      properties:
+        model:
+          type: string
+          description: Optional model id; default is the first enabled provider model
+        text:
+          type: string
+          maxLength: 20000
+          minLength: 0
+        tone:
+          type: string
+          description: "Optional rewrite tone: neutral, friendly, formal, selling"
+        workspaceId:
+          type: string
+          format: uuid
+      required:
+      - text
+      - workspaceId
+    RewritePostResponse:
+      type: object
+      properties:
+        model:
+          type: string
+        text:
+          type: string
     SchedulePostRequest:
       type: object
       properties:
@@ -21845,6 +21944,9 @@ components:
           description: "Deprecated: raw jsonb snapshot; prefer adMarking"
         baseContent:
           $ref: "#/components/schemas/PostContent"
+        deleteTaskAt:
+          type: string
+          format: date-time
         projectId:
           type: string
           format: uuid

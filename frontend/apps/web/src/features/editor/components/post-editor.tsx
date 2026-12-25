@@ -25,7 +25,10 @@ import {
   type AdFieldErrors,
   mapServerAdErrors,
 } from '@/features/ord/lib/ad-marking-validation';
-import { EditorMediaBlock } from '@/features/media/components/editor-media-block';
+import {
+  EditorMediaBlock,
+  type EditorMediaBlockHandle,
+} from '@/features/media/components/editor-media-block';
 import { PlanLimitPaywall } from '@/features/billing/components/plan-limit-paywall';
 import { isValidInn } from '@/shared/lib/inn';
 import { isBillingFrozen, isPlanLimitExceeded } from '@/shared/lib/errors';
@@ -70,14 +73,21 @@ import { validateRecurrenceTimes } from '../lib/recurrence-times';
 import { invalidVkStringAttachments } from '../lib/vk-string-attachments';
 import { createDefaultPostOptions } from '../model/defaults';
 import { loadDraft } from '../model/draft-db';
+import { textToDoc } from '../lib/post-to-draft';
 import { EMPTY_DOC, type EditorDraft, type EditorVariant } from '../model/types';
 
 import { AdMarkingForm } from './ad-marking-form';
+import {
+  AttachmentQuickToolbar,
+  focusEditorSection,
+  type AttachmentQuickAction,
+} from './attachment-quick-toolbar';
 import { AutosaveIndicator } from './autosave-indicator';
 import { ChannelPicker } from './channel-picker';
 import { PostOptionsPanel } from './post-options-panel';
+import { PostRewriteControls } from './post-rewrite-controls';
 import { PreviewPanel } from './preview-panel';
-import { TipTapEditor } from './tip-tap-editor';
+import { TipTapEditor, type TipTapEditorHandle } from './tip-tap-editor';
 import { ValidationPanel } from './validation-panel';
 import { VariantTabs } from './variant-tabs';
 import { VkStringAttachmentsField } from './vk-string-attachments-field';
@@ -87,6 +97,14 @@ type PostEditorProps = {
   draftId?: string;
   postId?: string;
 };
+
+function editingVariantDoc(draft: EditorDraft): TiptapNode | null {
+  if (draft.activeVariant === 'base') {
+    return draft.baseDoc;
+  }
+  const variant = draft.variants.find((item) => item.network === draft.activeVariant);
+  return variant?.overridden ? variant.doc : (draft.baseDoc ?? EMPTY_DOC);
+}
 
 function createDraft(workspaceId: string, draftId: string): EditorDraft {
   return {
@@ -207,6 +225,7 @@ function buildCreateRequest(
     recurrence: draft.options.recurrence,
     stopAt: draft.options.stopAt ?? undefined,
     removeAfterPublish: draft.options.removeAfterPublish,
+    deleteTaskAt: draft.options.deleteTaskAt ?? undefined,
     repost: draft.options.repost ?? undefined,
     contentKind: 'post',
     ad: draft.options.isAd,
@@ -229,6 +248,10 @@ export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorP
   const [showPaywall, setShowPaywall] = useState(false);
   const deleteAfterManualRef = useRef(false);
   const prevAdAutoRef = useRef(false);
+  const editorRef = useRef<TipTapEditorHandle>(null);
+  const mediaRef = useRef<EditorMediaBlockHandle>(null);
+  const rewriteUndoRef = useRef<{ html: string; doc: TiptapNode } | null>(null);
+  const [canUndoRewrite, setCanUndoRewrite] = useState(false);
   const capabilitiesQuery = useNetworkCapabilities();
   const { channels, isLoading: channelsLoading } = useWorkspaceChannels(workspaceId);
   const ordConnections = useOrdConnections(workspaceId, true);
@@ -514,6 +537,7 @@ export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorP
           recurrence: body.recurrence,
           stopAt: body.stopAt,
           removeAfterPublish: body.removeAfterPublish,
+          deleteTaskAt: body.deleteTaskAt,
           repost: body.repost,
           ad: body.ad,
           adMarking: body.adMarking,
@@ -732,9 +756,48 @@ export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorP
             }
           />
 
+          <div className="flex justify-end">
+            <PostRewriteControls
+              workspaceId={workspaceId}
+              text={stripTags(activeHtml)}
+              onRewritten={(text) => {
+                const doc = textToDoc(text);
+                const html = text;
+                rewriteUndoRef.current = {
+                  html: activeHtml,
+                  doc:
+                    draft.activeVariant === 'base'
+                      ? (draft.baseDoc ?? EMPTY_DOC)
+                      : (editingVariantDoc(draft) ?? EMPTY_DOC),
+                };
+                setCanUndoRewrite(true);
+                editorRef.current?.replaceContent(doc);
+                if (draft.activeVariant === 'base') {
+                  updateBase({ html, doc });
+                } else {
+                  updateVariantContent(draft.activeVariant as NetworkId, { html, doc });
+                }
+              }}
+              canUndo={canUndoRewrite}
+              onUndo={() => {
+                const previous = rewriteUndoRef.current;
+                if (!previous) return;
+                editorRef.current?.replaceContent(previous.doc);
+                if (draft.activeVariant === 'base') {
+                  updateBase(previous);
+                } else {
+                  updateVariantContent(draft.activeVariant as NetworkId, previous);
+                }
+                rewriteUndoRef.current = null;
+                setCanUndoRewrite(false);
+              }}
+            />
+          </div>
+
           {draft.activeVariant === 'base' ? (
             <TipTapEditor
               key={`base-${draft.id}`}
+              ref={editorRef}
               initialDoc={draft.baseDoc}
               placeholder={t('placeholder')}
               aria-label={t('editorLabel')}
@@ -785,6 +848,7 @@ export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorP
               </div>
               <TipTapEditor
                 key={`${draft.activeVariant}-${editingVariant?.overridden ? 'own' : 'base'}`}
+                ref={editorRef}
                 initialDoc={
                   editingVariant?.overridden
                     ? editingVariant.doc
@@ -845,7 +909,49 @@ export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorP
             </label>
           ) : null}
 
+          <AttachmentQuickToolbar
+            onAction={(action: AttachmentQuickAction) => {
+              if (action === 'photo') {
+                mediaRef.current?.openFilePicker('image/*');
+                return;
+              }
+              if (action === 'video') {
+                mediaRef.current?.openFilePicker('video/mp4,video/quicktime,.mp4,.mov');
+                return;
+              }
+              if (action === 'document') {
+                mediaRef.current?.openFilePicker('application/pdf,.pdf');
+                return;
+              }
+              if (action === 'audio') {
+                mediaRef.current?.openFilePicker('audio/mpeg,audio/mp4,.mp3,.m4a');
+                if (hasVkChannel) {
+                  focusEditorSection('editor-vk-string-attachments-input');
+                }
+                return;
+              }
+              if (action === 'poll') {
+                focusEditorSection('editor-poll');
+                return;
+              }
+              if (action === 'geo') {
+                focusEditorSection('editor-geo');
+                return;
+              }
+              if (action === 'copyright') {
+                focusEditorSection('editor-copyright-url');
+                return;
+              }
+              if (action === 'firstComment') {
+                focusEditorSection('editor-first-comment');
+                return;
+              }
+              focusEditorSection('editor-vk-string-attachments-input');
+            }}
+          />
+
           <EditorMediaBlock
+            ref={mediaRef}
             workspaceId={workspaceId}
             items={draft.media}
             selectedNetworks={selectedNetworks}

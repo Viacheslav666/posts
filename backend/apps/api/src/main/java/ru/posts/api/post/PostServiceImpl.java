@@ -248,6 +248,7 @@ public class PostServiceImpl implements PostService {
         post.setAdPayload(adPayload);
         post.setStopAt(request.stopAt());
         post.setRemoveAfterPublish(Boolean.TRUE.equals(request.removeAfterPublish()));
+        post.setDeleteTaskAt(request.deleteTaskAt());
         post.setTimezone(resolveTimezone(request.timezone()));
         post.setContentKind(
                 request.contentKind() == null ? "post" : request.contentKind().name());
@@ -343,6 +344,9 @@ public class PostServiceImpl implements PostService {
         }
         if (request.removeAfterPublish() != null) {
             post.setRemoveAfterPublish(request.removeAfterPublish());
+        }
+        if (request.deleteTaskAt() != null) {
+            post.setDeleteTaskAt(request.deleteTaskAt());
         }
         if (request.timezone() != null) {
             post.setTimezone(resolveTimezone(request.timezone()));
@@ -596,6 +600,7 @@ public class PostServiceImpl implements PostService {
         copy.setAdPayload(source.getAdPayload());
         copy.setStopAt(source.getStopAt());
         copy.setRemoveAfterPublish(source.isRemoveAfterPublish());
+        copy.setDeleteTaskAt(source.getDeleteTaskAt());
         copy.setContentKind(source.getContentKind());
         copy.setSourceType("manual");
         copy.setTimezone(source.getTimezone());
@@ -1289,6 +1294,7 @@ public class PostServiceImpl implements PostService {
                 post.getSourceRef(),
                 post.getStopAt(),
                 post.isRemoveAfterPublish(),
+                post.getDeleteTaskAt(),
                 post.getTimezone(),
                 post.getVersion(),
                 variantDtos,
@@ -1429,6 +1435,7 @@ public class PostServiceImpl implements PostService {
                         null,
                         null,
                         null,
+                        null,
                         request.timezone(),
                         PostDtos.ContentKind.post,
                         null,
@@ -1499,6 +1506,7 @@ public class PostServiceImpl implements PostService {
                         null,
                         null,
                         request.story() == null ? null : request.story().deleteAfterPublish(),
+                        null,
                         request.timezone(),
                         PostDtos.ContentKind.story,
                         request.story(),

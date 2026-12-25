@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import ru.posts.api.auth.ClientRequestContext;
 import ru.posts.api.error.NotImplementedException;
+import ru.posts.api.post.PostRewriteService;
 import ru.posts.api.post.PostService;
 import ru.posts.api.post.PublicationService;
 import ru.posts.api.web.dto.auth.AuthDtos;
@@ -19,6 +20,13 @@ import ru.posts.api.web.dto.post.PostDtos;
 @Configuration
 @Profile("openapi")
 public class OpenApiPostStubConfig {
+
+    @Bean
+    PostRewriteService postRewriteService() {
+        return (userId, request) -> {
+            throw new NotImplementedException("postsRewrite");
+        };
+    }
 
     @Bean
     PostService postService() {
