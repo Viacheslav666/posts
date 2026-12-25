@@ -35,7 +35,7 @@ import {
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useQuery } from '@tanstack/react-query';
 
@@ -129,7 +129,45 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [collapsed, setCollapsed] = useState(false);
+  const hoverCloseTimer = useRef<number | null>(null);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
   const iconOnly = mode === 'sidebar' && collapsed;
+  const accordion = !iconOnly;
+  const activeId = activeItemId(items, pathname);
+
+  const clearHoverClose = () => {
+    if (hoverCloseTimer.current != null) {
+      window.clearTimeout(hoverCloseTimer.current);
+      hoverCloseTimer.current = null;
+    }
+  };
+
+  const closeMenu = () => {
+    clearHoverClose();
+    setOpenId(null);
+    setAnchor(null);
+  };
+
+  const openFlyout = (id: string, nextAnchor: HTMLElement) => {
+    clearHoverClose();
+    setOpenId(id);
+    setAnchor(nextAnchor);
+  };
+
+  const scheduleFlyoutClose = () => {
+    clearHoverClose();
+    hoverCloseTimer.current = window.setTimeout(() => {
+      setOpenId(null);
+      setAnchor(null);
+      hoverCloseTimer.current = null;
+    }, 160);
+  };
+
+  const toggleAccordion = (id: string) => {
+    setAnchor(null);
+    setOpenId((current) => toggleOpenId(current, id));
+  };
 
   useEffect(() => {
     setFavorites(readFavorites());
@@ -139,9 +177,19 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
   }, [mode]);
 
   useEffect(() => {
-    setOpenId(null);
+    return () => clearHoverClose();
+  }, []);
+
+  useEffect(() => {
+    if (iconOnly) {
+      setOpenId(null);
+      setAnchor(null);
+      return;
+    }
+    const section = itemsRef.current.find((item) => item.id === activeId && (item.children?.length ?? 0) > 0);
+    setOpenId(section?.id ?? null);
     setAnchor(null);
-  }, [pathname]);
+  }, [activeId, iconOnly, pathname]);
 
   useEffect(() => {
     if (!openId) {
@@ -153,23 +201,26 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
         setAnchor(null);
       }
     };
+    document.addEventListener('keydown', onKey);
+    if (!iconOnly) {
+      return () => {
+        document.removeEventListener('keydown', onKey);
+      };
+    }
     const onPointer = (event: MouseEvent) => {
       const target = event.target as Element | null;
-      if (target?.closest('[data-nav-menu], [data-nav-chevron]')) {
+      if (target?.closest('[data-nav-menu], [data-nav-item]')) {
         return;
       }
       setOpenId(null);
       setAnchor(null);
     };
-    document.addEventListener('keydown', onKey);
     document.addEventListener('mousedown', onPointer);
     return () => {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('mousedown', onPointer);
     };
-  }, [openId]);
-
-  const activeId = activeItemId(items, pathname);
+  }, [iconOnly, openId]);
   const pinned = favorites
     .map((id) => items.find((item) => item.id === id))
     .filter((item): item is NavItem => item !== undefined && item.id !== 'dashboard');
@@ -182,11 +233,6 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
   const p2 = mainItems.filter((item) => item.priority === 'p2');
   const openItem = items.find((item) => item.id === openId);
 
-  const closeMenu = () => {
-    setOpenId(null);
-    setAnchor(null);
-  };
-
   const renderItem = (item: NavItem) => {
     const Icon = ICONS[item.icon];
     const active = item.id === activeId;
@@ -196,7 +242,23 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
     const pinnedOn = favorites.includes(item.id);
     const hasChildren = (item.children?.length ?? 0) > 0;
     return (
-      <div key={item.id} data-testid={item.testId}>
+      <div
+        key={item.id}
+        data-testid={item.testId}
+        data-nav-item
+        onMouseEnter={(event) => {
+          if (!iconOnly || !hasChildren) {
+            return;
+          }
+          openFlyout(item.id, event.currentTarget);
+        }}
+        onMouseLeave={() => {
+          if (!iconOnly || !hasChildren) {
+            return;
+          }
+          scheduleFlyoutClose();
+        }}
+      >
         <div
           className={cn(
             'flex h-8 items-center gap-0.5 rounded-md text-sm',
@@ -208,12 +270,30 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
             href={item.href}
             data-testid={`nav-item-${item.id}`}
             aria-current={active ? 'page' : undefined}
+            aria-expanded={hasChildren ? open : undefined}
             title={item.label}
             className={cn(
               'flex h-8 min-w-0 items-center rounded-md font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               iconOnly ? 'w-8 justify-center px-0' : 'flex-1 gap-2 px-2',
             )}
-            onClick={closeMenu}
+            onClick={(event) => {
+              if (!hasChildren) {
+                closeMenu();
+                return;
+              }
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+                return;
+              }
+              event.preventDefault();
+              if (iconOnly) {
+                const row = event.currentTarget.closest('[data-nav-item]');
+                if (row instanceof HTMLElement) {
+                  openFlyout(item.id, row);
+                }
+                return;
+              }
+              toggleAccordion(item.id);
+            }}
           >
             <Icon className="h-4 w-4 shrink-0" aria-hidden />
             {iconOnly ? <span className="sr-only">{item.label}</span> : <span className="truncate">{item.label}</span>}
@@ -244,83 +324,84 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
               data-nav-chevron
               data-testid={`nav-chevron-${item.id}`}
               className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              aria-haspopup="menu"
               aria-expanded={open}
-              aria-controls={open ? menuId : undefined}
+              aria-controls={menuId}
               aria-label={`Подпункты: ${item.label}`}
-              onClick={(event) => {
-                const row = event.currentTarget.parentElement;
-                if (!row) {
-                  return;
-                }
-                const next = toggleOpenId(openId, item.id);
-                setOpenId(next);
-                setAnchor(next ? row : null);
-              }}
+              onClick={() => toggleAccordion(item.id)}
               onKeyDown={(event) => {
                 if (event.key === 'ArrowDown' && !open) {
                   event.preventDefault();
-                  const row = event.currentTarget.parentElement;
-                  if (!row) {
-                    return;
-                  }
                   setOpenId(item.id);
-                  setAnchor(row);
+                  setAnchor(null);
                 }
               }}
             >
-              <ChevronRight
-                className={cn('h-4 w-4', mode === 'drawer' && open && 'rotate-90')}
-                aria-hidden
-              />
+              <ChevronRight className={cn('h-4 w-4 transition-transform', open && 'rotate-90')} aria-hidden />
             </button>
           ) : (
             <span className="inline-flex h-7 w-7 shrink-0" aria-hidden />
           )}
         </div>
-        {mode === 'drawer' && open && item.children ? (
-          <ul
-            id={menuId}
-            role="menu"
-            aria-label={item.label}
-            data-nav-menu
-            className="ml-4 border-l border-border py-1 pl-2"
-            onKeyDown={(event) => {
-              const links = event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]');
-              const current = Array.from(links).indexOf(document.activeElement as HTMLElement);
-              if (event.key === 'ArrowDown') {
-                event.preventDefault();
-                links[(current + 1) % links.length]?.focus();
-              } else if (event.key === 'ArrowUp') {
-                event.preventDefault();
-                links[(current - 1 + links.length) % links.length]?.focus();
-              } else if (event.key === 'Escape') {
-                event.preventDefault();
-                closeMenu();
-              }
-            }}
+        {accordion && hasChildren && item.children ? (
+          <div
+            className={cn(
+              'grid transition-[grid-template-rows] duration-200 ease-out',
+              open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
+            )}
           >
-            {item.children.map((child) => (
-              <li key={child.id}>
-                <Link
-                  href={child.href}
-                  role="menuitem"
-                  data-testid={`nav-child-${child.id}`}
-                  className="block rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={closeMenu}
-                >
-                  {child.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
+            <ul
+              id={menuId}
+              role="menu"
+              aria-label={item.label}
+              aria-hidden={!open}
+              inert={!open}
+              data-nav-menu={open ? '' : undefined}
+              data-testid={`nav-accordion-${item.id}`}
+              className="ml-4 overflow-hidden border-l border-border pl-2"
+              onKeyDown={(event) => {
+                const links = event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]');
+                const current = Array.from(links).indexOf(document.activeElement as HTMLElement);
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  links[(current + 1) % links.length]?.focus();
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  links[(current - 1 + links.length) % links.length]?.focus();
+                } else if (event.key === 'Escape') {
+                  event.preventDefault();
+                  closeMenu();
+                }
+              }}
+            >
+              {item.children.map((child) => {
+                const pathOnly = child.href.split(/[?#]/)[0] ?? child.href;
+                const current = pathname === pathOnly;
+                return (
+                  <li key={child.id} className={open ? 'py-0.5' : undefined}>
+                    <Link
+                      href={child.href}
+                      role="menuitem"
+                      tabIndex={open ? 0 : -1}
+                      data-testid={`nav-child-${child.id}`}
+                      className={cn(
+                        'block rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        current && 'bg-primary/10 text-primary',
+                      )}
+                    >
+                      {child.label}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         ) : null}
       </div>
     );
   };
 
   const openMenu: OpenMenu | null =
-    mode === 'sidebar' && openItem && anchor && openItem.children && openItem.children.length > 0
+    iconOnly && openItem && anchor && openItem.children && openItem.children.length > 0
       ? { id: openItem.id, anchor }
       : null;
 
@@ -455,6 +536,8 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
           anchor={openMenu.anchor}
           pathname={pathname}
           onClose={closeMenu}
+          onMouseEnter={clearHoverClose}
+          onMouseLeave={scheduleFlyoutClose}
         />
       ) : null}
     </aside>

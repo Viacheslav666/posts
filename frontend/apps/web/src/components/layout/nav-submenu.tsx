@@ -14,9 +14,20 @@ type NavSubmenuProps = {
   anchor: HTMLElement;
   pathname: string;
   onClose: () => void;
+  onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
 };
 
-export function NavSubmenu({ items, label, menuId, anchor, pathname, onClose }: NavSubmenuProps) {
+export function NavSubmenu({
+  items,
+  label,
+  menuId,
+  anchor,
+  pathname,
+  onClose,
+  onMouseEnter,
+  onMouseLeave,
+}: NavSubmenuProps) {
   const [placement, setPlacement] = useState(() =>
     placeMenu(anchor.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }, items.length),
   );
@@ -58,6 +69,8 @@ export function NavSubmenu({ items, label, menuId, anchor, pathname, onClose }: 
       data-testid={`nav-menu-${label}`}
       className="fixed z-50 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md"
       style={{ top: placement.top, left: placement.left, width: 240, maxHeight: placement.maxHeight }}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       onKeyDown={(event) => {
         if (event.key === 'ArrowDown') {
           event.preventDefault();

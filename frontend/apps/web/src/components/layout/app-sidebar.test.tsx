@@ -83,16 +83,20 @@ describe('AppSidebar', () => {
     window.localStorage.clear();
   });
 
-  it('opens one dropdown at a time and closes it on Escape', async () => {
+  it('opens one accordion at a time and closes it on Escape', async () => {
     const user = userEvent.setup();
     renderWithProviders(<AppSidebar workspaceId="ws" />);
 
-    await user.click(screen.getByTestId('nav-chevron-posts'));
     expect(screen.getByRole('menu', { name: 'Посты' })).toBeInTheDocument();
+    expect(screen.getByTestId('nav-accordion-posts')).toBeInTheDocument();
+    expect(screen.getByTestId('app-sidebar').querySelector('nav')).toContainElement(
+      screen.getByTestId('nav-child-posts-all'),
+    );
 
     await user.click(screen.getByTestId('nav-chevron-stories'));
     expect(screen.queryByRole('menu', { name: 'Посты' })).not.toBeInTheDocument();
     expect(screen.getByRole('menu', { name: 'Истории' })).toBeInTheDocument();
+    expect(screen.getByTestId('nav-chevron-stories').querySelector('svg')).toHaveClass('rotate-90');
 
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu', { name: 'Истории' })).not.toBeInTheDocument();
@@ -146,11 +150,9 @@ describe('AppSidebar', () => {
     granted.delete('billing.view');
     granted.delete('posts.create');
     granted.delete('posts.schedule');
-    const user = userEvent.setup();
     renderWithProviders(<AppSidebar workspaceId="ws" />);
 
     expect(screen.queryByTestId('nav-item-billing')).not.toBeInTheDocument();
-    await user.click(screen.getByTestId('nav-chevron-posts'));
     expect(screen.queryByRole('menuitem', { name: 'Создать пост' })).not.toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Черновики' })).toBeInTheDocument();
   });
@@ -186,6 +188,28 @@ describe('AppSidebar', () => {
     expect(dashboard.className).toBe(account.className);
     expect(screen.queryByTestId('nav-pin-dashboard')).not.toBeInTheDocument();
     expect(screen.getByTestId('nav-p0')).not.toContainElement(dashboard);
+  });
+
+  it('expands submenu items under the parent and keeps a flyout when the sidebar is collapsed', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<AppSidebar workspaceId="ws" />);
+
+    await user.click(screen.getByTestId('nav-item-stories'));
+    const storiesMenu = screen.getByRole('menu', { name: 'Истории' });
+    const storiesItem = screen.getByTestId('nav-item-stories');
+    expect(storiesItem.compareDocumentPosition(storiesMenu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId('app-sidebar')).toContainElement(storiesMenu);
+    expect(screen.queryByTestId('nav-menu-Истории')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('sidebar-collapse-toggle'));
+    expect(screen.queryByRole('menu', { name: 'Истории' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('nav-chevron-stories')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('nav-item-stories'));
+    const flyout = screen.getByTestId('nav-menu-Истории');
+    expect(flyout).toBeInTheDocument();
+    expect(screen.getByTestId('app-sidebar').contains(flyout)).toBe(false);
+    expect(screen.getByTestId('nav-child-stories-all')).toBeInTheDocument();
   });
 
   it('places the workspace switcher in the sidebar footer and keeps a compact icon when collapsed', async () => {
