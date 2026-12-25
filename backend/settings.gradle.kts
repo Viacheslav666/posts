@@ -42,6 +42,7 @@ include(
     "libs:social-max",
     "libs:social-inbound",
     "libs:antispam",
+    "libs:contests",
     "libs:vk-cover",
     "libs:crosspost",
     "libs:ord-api",

@@ -98,6 +98,7 @@ describe('AppSidebar', () => {
     expect(screen.queryByTestId('nav-quick-actions')).not.toBeInTheDocument();
     expect(screen.queryByText('Поиск')).not.toBeInTheDocument();
     expect(screen.getByTestId('nav-item-posts')).toBeInTheDocument();
+    expect(screen.getByTestId('nav-item-contests')).toBeInTheDocument();
     expect(screen.getByTestId('nav-item-channels')).toBeInTheDocument();
     expect(screen.getByTestId('nav-item-covers')).toBeInTheDocument();
     expect(screen.getByTestId('nav-bottom')).toContainElement(screen.getByTestId('nav-item-automations'));

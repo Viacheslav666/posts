@@ -805,6 +805,59 @@ endpoints:
   action: channels.view
   pathParams:
     channelId: '{channelId}'
+- operationId: contestsList
+  method: GET
+  path: /api/v1/contests
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  query:
+    workspaceId: '{workspaceId}'
+- operationId: contestsCreate
+  method: POST
+  path: /api/v1/contests
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+- operationId: contestsCatalog
+  method: GET
+  path: /api/v1/contests/catalog
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  query:
+    workspaceId: '{workspaceId}'
+- operationId: contestsPickWinner
+  method: POST
+  path: /api/v1/contests/pick-winner
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+- operationId: contestsDelete
+  method: DELETE
+  path: /api/v1/contests/{id}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{contestId}'
+  destructive: true
+- operationId: contestsPatch
+  method: PATCH
+  path: /api/v1/contests/{id}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{contestId}'
+- operationId: contestsAttempts
+  method: GET
+  path: /api/v1/contests/{id}/attempts
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  pathParams:
+    id: '{contestId}'
 - operationId: coversList
   method: GET
   path: /api/v1/covers
@@ -1630,6 +1683,11 @@ endpoints:
 - operationId: webhooksVkBots
   method: POST
   path: /api/v1/webhooks/vk-bots/{channelId}
+  implementedHint: true
+  rbac: none
+- operationId: webhooksVkContests
+  method: POST
+  path: /api/v1/webhooks/vk-contests/{channelId}
   implementedHint: true
   rbac: none
 - operationId: workspacesList

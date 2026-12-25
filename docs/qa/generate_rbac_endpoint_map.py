@@ -56,6 +56,7 @@ ACTION: dict[str, str | None] = {
     "hooksMax": None,
     "webhooksYookassa": None,
     "hooksTelegramNotify": None,
+    "webhooksVkContests": None,
     "webhooksVkBots": None,
     "botsTypesList": "automations.view",
     "botsConfigsList": "automations.view",
@@ -254,6 +255,14 @@ ACTION: dict[str, str | None] = {
     "antispamWordListsDelete": "automations.manage",
     "antispamLogList": "automations.view",
     "antispamLogRestore": "automations.moderate",
+    # VK contests
+    "contestsCatalog": "automations.view",
+    "contestsList": "automations.view",
+    "contestsCreate": "automations.manage",
+    "contestsPatch": "automations.manage",
+    "contestsDelete": "automations.manage",
+    "contestsAttempts": "automations.view",
+    "contestsPickWinner": "automations.manage",
     # BE-34 VK suggests
     "suggestSettingsList": "automations.view",
     "suggestSettingsCreate": "automations.manage",
@@ -415,6 +424,7 @@ IMPLEMENTED = {
     "hooksMax",
     "webhooksYookassa",
     "hooksTelegramNotify",
+    "webhooksVkContests",
     "webhooksVkBots",
     "botsTypesList",
     "botsConfigsList",
@@ -528,6 +538,13 @@ IMPLEMENTED = {
     "antispamWordListsDelete",
     "antispamLogList",
     "antispamLogRestore",
+    "contestsCatalog",
+    "contestsList",
+    "contestsCreate",
+    "contestsPatch",
+    "contestsDelete",
+    "contestsAttempts",
+    "contestsPickWinner",
     "suggestSettingsList",
     "suggestSettingsCreate",
     "suggestSettingsGet",
@@ -620,6 +637,7 @@ DESTRUCTIVE = {
     "ordInvoicesDelete",
     "billingDeletePaymentMethod",
     "antispamWordListsDelete",
+    "contestsDelete",
     "coversDelete",
     "botsConfigsDelete",
     "autopubRulesDelete",
@@ -673,6 +691,8 @@ WORKSPACE_QUERY_OPS = {
     "ordInnMemoryGet",
     "ingestPreview",
     "storiesBatch",
+    "contestsList",
+    "contestsCatalog",
     "coversList",
     "coversTemplates",
     "autopubRulesList",
@@ -749,6 +769,9 @@ def placeholders(path: str) -> dict[str, str]:
     for token, (key, value) in mapping.items():
         if token in path:
             ph[key] = value
+    # Contest paths use generic {id}; probe resolves via {contestId}.
+    if "/contests/" in path and "id" in ph:
+        ph["id"] = "{contestId}"
     # Antispam rule IDs must not collide with grabber/crosspost {ruleId} fixtures.
     if "/antispam/" in path and "ruleId" in ph:
         ph["ruleId"] = "{antispamRuleId}"

@@ -125,6 +125,9 @@ class RbacIdorMatrixIT {
     private ru.posts.persistence.jdbc.AntispamLogJdbc antispamLogJdbc;
 
     @Autowired
+    private ru.posts.persistence.repository.VkContestRepository contestRepository;
+
+    @Autowired
     private ru.posts.persistence.repository.VkCoverConfigRepository vkCoverConfigRepository;
 
     @Autowired
@@ -163,6 +166,7 @@ class RbacIdorMatrixIT {
                     antispamRuleRepository,
                     antispamWordListRepository,
                     antispamLogJdbc,
+                    contestRepository,
                     vkCoverConfigRepository,
                     vkBotConfigRepository,
                     autopubRuleRepository);
@@ -194,6 +198,8 @@ class RbacIdorMatrixIT {
                 || endpoint.path().contains("/autopub/rules/{id}")
                 || endpoint.path().contains("{itemId}")
                 || endpoint.path().contains("{invoiceId}")
+                || endpoint.path().contains("{contestId}")
+                || (endpoint.path().contains("/contests/") && endpoint.path().contains("{id}"))
                 || endpoint.path().contains("{listId}")
                 || endpoint.path().contains("{logId}")
                 || endpoint.path().contains("{settingsId}")
