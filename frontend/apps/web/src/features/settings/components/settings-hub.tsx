@@ -25,7 +25,7 @@ export function SettingsHub({ workspaceId }: SettingsHubProps) {
         {CARDS.map((card) => (
           <li key={card.key}>
             <Link
-              href={`/app/${workspaceId}/settings/${card.href}`}
+              href={`/app/${workspaceId}/account?tab=settings&section=${card.href}`}
               className="block rounded-md border border-border px-4 py-4 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <p className="font-medium text-foreground">{t(`hub.cards.${card.key}.title`)}</p>

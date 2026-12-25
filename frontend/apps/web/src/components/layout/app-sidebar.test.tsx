@@ -121,4 +121,12 @@ describe('AppSidebar', () => {
     expect(screen.getByRole('menuitem', { name: 'Сменить пространство' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Выйти' })).toBeInTheDocument();
   });
+
+  it('shows personal cabinet, full name and subscription status under the avatar', () => {
+    renderWithProviders(<AppSidebar workspaceId="ws" />);
+    expect(screen.getByTestId('sidebar-user-name')).toHaveTextContent('Никита Галкин');
+    expect(screen.getByTestId('nav-item-account')).toHaveAttribute('href', '/app/ws/account');
+    expect(screen.getByTestId('sidebar-subscription-status').textContent).toBeTruthy();
+    expect(screen.queryByTestId('nav-item-settings')).not.toBeInTheDocument();
+  });
 });

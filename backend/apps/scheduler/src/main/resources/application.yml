@@ -53,6 +53,8 @@ management:
         enabled: true
 
 posts:
+  admin:
+    user-ids: ${POSTS_ADMIN_USER_IDS:}
   grabber:
     multi-target-enabled: ${POSTS_GRABBER_MULTI_TARGET_ENABLED:true}
   social:

@@ -18,7 +18,8 @@ public final class AuthDtos {
             @NotBlank @Size(min = 10, max = 128) @Schema(example = "correct-horse-battery") String password,
             @NotBlank @Size(min = 1, max = 120) @Schema(example = "Иван Иванов") String name,
             @Schema(example = "Europe/Moscow") String timezone,
-            @Schema(example = "ru") String locale) {}
+            @Schema(example = "ru") String locale,
+            @Schema(description = "Optional referral code from /register?ref=") String referralCode) {}
 
     @Schema(name = "LoginRequest")
     public record LoginRequest(

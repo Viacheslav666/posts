@@ -18,6 +18,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import ru.posts.api.admin.ImpersonationGuard;
+import ru.posts.api.admin.ServiceAdminService;
 import ru.posts.api.channel.PlanLimits;
 import ru.posts.api.error.ApiException;
 import ru.posts.api.error.ProblemCodes;
@@ -89,6 +90,7 @@ public class BillingServiceImpl implements BillingService {
     private final YooKassaProperties yooKassaProperties;
     private final TransactionTemplate writeTx;
     private final ImpersonationGuard impersonationGuard;
+    private final ServiceAdminService serviceAdminService;
 
     public BillingServiceImpl(
             WorkspaceAccessService access,
@@ -112,7 +114,8 @@ public class BillingServiceImpl implements BillingService {
             YooKassaClient yooKassaClient,
             YooKassaProperties yooKassaProperties,
             PlatformTransactionManager transactionManager,
-            ImpersonationGuard impersonationGuard) {
+            ImpersonationGuard impersonationGuard,
+            ServiceAdminService serviceAdminService) {
         this.access = access;
         this.planRepository = planRepository;
         this.channelRepository = channelRepository;
@@ -135,6 +138,7 @@ public class BillingServiceImpl implements BillingService {
         this.yooKassaProperties = yooKassaProperties;
         this.writeTx = new TransactionTemplate(transactionManager);
         this.impersonationGuard = impersonationGuard;
+        this.serviceAdminService = serviceAdminService;
     }
 
     @Override
@@ -172,11 +176,16 @@ public class BillingServiceImpl implements BillingService {
                 ? null
                 : planRepository.findById(workspace.getPlanId()).orElse(null);
         long priceDay = plan == null ? 0L : plan.getPriceDayKopecks();
-        Integer days = resolveDaysRemaining(workspace, wallet.balanceKopecks(), priceDay);
+        boolean unlimited = serviceAdminService.workspaceHasUnlimitedAccess(workspace);
+        Integer days = unlimited ? null : resolveDaysRemaining(workspace, wallet.balanceKopecks(), priceDay);
         ApiEnums.BillingStatus status;
         try {
-            status = ApiEnums.BillingStatus.valueOf(workspace.getBillingStatus());
+            status = ApiEnums.BillingStatus.valueOf(
+                    unlimited || workspace.isPaidAccessEnabled() ? workspace.getBillingStatus() : "frozen");
         } catch (RuntimeException ex) {
+            status = ApiEnums.BillingStatus.active;
+        }
+        if (unlimited) {
             status = ApiEnums.BillingStatus.active;
         }
         return new BillingDtos.Wallet(

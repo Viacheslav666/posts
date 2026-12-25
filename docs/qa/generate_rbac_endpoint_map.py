@@ -41,6 +41,10 @@ ACTION: dict[str, str | None] = {
     "meRevokeOtherSessions": None,
     "meListSessions": None,
     "meRevokeSession": None,
+    "accountGet": None,
+    "accountPartnership": None,
+    "accountActivity": None,
+    "accountPaidAccess": None,
     "invitationsAccept": None,
     "invitationsPreview": None,
     "workspacesList": None,
@@ -256,6 +260,7 @@ ACTION: dict[str, str | None] = {
     "adminAnnouncementsCreate": None,
     "adminAnnouncementsUpdate": None,
     "adminAuditList": None,
+    "adminMembersList": None,
 }
 
 IMPLEMENTED = {
@@ -296,6 +301,10 @@ IMPLEMENTED = {
     "authRegister",
     "meDelete",
     "meGet",
+    "accountGet",
+    "accountPartnership",
+    "accountActivity",
+    "accountPaidAccess",
     "meUpdate",
     "meChangePassword",
     "meRevokeOtherSessions",
@@ -492,6 +501,7 @@ IMPLEMENTED = {
     "adminAnnouncementsCreate",
     "adminAnnouncementsUpdate",
     "adminAuditList",
+    "adminMembersList",
 }
 
 DESTRUCTIVE = {
@@ -527,6 +537,7 @@ WORKSPACE_QUERY_OPS = {
     "billingGetPaymentMethod",
     "billingDeletePaymentMethod",
     "billingGetWallet",
+    "accountGet",
     "billingListPayments",
     "billingListTransactions",
     "billingRequestInvoice",

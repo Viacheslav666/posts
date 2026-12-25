@@ -3,14 +3,14 @@
 import { cn } from '@posts/ui';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 
 const LINKS = [
-  { key: 'hub', href: '' },
-  { key: 'profile', href: '/profile' },
-  { key: 'notifications', href: '/notifications' },
-  { key: 'security', href: '/security' },
-  { key: 'workspace', href: '/workspace' },
+  { key: 'hub', section: '' },
+  { key: 'profile', section: 'profile' },
+  { key: 'notifications', section: 'notifications' },
+  { key: 'security', section: 'security' },
+  { key: 'workspace', section: 'workspace' },
 ] as const;
 
 type SettingsNavProps = {
@@ -19,17 +19,16 @@ type SettingsNavProps = {
 
 export function SettingsNav({ workspaceId }: SettingsNavProps) {
   const t = useTranslations('settings.nav');
-  const pathname = usePathname();
-  const base = `/app/${workspaceId}/settings`;
+  const searchParams = useSearchParams();
+  const section = searchParams.get('section') ?? '';
 
   return (
     <nav className="flex flex-wrap gap-1" aria-label={t('label')} data-testid="settings-nav">
       {LINKS.map((link) => {
-        const href = `${base}${link.href}`;
-        const isActive =
-          link.href === ''
-            ? pathname === base || pathname === `${base}/`
-            : pathname === href || pathname.startsWith(`${href}/`);
+        const href = link.section
+          ? `/app/${workspaceId}/account?tab=settings&section=${link.section}`
+          : `/app/${workspaceId}/account?tab=settings`;
+        const isActive = link.section === '' ? section === '' : section === link.section;
         return (
           <Link
             key={link.key}

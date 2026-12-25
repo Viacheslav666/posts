@@ -21,4 +21,10 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
             order by u.createdAt desc, u.id desc
             """)
     List<UserEntity> search(@Param("q") String q, @Param("platformAdmin") Boolean platformAdmin);
+
+    Optional<UserEntity> findByReferralCodeIgnoreCase(String referralCode);
+
+    Optional<UserEntity> findByCabinetId(Long cabinetId);
+
+    List<UserEntity> findByDeletedAtIsNullOrderByCreatedAtDesc();
 }

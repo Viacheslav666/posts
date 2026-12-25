@@ -198,6 +198,15 @@ final class RbacHttpProbeSupport {
         return performRaw(accessToken, endpoint, ids, scope);
     }
 
+    /** Service-admin members list is outside workspace RBAC; non-admins must get 403. */
+    int performAdminMembers(String accessToken) throws Exception {
+        MockHttpServletRequestBuilder req = get("/api/v1/admin/members");
+        if (accessToken != null) {
+            req.header("Authorization", "Bearer " + accessToken);
+        }
+        return mockMvc.perform(req).andReturn().getResponse().getStatus();
+    }
+
     private int performRaw(String accessToken, RbacEndpointMapLoader.Endpoint endpoint, EndpointIds ids, Scope scope)
             throws Exception {
         String path = resolvePath(endpoint, ids, scope);

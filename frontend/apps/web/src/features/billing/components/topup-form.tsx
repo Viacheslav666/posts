@@ -19,9 +19,10 @@ import {
 type TopupFormProps = {
   workspaceId: string;
   canManage?: boolean;
+  submitLabel?: string;
 };
 
-export function TopupForm({ workspaceId, canManage }: TopupFormProps) {
+export function TopupForm({ workspaceId, canManage, submitLabel }: TopupFormProps) {
   const t = useTranslations('billing.topup');
   const router = useRouter();
   const checkout = useCheckoutMutation(workspaceId);
@@ -124,7 +125,7 @@ export function TopupForm({ workspaceId, canManage }: TopupFormProps) {
           );
         }}
       >
-        {checkout.isPending ? t('pending') : t('submit')}
+        {checkout.isPending ? t('pending') : (submitLabel ?? t('submit'))}
       </Button>
     </section>
   );

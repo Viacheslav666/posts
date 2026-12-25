@@ -15,8 +15,10 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.posts.api.account.AccountService;
 import ru.posts.api.admin.FeatureFlagResolver;
 import ru.posts.api.admin.ImpersonationGuard;
+import ru.posts.api.admin.ServiceAdminService;
 import ru.posts.api.auth.crypto.SecretBox;
 import ru.posts.api.auth.mail.AuthMailSender;
 import ru.posts.api.auth.oauth.OAuthCodeExchange;
@@ -92,6 +94,8 @@ public class AuthServiceImpl implements AuthService {
     private final ImpersonationGuard impersonationGuard;
     private final FeatureFlagResolver featureFlagResolver;
     private final AnnouncementRepository announcementRepository;
+    private final ServiceAdminService serviceAdminService;
+    private final AccountService accountService;
 
     public AuthServiceImpl(
             UserRepository userRepository,
@@ -116,7 +120,9 @@ public class AuthServiceImpl implements AuthService {
             AuthTxHelper authTxHelper,
             ImpersonationGuard impersonationGuard,
             FeatureFlagResolver featureFlagResolver,
-            AnnouncementRepository announcementRepository) {
+            AnnouncementRepository announcementRepository,
+            ServiceAdminService serviceAdminService,
+            AccountService accountService) {
         this.userRepository = userRepository;
         this.userIdentityRepository = userIdentityRepository;
         this.sessionRepository = sessionRepository;
@@ -140,6 +146,8 @@ public class AuthServiceImpl implements AuthService {
         this.impersonationGuard = impersonationGuard;
         this.featureFlagResolver = featureFlagResolver;
         this.announcementRepository = announcementRepository;
+        this.serviceAdminService = serviceAdminService;
+        this.accountService = accountService;
     }
 
     @Override
@@ -163,6 +171,9 @@ public class AuthServiceImpl implements AuthService {
         user.setTimezone(blankToDefault(request.timezone(), "Europe/Moscow"));
         user.setLocale(blankToDefault(request.locale(), "ru"));
         user = userRepository.save(user);
+        userRepository.flush();
+        accountService.ensureReferralCode(user.getId());
+        accountService.attachReferral(user.getId(), request.referralCode());
         createPersonalWorkspace(user);
         issueEmailVerification(user);
         return new AuthDtos.MessageResponse(MSG_VERIFICATION_SENT);
@@ -361,6 +372,8 @@ public class AuthServiceImpl implements AuthService {
         user.setLocale("ru");
         applyAvatar(user, profile.raw());
         user = userRepository.save(user);
+        userRepository.flush();
+        accountService.ensureReferralCode(user.getId());
         createPersonalWorkspace(user);
         saveIdentity(user.getId(), providerKey, profile);
         return issueSession(user, ctx, providerKey);
@@ -742,6 +755,12 @@ public class AuthServiceImpl implements AuthService {
                 .map(a -> new UserDtos.AnnouncementBanner(
                         a.getId(), a.getTitle(), a.getBody(), a.getSeverity(), a.getEndsAt()))
                 .toList();
+        boolean serviceAdmin = serviceAdminService.isServiceAdmin(user);
+        String vkId = identities.stream()
+                .filter(identity -> "vk".equals(identity.getProvider()))
+                .map(UserIdentityEntity::getProviderUserId)
+                .findFirst()
+                .orElse(null);
         return new UserDtos.UserProfile(
                 user.getId(),
                 user.getEmail(),
@@ -754,10 +773,13 @@ public class AuthServiceImpl implements AuthService {
                 user.isTotpEnabled(),
                 user.getCreatedAt(),
                 memberships,
-                user.isPlatformAdmin(),
+                user.isPlatformAdmin() || serviceAdmin,
                 featureFlagResolver.globalFeatures(),
                 impersonation,
-                announcements);
+                announcements,
+                user.getCabinetId(),
+                vkId,
+                serviceAdmin);
     }
 
     private static String normalizeEmail(String email) {

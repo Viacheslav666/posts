@@ -4,6 +4,8 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import org.hibernate.annotations.Generated;
+import org.hibernate.generator.EventType;
 
 @Entity
 @Table(name = "users")
@@ -41,6 +43,16 @@ public class UserEntity extends BaseUuidEntity {
 
     @Column(name = "platform_admin", nullable = false)
     private boolean platformAdmin;
+
+    @Generated(event = EventType.INSERT)
+    @Column(name = "cabinet_id", unique = true, insertable = false)
+    private Long cabinetId;
+
+    @Column(name = "referral_code", unique = true, length = 32)
+    private String referralCode;
+
+    @Column(name = "last_activity_at")
+    private Instant lastActivityAt;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
@@ -137,6 +149,30 @@ public class UserEntity extends BaseUuidEntity {
 
     public void setPlatformAdmin(boolean platformAdmin) {
         this.platformAdmin = platformAdmin;
+    }
+
+    public Long getCabinetId() {
+        return cabinetId;
+    }
+
+    public void setCabinetId(Long cabinetId) {
+        this.cabinetId = cabinetId;
+    }
+
+    public String getReferralCode() {
+        return referralCode;
+    }
+
+    public void setReferralCode(String referralCode) {
+        this.referralCode = referralCode;
+    }
+
+    public Instant getLastActivityAt() {
+        return lastActivityAt;
+    }
+
+    public void setLastActivityAt(Instant lastActivityAt) {
+        this.lastActivityAt = lastActivityAt;
     }
 
     public Instant getCreatedAt() {

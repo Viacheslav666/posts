@@ -21,6 +21,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Personal cabinet overview */
+        get: operations["accountGet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Personal cabinet activity log */
+        get: operations["accountActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/paid-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Enable or disable paid access for a workspace */
+        post: operations["accountPaidAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/partnership": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Referral link and invited users */
+        get: operations["accountPartnership"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/announcements": {
         parameters: {
             query?: never;
@@ -84,6 +152,23 @@ export interface paths {
         get: operations["adminFeatureFlagsList"];
         /** Create or update a global feature flag */
         put: operations["adminFeatureFlagsUpsert"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Registered service members with KPI (service admin) */
+        get: operations["adminMembersList"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3360,6 +3445,82 @@ export interface components {
         AcceptInvitationRequest: {
             token: string;
         };
+        AccountActivityEntry: {
+            action?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            detail?: string;
+            /** Format: uuid */
+            id?: string;
+            ip?: string;
+            userAgent?: string;
+            /** Format: uuid */
+            workspaceId?: string;
+        };
+        AccountActivityPage: {
+            hasMore?: boolean;
+            items?: components["schemas"]["AccountActivityEntry"][];
+            nextCursor?: string;
+        };
+        AccountIdentity: {
+            /** Format: date-time */
+            linkedAt?: string;
+            provider?: string;
+            providerUserId?: string;
+        };
+        AccountInvitedUser: {
+            /** Format: int64 */
+            cabinetId?: number;
+            /** Format: date-time */
+            createdAt?: string;
+            name?: string;
+            /** Format: uuid */
+            userId?: string;
+        };
+        AccountOverview: {
+            /** Format: int64 */
+            cabinetId?: number;
+            email?: string;
+            identities?: components["schemas"]["AccountIdentity"][];
+            name?: string;
+            referralCode?: string;
+            referralUrl?: string;
+            serviceAdmin?: boolean;
+            subscription?: components["schemas"]["AccountSubscription"];
+            /** Format: uuid */
+            userId?: string;
+            vkId?: string;
+        };
+        AccountPartnership: {
+            /** Format: int64 */
+            earnedKopecks?: number;
+            invited?: components["schemas"]["AccountInvitedUser"][];
+            /** Format: int32 */
+            invitedCount?: number;
+            referralCode?: string;
+            referralUrl?: string;
+        };
+        AccountSubscription: {
+            /** Format: int64 */
+            balanceKopecks?: number;
+            billingStatus?: string;
+            /** Format: int32 */
+            daysRemaining?: number;
+            kind?: string;
+            label?: string;
+            /** Format: date-time */
+            lastChargeAt?: string;
+            /** Format: int64 */
+            lastChargeKopecks?: number;
+            paidAccessEnabled?: boolean;
+            /** Format: date */
+            paidUntil?: string;
+            planCode?: string;
+            planName?: string;
+            /** Format: int64 */
+            priceDayKopecks?: number;
+            unlimited?: boolean;
+        };
         /** @description Full advertiser / ORD marking block (feature spec §3.4, BE-25). Stored as posts.ad_payload jsonb. */
         AdMarking: {
             address?: string;
@@ -3603,6 +3764,44 @@ export interface components {
             kind?: string;
             /** Format: uuid */
             workspaceId?: string;
+        };
+        AdminMemberRow: {
+            /** Format: int64 */
+            balanceKopecks?: number;
+            /** Format: int64 */
+            cabinetId?: number;
+            /** Format: int32 */
+            channelCount?: number;
+            email?: string;
+            /** Format: date-time */
+            lastActivityAt?: string;
+            name?: string;
+            planCode?: string;
+            /** Format: date-time */
+            registeredAt?: string;
+            serviceAdmin?: boolean;
+            /** Format: int64 */
+            spentKopecks?: number;
+            status?: string;
+            /** Format: uuid */
+            userId?: string;
+            vkId?: string;
+        };
+        AdminMembersKpi: {
+            /** Format: int64 */
+            activeUsers?: number;
+            /** Format: int64 */
+            paidUsers?: number;
+            /** Format: int64 */
+            revenueKopecks?: number;
+            /** Format: int64 */
+            totalUsers?: number;
+        };
+        AdminMembersPage: {
+            items?: components["schemas"]["AdminMemberRow"][];
+            kpi?: components["schemas"]["AdminMembersKpi"];
+            /** Format: int32 */
+            total?: number;
         };
         AdminPlanUpsertRequest: {
             code: string;
@@ -5530,6 +5729,11 @@ export interface components {
              */
             vatRate: "without_vat" | "0" | "5" | "7" | "10" | "20" | "22";
         };
+        PaidAccessRequest: {
+            enabled?: boolean;
+            /** Format: uuid */
+            workspaceId: string;
+        };
         PasswordForgotRequest: {
             /** @example user@example.com */
             email: string;
@@ -5998,6 +6202,8 @@ export interface components {
             name: string;
             /** @example correct-horse-battery */
             password: string;
+            /** @description Optional referral code from /register?ref= */
+            referralCode?: string;
             /** @example Europe/Moscow */
             timezone?: string;
         };
@@ -6561,6 +6767,11 @@ export interface components {
             /** @description Active platform announcements (banners) */
             announcements?: components["schemas"]["AnnouncementBanner"][];
             avatarUrl?: string;
+            /**
+             * Format: int64
+             * @description Numeric personal cabinet id
+             */
+            cabinetId?: number;
             /** Format: date-time */
             createdAt?: string;
             /** @example local@posts.test */
@@ -6586,9 +6797,13 @@ export interface components {
             name?: string;
             /** @description Platform admin (E7 /admin); not a workspace role */
             platformAdmin?: boolean;
+            /** @description Service administrator (platform_admin or POSTS_ADMIN_USER_IDS) */
+            serviceAdmin?: boolean;
             /** @example Europe/Moscow */
             timezone?: string;
             totpEnabled?: boolean;
+            /** @description Linked VK user id when present */
+            vkId?: string;
         };
         ValidationIssue: {
             /** @example text.max_chars */
@@ -6747,6 +6962,348 @@ export interface operations {
                     "application/json": {
                         [key: string]: Record<string, never>;
                     };
+                };
+            };
+        };
+    };
+    accountGet: {
+        parameters: {
+            query: {
+                workspaceId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountOverview"];
+                };
+            };
+            /** @description Validation failed (`validation_failed`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unauthorized (`unauthorized`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not found or IDOR (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`, `idempotency_conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Stub — not implemented yet (BE-3) */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    accountActivity: {
+        parameters: {
+            query?: {
+                workspaceId?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountActivityPage"];
+                };
+            };
+            /** @description Validation failed (`validation_failed`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unauthorized (`unauthorized`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not found or IDOR (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`, `idempotency_conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Stub — not implemented yet (BE-3) */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    accountPaidAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaidAccessRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountSubscription"];
+                };
+            };
+            /** @description Validation failed (`validation_failed`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unauthorized (`unauthorized`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not found or IDOR (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`, `idempotency_conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Stub — not implemented yet (BE-3) */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    accountPartnership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountPartnership"];
+                };
+            };
+            /** @description Validation failed (`validation_failed`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unauthorized (`unauthorized`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not found or IDOR (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`, `idempotency_conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Stub — not implemented yet (BE-3) */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
         };
@@ -7222,6 +7779,93 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminFeatureFlag"];
+                };
+            };
+            /** @description Validation failed (`validation_failed`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unauthorized (`unauthorized`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not found or IDOR (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`, `idempotency_conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Stub — not implemented yet (BE-3) */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    adminMembersList: {
+        parameters: {
+            query?: {
+                q?: string;
+                sort?: string;
+                order?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMembersPage"];
                 };
             };
             /** @description Validation failed (`validation_failed`) */

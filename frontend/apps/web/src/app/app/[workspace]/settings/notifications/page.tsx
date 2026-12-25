@@ -1,12 +1,10 @@
-import { NotificationSettingsForm } from '@/features/notifications/components/notification-settings-form';
+import { redirect } from 'next/navigation';
 
 type NotificationSettingsRouteProps = {
   params: Promise<{ workspace: string }>;
 };
 
-export default async function NotificationSettingsRoute({
-  params,
-}: NotificationSettingsRouteProps) {
+export default async function NotificationSettingsRoute({ params }: NotificationSettingsRouteProps) {
   const { workspace } = await params;
-  return <NotificationSettingsForm workspaceId={workspace} />;
+  redirect(`/app/${workspace}/account?tab=settings&section=notifications`);
 }
