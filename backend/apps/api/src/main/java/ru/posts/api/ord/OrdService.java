@@ -76,4 +76,13 @@ public interface OrdService {
             String provider,
             String status,
             OrdDtos.OrdExportFormat format);
+
+    List<OrdDtos.OrdInnMemory> listInnMemory(UUID userId, UUID workspaceId);
+
+    OrdDtos.OrdInnMemory getInnMemory(UUID userId, UUID workspaceId, String inn);
+
+    OrdDtos.OrdInnMemory upsertInnMemory(
+            UUID userId, UUID workspaceId, OrdDtos.UpsertOrdInnMemoryRequest request, ClientRequestContext ctx);
+
+    void rememberInnMemory(UUID workspaceId, OrdDtos.AdMarking marking);
 }

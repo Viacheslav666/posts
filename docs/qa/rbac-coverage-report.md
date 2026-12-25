@@ -1,6 +1,6 @@
 # Отчёт покрытия роль × эндпоинт (QA-6)
 
-Обновлено: 2026-12-23. Генератор: `docs/qa/generate_rbac_coverage_report.py`.
+Обновлено: 2026-12-24. Генератор: `docs/qa/generate_rbac_coverage_report.py`.
 
 Источник прав: `docs/product/roles-permissions.yaml`. Карта: `docs/qa/rbac-endpoint-map.yaml`.
 
@@ -8,12 +8,12 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 230 |
-| В матрице RBAC | 168 |
+| OpenAPI operationId | 236 |
+| В матрице RBAC | 174 |
 | Вне RBAC (auth/me/public) | 62 |
 | Роли | 5 |
-| Ячейки роль×эндпоинт | 840 |
-| Реализованы (hint) | 167 |
+| Ячейки роль×эндпоинт | 870 |
+| Реализованы (hint) | 173 |
 | Stub / 501 (hint) | 1 — HTTP skip до реализации |
 
 ## Матрица (ожидание HTTP)
@@ -131,6 +131,7 @@
 | `postsOrdStatus` | `ord.view` | yes | A | A | A | A | A |
 | `postsPause` | `posts.bulk` | yes | A | A | A | D | D |
 | `postsListPublications` | `posts.view` | yes | A | A | A | A | A |
+| `postsPublishNow` | `posts.schedule` | yes | A | A | A | D | D |
 | `postsResume` | `posts.bulk` | yes | A | A | A | D | D |
 | `postsSchedule` | `posts.schedule` | yes | A | A | A | D | D |
 | `projectsDelete` | `projects.manage` | yes | A | A | D | D | D |
@@ -176,6 +177,11 @@
 | `ordContractorsUpdate` | `ord.contractors.manage` | yes | A | A | A | D | D |
 | `ordContractsList` | `ord.view` | yes | A | A | A | A | A |
 | `ordContractsCreate` | `ord.contractors.manage` | yes | A | A | A | D | D |
+| `ordDadataPartyLookup` | `ord.view` | yes | A | A | A | A | A |
+| `ordInnMemoryList` | `ord.view` | yes | A | A | A | A | A |
+| `ordInnMemoryUpsert` | `ord.view` | yes | A | A | A | A | A |
+| `ordInnMemoryGet` | `ord.view` | yes | A | A | A | A | A |
+| `ordMarkedPostsList` | `ord.view` | yes | A | A | A | A | A |
 | `ordReportsList` | `ord.view` | yes | A | A | A | A | A |
 | `ordReportsExport` | `ord.view` | yes | A | A | A | A | A |
 | `projectsList` | `projects.view` | yes | A | A | A | A | A |

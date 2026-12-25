@@ -139,6 +139,7 @@ import {
   type ConnectNetwork,
 } from './channel-store';
 import { antispamHandlers } from './antispam-store';
+import { communityMessagesHandlers } from './community-messages-store';
 import { crosspostHandlers } from './crosspost-store';
 import { vkToolsHandlers } from './vk-tools-store';
 import { eventSubscriptionHandlers } from './event-subscription-store';
@@ -192,7 +193,10 @@ import {
   listOrdContracts,
   listOrdMarkedPosts,
   listOrdReports,
+  getOrdInnMemory,
+  listOrdInnMemory,
   lookupOrdPartyByInn,
+  upsertOrdInnMemory,
   OKSM_DICTIONARY,
   registerCreative,
   runOrdReport,
@@ -1865,6 +1869,41 @@ export const handlers = [
     },
   ),
 
+  http.get('/api/v1/workspaces/:workspaceId/ord/inn-memory', ({ request, params }) => {
+    const workspaceId = String(params.workspaceId);
+    const deniedWs = requireWorkspaceAccess(request, workspaceId);
+    if (deniedWs) return deniedWs;
+    const denied = requirePermission(request, 'ord.view');
+    if (denied) return denied;
+    return HttpResponse.json(listOrdInnMemory(workspaceId));
+  }),
+
+  http.get('/api/v1/workspaces/:workspaceId/ord/inn-memory/:inn', ({ request, params }) => {
+    const workspaceId = String(params.workspaceId);
+    const deniedWs = requireWorkspaceAccess(request, workspaceId);
+    if (deniedWs) return deniedWs;
+    const denied = requirePermission(request, 'ord.view');
+    if (denied) return denied;
+    const row = getOrdInnMemory(workspaceId, String(params.inn));
+    if (!row) return new HttpResponse(null, { status: 404 });
+    return HttpResponse.json(row);
+  }),
+
+  http.put('/api/v1/workspaces/:workspaceId/ord/inn-memory', async ({ request, params }) => {
+    const workspaceId = String(params.workspaceId);
+    const deniedWs = requireWorkspaceAccess(request, workspaceId);
+    if (deniedWs) return deniedWs;
+    const denied = requirePermission(request, 'ord.view');
+    if (denied) return denied;
+    const body = (await request.json()) as {
+      inn: string;
+      advertiserName?: string;
+      orgType?: string;
+      kktuCodes?: string[];
+    };
+    return HttpResponse.json(upsertOrdInnMemory(workspaceId, body));
+  }),
+
   http.get('/api/v1/workspaces/:workspaceId/ord/dadata/party', ({ request, params }) => {
     const workspaceId = String(params.workspaceId);
     const deniedWs = requireWorkspaceAccess(request, workspaceId);
@@ -3432,4 +3471,5 @@ export const handlers = [
   ...antispamHandlers,
   ...crosspostHandlers,
   ...vkToolsHandlers,
+  ...communityMessagesHandlers,
 ];

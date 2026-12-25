@@ -294,6 +294,21 @@ export type VkToolsAlbumList = components['schemas']['VkToolsAlbumList'];
 export type VkToolsAuditResponse = components['schemas']['VkToolsAuditResponse'];
 export type VkToolsGroupExport = components['schemas']['VkToolsGroupExport'];
 export type VkToolsGroupExportItem = components['schemas']['VkToolsGroupExportItem'];
+export type CommunityMessageConnection = components['schemas']['CommunityMessageConnection'];
+export type CommunityMessageConnectionList = components['schemas']['CommunityMessageConnectionList'];
+export type ConnectCommunityMessagesRequest = components['schemas']['ConnectCommunityMessagesRequest'];
+export type CommunityMessagesOauthStartRequest =
+  components['schemas']['CommunityMessagesOauthStartRequest'];
+export type CommunityMessagesOauthStartResponse =
+  components['schemas']['CommunityMessagesOauthStartResponse'];
+export type CommunityMessagesOauthCallbackRequest =
+  components['schemas']['CommunityMessagesOauthCallbackRequest'];
+export type CommunityConversation = components['schemas']['CommunityConversation'];
+export type CommunityConversationList = components['schemas']['CommunityConversationList'];
+export type CommunityChatMessage = components['schemas']['CommunityChatMessage'];
+export type CommunityChatHistory = components['schemas']['CommunityChatHistory'];
+export type SendCommunityMessageRequest = components['schemas']['SendCommunityMessageRequest'];
+export type SendCommunityMessageResponse = components['schemas']['SendCommunityMessageResponse'];
 
 export type PostsApiClient = ReturnType<typeof createPostsApiClient>;
 

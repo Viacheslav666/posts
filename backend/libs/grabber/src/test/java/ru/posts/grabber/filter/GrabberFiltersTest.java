@@ -137,7 +137,11 @@ class GrabberFiltersTest {
                     "каталог «Путешествуем.РФ»",
                     "канал t.me/news",
                     "см. https://example.com/page",
-                    "читайте [vk.com/wall-1_2|тут]"
+                    "читайте [vk.com/wall-1_2|тут]",
+                    "для [club123|волонтёров культуры]",
+                    "автор [id123|Иван Иванов]",
+                    "паблик [public55|Новости]",
+                    "событие [event77|Слёт]"
                 })
         void excludeLinksDetectsBareAndIdnUrls(String text) {
             Map<String, Object> config =
