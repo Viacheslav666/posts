@@ -56,9 +56,7 @@ class ContentTransformerTest {
                 config,
                 MacroExpander.Context.of("n", "id", "wall-1_1"));
         assertThat(result.attachments()).extracting(a -> a.get("type")).doesNotContain(type);
-        if (!"link".equals(type)) {
-            assertThat(result.attachments()).extracting(a -> a.get("type")).contains("link");
-        }
+        assertThat(result.attachments()).extracting(a -> a.get("type")).doesNotContain("link");
     }
 
     @Test
@@ -259,6 +257,28 @@ class ContentTransformerTest {
         MacroExpander.Context ctx = MacroExpander.Context.of("Новости", "-1", "wall-1_2");
         ContentTransformer.TransformResult transformed = ContentTransformer.transform("Текст", List.of(), config, ctx);
         assertThat(transformed.text()).contains("https://vk.com/wall-1_2");
+    }
+
+    @Test
+    @DisplayName("copied post keeps only the source URL after leftover links are stripped")
+    void publishedTextKeepsOnlySourceUrl() {
+        Map<String, Object> config = GrabberConfigSupport.withDefaults(Map.of());
+        MacroExpander.Context ctx = MacroExpander.Context.of("Новости", "-123", "wall-123_9");
+        ContentTransformer.TransformResult transformed =
+                ContentTransformer.transform("Новость без чужих ссылок", List.of(Map.of("type", "photo")), config, ctx);
+        String published = ContentTransformer.withAttribution(
+                transformed.text(), config, "Новости района", "https://vk.com/wall-123_9");
+        assertThat(published).contains("Новость без чужих ссылок");
+        assertThat(published).contains("https://vk.com/wall-123_9");
+        assertThat(published.replace("https://vk.com/wall-123_9", "")).doesNotContain("http");
+
+        String leaked = ContentTransformer.withAttribution(
+                "Текст https://spam.example/x и [club1|Клуб]", config, "Новости района", "https://vk.com/wall-123_9");
+        assertThat(leaked).doesNotContain("spam.example");
+        assertThat(leaked).doesNotContain("[club1|");
+        assertThat(leaked).contains("Клуб");
+        assertThat(leaked).contains("https://vk.com/wall-123_9");
+        assertThat(leaked.replace("https://vk.com/wall-123_9", "")).doesNotContain("http");
     }
 
     @Test

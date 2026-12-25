@@ -103,7 +103,7 @@ class GrabberModeMatrixTest {
         assertThat(GrabberConfigSupport.maxAgeDays(config)).isEqualTo(60);
         assertThat(GrabberConfigSupport.targetMode(config)).isEqualTo("wall_now");
         assertThat(GrabberConfigSupport.notifyOnError(config)).isTrue();
-        assertThat(config.get("config_version")).isEqualTo(3);
+        assertThat(config.get("config_version")).isEqualTo(4);
     }
 
     @Test

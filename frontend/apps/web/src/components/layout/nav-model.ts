@@ -445,9 +445,16 @@ export function buildNav(workspaceId: string): NavItem[] {
       testId: 'nav-automations-grabber',
       synonyms: ['grabber', 'парсер', 'источники'],
       children: [
-        { id: 'grabber-sources', label: 'Источники', href: `${grabber}?tab=rules`, permission: 'automations.view' },
+        { id: 'grabber-sources', label: 'Источники', href: grabber, permission: 'automations.view' },
         { id: 'grabber-jobs', label: 'Задания', href: `${grabber}?tab=queue`, permission: 'automations.view' },
         { id: 'grabber-results', label: 'Результаты', href: `${grabber}?tab=queue`, permission: 'automations.view' },
+        {
+          id: 'grabber-archive',
+          label: 'Архив грабберов',
+          href: `${grabber}/archive`,
+          permission: 'automations.view',
+          synonyms: ['архив', 'удалённые грабберы'],
+        },
       ],
     },
     {

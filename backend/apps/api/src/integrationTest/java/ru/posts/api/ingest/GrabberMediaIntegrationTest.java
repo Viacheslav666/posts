@@ -343,6 +343,10 @@ class GrabberMediaIntegrationTest {
                                                 15,
                                                 "publishMode",
                                                 "auto",
+                                                "configVersion",
+                                                4,
+                                                "filters",
+                                                Map.of("exclude_links", false),
                                                 "transform",
                                                 transform)))))
                 .andExpect(status().isCreated())

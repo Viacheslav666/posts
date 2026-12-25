@@ -7,6 +7,7 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMoc
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -393,6 +394,49 @@ class GrabberIngestIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("active"))
                 .andExpect(jsonPath("$.nextRunAt").exists());
+    }
+
+    @Test
+    @DisplayName("archive hides a rule until restore; archived rules can be deleted")
+    void archiveRestoreAndDelete() throws Exception {
+        Fixture fx = bootstrap();
+        JsonNode rule = createRule(
+                fx,
+                Map.of(
+                        "type",
+                        "grabber",
+                        "name",
+                        "Archive",
+                        "targetChannelId",
+                        fx.channelId.toString(),
+                        "userResponsibilityAccepted",
+                        true,
+                        "activate",
+                        true,
+                        "config",
+                        Map.of("sourceIds", List.of("-123"), "scanIntervalMinutes", 15)));
+        UUID ruleId = UUID.fromString(rule.get("id").asText());
+        assertThat(rule.get("config").get("filters").get("exclude_links").asBoolean())
+                .isTrue();
+
+        mockMvc.perform(post("/api/v1/ingest/rules/" + ruleId + "/archive")
+                        .with(csrf())
+                        .header("Authorization", bearer(fx.token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("archived"));
+        mockMvc.perform(post("/api/v1/ingest/rules/" + ruleId + "/restore")
+                        .with(csrf())
+                        .header("Authorization", bearer(fx.token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("paused"));
+        mockMvc.perform(post("/api/v1/ingest/rules/" + ruleId + "/archive")
+                        .with(csrf())
+                        .header("Authorization", bearer(fx.token)))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/v1/ingest/rules/" + ruleId).with(csrf()).header("Authorization", bearer(fx.token)))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/ingest/rules/" + ruleId).header("Authorization", bearer(fx.token)))
+                .andExpect(status().isNotFound());
     }
 
     @Test

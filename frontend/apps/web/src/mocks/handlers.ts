@@ -151,6 +151,8 @@ import {
   activateRule,
   approveItem,
   archiveRule,
+  deleteArchivedRule,
+  restoreRule,
   bulkModerate,
   cloneRuleConfig,
   createRule,
@@ -2626,6 +2628,26 @@ export const handlers = [
     const result = archiveRule(String(params.ruleId));
     if (isGrabberError(result)) return grabberError(result);
     return HttpResponse.json(result);
+  }),
+
+  http.post('/api/v1/ingest/rules/:ruleId/restore', ({ request, params }) => {
+    const denied = requireBearer(request);
+    if (denied) return denied;
+    const deniedManage = requirePermission(request, 'automations.manage');
+    if (deniedManage) return deniedManage;
+    const result = restoreRule(String(params.ruleId));
+    if (isGrabberError(result)) return grabberError(result);
+    return HttpResponse.json(result);
+  }),
+
+  http.delete('/api/v1/ingest/rules/:ruleId', ({ request, params }) => {
+    const denied = requireBearer(request);
+    if (denied) return denied;
+    const deniedManage = requirePermission(request, 'automations.manage');
+    if (deniedManage) return deniedManage;
+    const result = deleteArchivedRule(String(params.ruleId));
+    if (isGrabberError(result)) return grabberError(result);
+    return new HttpResponse(null, { status: 204 });
   }),
 
   http.get('/api/v1/ingest/rules/:ruleId/runs', ({ request, params }) => {

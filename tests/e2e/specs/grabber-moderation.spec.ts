@@ -30,8 +30,9 @@ test.describe('Grabber moderation (FE-14 / TC-GRAB P0)', () => {
       test.skip(true, 'Auth session unavailable in this environment');
     }
 
+    await expect(page.getByTestId('grabber-kpi')).toBeVisible();
+    await page.getByTestId('grabber-tab-queue').click();
     await expect(grabber.queue()).toBeVisible();
-    await expect(page.getByTestId('grabber-tab-queue')).toHaveAttribute('data-state', 'active');
 
     const approve = grabber.approveButton(pendingItemId);
     if (await approve.isVisible().catch(() => false)) {

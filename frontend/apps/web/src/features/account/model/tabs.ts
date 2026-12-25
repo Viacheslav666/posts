@@ -14,6 +14,9 @@ export const ACCOUNT_TABS = [
 export type AccountTabId = (typeof ACCOUNT_TABS)[number]['id'];
 
 export function parseAccountTab(raw: string | null | undefined, isAdmin: boolean): AccountTabId {
+  if (raw === 'tariffs') {
+    return 'plans';
+  }
   const value = (raw ?? 'payments') as AccountTabId;
   if (value === 'admin' && !isAdmin) {
     return 'payments';

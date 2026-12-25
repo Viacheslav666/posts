@@ -6,6 +6,8 @@ export type SettingsSectionProps = HTMLAttributes<HTMLFieldSetElement> & {
   title: string;
   description?: string;
   children: ReactNode;
+  /** Grabber settings: larger centered titles and hints. */
+  centered?: boolean;
 };
 
 /**
@@ -16,6 +18,7 @@ export function SettingsSection({
   description,
   children,
   className,
+  centered = false,
   ...props
 }: SettingsSectionProps) {
   return (
@@ -23,8 +26,24 @@ export function SettingsSection({
       className={cn('space-y-3 rounded-md border border-border p-4', className)}
       {...props}
     >
-      <legend className="px-1 text-sm font-semibold text-foreground">{title}</legend>
-      {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
+      <legend
+        className={cn(
+          'px-1 font-semibold text-foreground',
+          centered ? 'w-full text-center text-lg' : 'text-sm',
+        )}
+      >
+        {title}
+      </legend>
+      {description ? (
+        <p
+          className={cn(
+            'text-muted-foreground',
+            centered ? 'text-center text-base font-semibold text-foreground' : 'text-xs',
+          )}
+        >
+          {description}
+        </p>
+      ) : null}
       <div className="space-y-3">{children}</div>
     </fieldset>
   );

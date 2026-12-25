@@ -417,6 +417,8 @@ posts-ingest
 | `POST` | `/api/v1/ingest/rules/{ruleId}/resume` | Снять паузу / auto_paused | `automations.manage` |
 | `POST` | `/api/v1/ingest/rules/{ruleId}/rate-limit-resume` | Снять паузу лимита VK API | `automations.manage` |
 | `POST` | `/api/v1/ingest/rules/{ruleId}/archive` | Архив | `automations.manage` |
+| `POST` | `/api/v1/ingest/rules/{ruleId}/restore` | Восстановить из архива в паузу | `automations.manage` |
+| `DELETE` | `/api/v1/ingest/rules/{ruleId}` | Удалить архивный граббер | `automations.manage` |
 | `POST` | `/api/v1/ingest/rules/{ruleId}/runs` | Ручной запуск (`Idempotency-Key`) | `automations.manage` |
 | `GET` | `/api/v1/ingest/rules/{ruleId}/runs` | История runs (cursor) | `automations.view` |
 | `GET` | `/api/v1/ingest/rules/{ruleId}/items` | История/очередь items (`status`, cursor) | `automations.view` |
