@@ -27605,13 +27605,20 @@ components:
         limit:
           type: integer
           format: int32
+          description: "Per-run item cap. Wall and photos: 1000, videos: 200, members:\
+            \ 500."
+          maximum: 1000
+          minimum: 1
         links:
           type: array
           items:
             type: string
+          maxItems: 1000
+          minItems: 0
         offset:
           type: integer
           format: int32
+          minimum: 0
         onlyReposts:
           type: boolean
         onlyWithLinks:

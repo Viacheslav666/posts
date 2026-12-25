@@ -19,6 +19,10 @@ class VkToolsRateLimiterTest {
         assertThat(sleeps.get(0)).isGreaterThan(0);
         limiter.backoff(0);
         assertThat(sleeps.get(sleeps.size() - 1)).isGreaterThanOrEqualTo(1000);
+        limiter.penalize("acc");
+        limiter.acquire("acc");
+        assertThat(limiter.extraIntervalMs("acc")).isGreaterThan(0);
+        assertThat(sleeps.get(sleeps.size() - 1)).isGreaterThanOrEqualTo(450);
     }
 
     @Test

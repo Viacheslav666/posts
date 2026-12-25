@@ -1,12 +1,17 @@
 package ru.posts.api.web.dto.tools;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import ru.posts.api.tools.VkToolsLimits;
 
 public final class VkToolsDtos {
 
@@ -34,11 +39,19 @@ public final class VkToolsDtos {
             Boolean onlyReposts,
             Boolean onlyWithLinks,
             String keyword,
-            Integer limit,
+            @Min(value = 1, message = "Лимит должен быть не меньше 1")
+                    @Max(
+                            value = VkToolsLimits.GLOBAL_ITEM_MAX,
+                            message = "Максимум 1000 за один запуск. Защита от капчи и лимитов VK.")
+                    @Schema(description = "Per-run item cap. Wall and photos: 1000, videos: 200, members: 500.")
+                    Integer limit,
             String albumId,
             String source,
-            List<String> links,
-            Integer offset,
+            @Size(
+                            max = VkToolsLimits.WALL_LINKS_MAX,
+                            message = "Максимум 1000 ссылок на посты за один запуск. Защита от капчи и лимитов VK.")
+                    List<String> links,
+            @Min(value = 0, message = "Отступ не может быть отрицательным") Integer offset,
             String authorFilter,
             List<String> attachmentTypes,
             Integer likesFrom,
@@ -66,7 +79,7 @@ public final class VkToolsDtos {
     public record PreviewItem(String id, String title, Instant date) {}
 
     @Schema(name = "VkToolsDeleteRequest")
-    public record DeleteRequest(@NotNull Boolean confirm, @NotNull Integer confirmCount, ScanFilters filters) {}
+    public record DeleteRequest(@NotNull Boolean confirm, @NotNull Integer confirmCount, @Valid ScanFilters filters) {}
 
     @Schema(name = "VkToolsJob")
     public record Job(

@@ -8282,7 +8282,10 @@ export interface components {
             likesViewsFrom?: number;
             /** Format: double */
             likesViewsTo?: number;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description Per-run item cap. Wall and photos: 1000, videos: 200, members: 500.
+             */
             limit?: number;
             links?: string[];
             /** Format: int32 */

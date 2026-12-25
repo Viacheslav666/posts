@@ -103,6 +103,10 @@ posts:
       page-size: 100
       worker-enabled: true
       max-backoff-attempts: 5
+      wall-delete-max: 1000
+      photos-delete-max: 1000
+      videos-delete-max: 200
+      members-cleanup-max: 500
   channels:
     social-base-url: ${POSTS_SOCIAL_BASE_URL:http://127.0.0.1:8090}
     social-public-base-url: ${POSTS_SOCIAL_PUBLIC_BASE_URL:}

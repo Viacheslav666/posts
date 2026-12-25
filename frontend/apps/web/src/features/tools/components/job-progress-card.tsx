@@ -13,8 +13,10 @@ type JobProgressCardProps = {
 };
 
 export function JobProgressCard({ job, canManage, onCancel, onResume }: JobProgressCardProps) {
-  const total = Math.max(job.matchedCount ?? 0, 1);
+  const matched = job.matchedCount ?? 0;
+  const total = Math.max(matched, 1);
   const processed = job.processedCount ?? 0;
+  const remaining = Math.max(matched - processed, 0);
   const percent = Math.min(100, Math.round((processed / total) * 100));
   const paused = job.status === 'paused_captcha' || job.status === 'paused_rate_limit';
   const active = job.status === 'queued' || job.status === 'running' || paused;
@@ -29,19 +31,23 @@ export function JobProgressCard({ job, canManage, onCancel, onResume }: JobProgr
           </p>
         </div>
         <p className="text-sm text-muted-foreground">
-          {processed} / {job.matchedCount ?? 0}
+          {processed} / {matched}
         </p>
       </div>
       <Progress value={percent} />
+      <p className="text-sm text-muted-foreground" data-testid="tools-job-partial">
+        Обработано: {processed}, удалено: {job.deletedCount ?? 0}, ошибок: {job.failedCount ?? 0}, осталось:{' '}
+        {remaining}
+      </p>
       {job.errorMessage ? (
         <p className="text-sm text-destructive" data-testid="tools-job-error">
           {job.errorMessage}
         </p>
       ) : null}
-      {job.status === 'paused_captcha' ? (
-        <p className="text-sm text-muted-foreground">
-          VK запросил капчу. Задача остановлена, чтобы не рисковать блокировкой аккаунта. Решите капчу во
-          ВКонтакте и возобновите задачу.
+      {paused ? (
+        <p className="text-sm text-muted-foreground" data-testid="tools-job-pause-hint">
+          Задача остановлена, чтобы не усиливать капчу или лимит VK. Сделайте паузу и продолжите с указанным
+          отступом или возобновите задачу.
         </p>
       ) : null}
       {canManage && active ? (
