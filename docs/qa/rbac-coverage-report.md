@@ -8,12 +8,12 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 299 |
-| В матрице RBAC | 230 |
+| OpenAPI operationId | 307 |
+| В матрице RBAC | 238 |
 | Вне RBAC (auth/me/public) | 69 |
 | Роли | 5 |
-| Ячейки роль×эндпоинт | 1150 |
-| Реализованы (hint) | 229 |
+| Ячейки роль×эндпоинт | 1190 |
+| Реализованы (hint) | 237 |
 | Stub / 501 (hint) | 1 — HTTP skip до реализации |
 
 ## Матрица (ожидание HTTP)
@@ -250,6 +250,14 @@
 | `vkToolsJobCancel` | `channels.manage` | yes | A | A | D | D | D |
 | `vkToolsJobResume` | `channels.manage` | yes | A | A | D | D | D |
 | `vkToolsResolve` | `channels.view` | yes | A | A | A | A | A |
+| `wallAuditCurrent` | `channels.view` | yes | A | A | A | A | A |
+| `wallAuditFindings` | `channels.view` | yes | A | A | A | A | A |
+| `wallAuditFindingsDelete` | `channels.manage` | yes | A | A | D | D | D |
+| `wallAuditFindingsHide` | `channels.manage` | yes | A | A | D | D | D |
+| `wallAuditPause` | `channels.manage` | yes | A | A | D | D | D |
+| `wallAuditResume` | `channels.manage` | yes | A | A | D | D | D |
+| `wallAuditStart` | `channels.manage` | yes | A | A | D | D | D |
+| `wallAuditStop` | `channels.manage` | yes | A | A | D | D | D |
 | `vkConnectionGet` | `channels.view` | yes | A | A | A | A | A |
 | `vkConnectionCheck` | `channels.manage` | yes | A | A | D | D | D |
 | `vkConnectionResumePublications` | `channels.manage` | yes | A | A | D | D | D |

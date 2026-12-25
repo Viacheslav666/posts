@@ -3,9 +3,12 @@ import { describe, expect, it } from 'vitest';
 import type { PermissionAction } from '@/shared/lib/permissions';
 
 import {
+  activeChildId,
+  activeItemId,
   buildNav,
   filterNav,
   formatBadge,
+  isNavHrefActive,
   placeMenu,
   searchNav,
   toggleOpenId,
@@ -145,5 +148,19 @@ describe('menu behaviour helpers', () => {
     expect(formatBadge(undefined)).toBeNull();
     expect(formatBadge(4)).toBe('4');
     expect(formatBadge(120)).toBe('99+');
+  });
+
+  it('highlights the current nested page and query filter', () => {
+    const items = filterNav(buildNav(WORKSPACE), access([...VIEWER, 'posts.create']));
+    expect(activeItemId(items, '/app/ws/tools/wall-audit/findings')).toBe('tools');
+    const tools = items.find((item) => item.id === 'tools');
+    expect(activeChildId(tools, '/app/ws/tools/wall-audit/findings')).toBe('tools-wall-audit-findings');
+    expect(activeChildId(tools, '/app/ws/tools/wall-audit')).toBe('tools-wall-audit');
+    expect(isNavHrefActive('/app/ws/posts?status=draft', '/app/ws/posts', 'status=draft')).toBe(true);
+    expect(isNavHrefActive('/app/ws/posts', '/app/ws/posts', 'status=draft')).toBe(true);
+    const posts = items.find((item) => item.id === 'posts');
+    expect(activeChildId(posts, '/app/ws/posts', 'status=draft')).toBe('posts-drafts');
+    expect(activeItemId(items, '/app/ws')).toBe('dashboard');
+    expect(activeItemId(items, '/app/ws/posts')).toBe('posts');
   });
 });

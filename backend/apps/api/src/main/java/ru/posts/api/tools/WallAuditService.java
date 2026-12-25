@@ -1,0 +1,330 @@
+package ru.posts.api.tools;
+
+import java.time.Instant;
+import java.time.YearMonth;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.context.annotation.Profile;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ru.posts.api.error.ApiException;
+import ru.posts.api.error.ProblemCodes;
+import ru.posts.api.web.dto.tools.WallAuditDtos;
+import ru.posts.api.workspace.WorkspaceAccessService;
+import ru.posts.persistence.entity.ChannelEntity;
+import ru.posts.persistence.entity.WallAuditFindingEntity;
+import ru.posts.persistence.entity.WallAuditJobEntity;
+import ru.posts.persistence.repository.ChannelRepository;
+import ru.posts.persistence.repository.WallAuditFindingRepository;
+import ru.posts.persistence.repository.WallAuditJobRepository;
+
+@Service
+@Profile("!openapi")
+public class WallAuditService {
+
+    static final List<String> OPEN_STATUSES =
+            List.of("queued", "running", "paused", "paused_rate_limit", "paused_captcha", "paused_daily_limit");
+    static final Set<Integer> DAILY_LIMITS = Set.of(100, 200, 500, 1000, 1500, 2000);
+
+    private final WorkspaceAccessService access;
+    private final ChannelRepository channelRepository;
+    private final WallAuditJobRepository jobRepository;
+    private final WallAuditFindingRepository findingRepository;
+
+    public WallAuditService(
+            WorkspaceAccessService access,
+            ChannelRepository channelRepository,
+            WallAuditJobRepository jobRepository,
+            WallAuditFindingRepository findingRepository) {
+        this.access = access;
+        this.channelRepository = channelRepository;
+        this.jobRepository = jobRepository;
+        this.findingRepository = findingRepository;
+    }
+
+    public WallAuditDtos.CurrentResponse current(UUID userId, UUID workspaceId) {
+        access.requirePermission(workspaceId, userId, "channels.view");
+        WallAuditDtos.Job job = jobRepository
+                .findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(workspaceId, OPEN_STATUSES)
+                .or(() -> jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(workspaceId).stream()
+                        .findFirst())
+                .map(this::toJob)
+                .orElse(null);
+        return new WallAuditDtos.CurrentResponse(job);
+    }
+
+    @Transactional
+    public WallAuditDtos.Job start(UUID userId, UUID workspaceId, WallAuditDtos.StartRequest request) {
+        access.requirePermission(workspaceId, userId, "channels.manage");
+        if (request == null || request.dailyLimit() == null || !DAILY_LIMITS.contains(request.dailyLimit())) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Выберите дневной лимит обхода");
+        }
+        String scope = request.scope() == null ? "all" : request.scope().trim().toLowerCase(Locale.ROOT);
+        if (!scope.equals("all") && !scope.equals("selected")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Укажите охват сообществ");
+        }
+        List<String> words = WallAuditMatcher.parseTriggerWords(request.triggerWords());
+        boolean searchAds = Boolean.TRUE.equals(request.searchAds());
+        if (words.isEmpty() && !searchAds) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    ProblemCodes.VALIDATION_FAILED,
+                    "Укажите триггерные слова или включите поиск рекламных постов");
+        }
+        jobRepository
+                .findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(workspaceId, OPEN_STATUSES)
+                .ifPresent(open -> {
+                    throw new ApiException(
+                            HttpStatus.CONFLICT,
+                            ProblemCodes.CONFLICT,
+                            "Обход уже запущен. Остановите текущую задачу перед новым запуском.");
+                });
+        List<ChannelEntity> channels = resolveChannels(workspaceId, scope, request.channelIds());
+        if (channels.isEmpty()) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Нет подключённых сообществ VK для обхода");
+        }
+        WallAuditJobEntity job = new WallAuditJobEntity();
+        job.setWorkspaceId(workspaceId);
+        job.setCreatedBy(userId);
+        job.setStatus("queued");
+        job.setScope(scope);
+        job.setChannelIds(
+                channels.stream().map(channel -> channel.getId().toString()).toList());
+        job.setTriggerWords(words);
+        job.setSearchAds(searchAds);
+        job.setDailyLimit(request.dailyLimit());
+        job.setCommunitiesTotal(channels.size());
+        job.setCreatedAt(Instant.now());
+        job.setUpdatedAt(Instant.now());
+        return toJob(jobRepository.save(job));
+    }
+
+    @Transactional
+    public WallAuditDtos.Job pause(UUID userId, UUID workspaceId) {
+        access.requirePermission(workspaceId, userId, "channels.manage");
+        WallAuditJobEntity job = requireOpen(workspaceId);
+        job.setPauseRequested(true);
+        if ("queued".equals(job.getStatus()) || job.getStatus().startsWith("paused")) {
+            job.setStatus("paused");
+            job.setErrorMessage("Обход поставлен на паузу");
+        }
+        job.setUpdatedAt(Instant.now());
+        return toJob(jobRepository.save(job));
+    }
+
+    @Transactional
+    public WallAuditDtos.Job resume(UUID userId, UUID workspaceId) {
+        access.requirePermission(workspaceId, userId, "channels.manage");
+        WallAuditJobEntity job = requireOpen(workspaceId);
+        if (!job.getStatus().startsWith("paused")) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "Возобновить можно только приостановленный обход");
+        }
+        job.setStatus("queued");
+        job.setPauseRequested(false);
+        job.setErrorCode(null);
+        job.setErrorMessage(null);
+        job.setUpdatedAt(Instant.now());
+        return toJob(jobRepository.save(job));
+    }
+
+    @Transactional
+    public WallAuditDtos.Job stop(UUID userId, UUID workspaceId) {
+        access.requirePermission(workspaceId, userId, "channels.manage");
+        WallAuditJobEntity job = requireOpen(workspaceId);
+        job.setCancelRequested(true);
+        if ("queued".equals(job.getStatus()) || job.getStatus().startsWith("paused")) {
+            job.setStatus("cancelled");
+            job.setFinishedAt(Instant.now());
+        }
+        job.setUpdatedAt(Instant.now());
+        return toJob(jobRepository.save(job));
+    }
+
+    public WallAuditDtos.FindingList findings(
+            UUID userId, UUID workspaceId, String month, String sort, Integer limit, Integer offset) {
+        access.requirePermission(workspaceId, userId, "channels.view");
+        Instant from = Instant.EPOCH;
+        Instant to = Instant.parse("9999-12-31T00:00:00Z");
+        if (month != null && !month.isBlank() && !"all".equals(month)) {
+            YearMonth yearMonth = YearMonth.parse(month);
+            from = yearMonth.atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC);
+            to = yearMonth.plusMonths(1).atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC);
+        }
+        int size = limit == null ? 100 : Math.min(Math.max(limit, 1), 300);
+        int skip = offset == null ? 0 : Math.max(offset, 0);
+        Sort order = "oldest".equals(sort)
+                ? Sort.by("postedAt").ascending()
+                : Sort.by("postedAt").descending();
+        List<WallAuditFindingEntity> rows =
+                findingRepository.search(workspaceId, "pending", from, to, PageRequest.of(skip / size, size, order));
+        long total = findingRepository.countSearch(workspaceId, "pending", from, to);
+        return new WallAuditDtos.FindingList(rows.stream().map(this::toFinding).toList(), total, months(workspaceId));
+    }
+
+    @Transactional
+    public WallAuditDtos.ActionResponse hide(UUID userId, UUID workspaceId, WallAuditDtos.FindingIdsRequest request) {
+        access.requirePermission(workspaceId, userId, "channels.manage");
+        int updated = 0;
+        for (WallAuditFindingEntity finding : resolveFindings(workspaceId, request, false)) {
+            if (!"pending".equals(finding.getStatus())) {
+                continue;
+            }
+            finding.setStatus("hidden");
+            finding.setUpdatedAt(Instant.now());
+            findingRepository.save(finding);
+            updated++;
+        }
+        return new WallAuditDtos.ActionResponse(
+                updated, current(userId, workspaceId).job());
+    }
+
+    @Transactional
+    public WallAuditDtos.ActionResponse queueDelete(
+            UUID userId, UUID workspaceId, WallAuditDtos.FindingIdsRequest request) {
+        access.requirePermission(workspaceId, userId, "channels.manage");
+        if (request == null || !Boolean.TRUE.equals(request.confirm())) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Подтвердите удаление постов");
+        }
+        boolean skipAds = Boolean.TRUE.equals(request.skipAds());
+        int updated = 0;
+        List<String> queued = new ArrayList<>();
+        for (WallAuditFindingEntity finding : resolveFindings(workspaceId, request, true)) {
+            if (!"pending".equals(finding.getStatus())) {
+                continue;
+            }
+            if (skipAds && finding.isAd()) {
+                continue;
+            }
+            finding.setStatus("delete_queued");
+            finding.setUpdatedAt(Instant.now());
+            findingRepository.save(finding);
+            queued.add(finding.getId().toString());
+            updated++;
+        }
+        WallAuditJobEntity job = jobRepository
+                .findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(workspaceId, OPEN_STATUSES)
+                .or(() -> jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(workspaceId).stream()
+                        .findFirst())
+                .orElse(null);
+        if (job != null && updated > 0) {
+            job.setDeleteRequested(true);
+            job.setDeleteSkipAds(skipAds);
+            List<String> ids = new ArrayList<>(job.getDeleteFindingIds());
+            ids.addAll(queued);
+            job.setDeleteFindingIds(ids);
+            job.setUpdatedAt(Instant.now());
+            jobRepository.save(job);
+        }
+        return new WallAuditDtos.ActionResponse(updated, job == null ? null : toJob(job));
+    }
+
+    List<ChannelEntity> resolveChannels(UUID workspaceId, String scope, List<UUID> selected) {
+        List<ChannelEntity> vk = new ArrayList<>();
+        for (ChannelEntity channel : channelRepository.findByWorkspaceIdAndDeletedAtIsNull(workspaceId)) {
+            if (!"vk".equals(channel.getNetwork()) || "profile".equals(channel.getType())) {
+                continue;
+            }
+            vk.add(channel);
+        }
+        if ("all".equals(scope)) {
+            return vk;
+        }
+        Set<UUID> wanted = selected == null ? Set.of() : new LinkedHashSet<>(selected);
+        return vk.stream().filter(channel -> wanted.contains(channel.getId())).toList();
+    }
+
+    private List<WallAuditFindingEntity> resolveFindings(
+            UUID workspaceId, WallAuditDtos.FindingIdsRequest request, boolean allowAll) {
+        if (request != null && Boolean.TRUE.equals(request.allActive()) && allowAll) {
+            return findingRepository.search(
+                    workspaceId,
+                    "pending",
+                    Instant.EPOCH,
+                    Instant.parse("9999-12-31T00:00:00Z"),
+                    PageRequest.of(0, 5000));
+        }
+        List<UUID> ids = request == null || request.ids() == null ? List.of() : request.ids();
+        if (ids.isEmpty() && allowAll && request != null && Boolean.TRUE.equals(request.skipAds())) {
+            return findingRepository.search(
+                    workspaceId,
+                    "pending",
+                    Instant.EPOCH,
+                    Instant.parse("9999-12-31T00:00:00Z"),
+                    PageRequest.of(0, 5000));
+        }
+        if (ids.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Выберите посты");
+        }
+        return findingRepository.findByWorkspaceIdAndIdIn(workspaceId, ids);
+    }
+
+    private WallAuditJobEntity requireOpen(UUID workspaceId) {
+        return jobRepository
+                .findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(workspaceId, OPEN_STATUSES)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Обход не найден"));
+    }
+
+    private List<String> months(UUID workspaceId) {
+        LinkedHashSet<String> months = new LinkedHashSet<>();
+        findingRepository.postedAtForStatus(workspaceId, "pending").stream()
+                .sorted((a, b) -> b.compareTo(a))
+                .forEach(instant -> months.add(
+                        YearMonth.from(instant.atZone(ZoneOffset.UTC)).toString()));
+        return new ArrayList<>(months);
+    }
+
+    WallAuditDtos.Job toJob(WallAuditJobEntity job) {
+        List<UUID> channelIds =
+                job.getChannelIds().stream().map(UUID::fromString).toList();
+        int pending = (int) findingRepository.countByWorkspaceIdAndStatus(job.getWorkspaceId(), "pending");
+        return new WallAuditDtos.Job(
+                job.getId(),
+                job.getWorkspaceId(),
+                job.getStatus(),
+                job.getScope(),
+                channelIds,
+                job.getTriggerWords(),
+                job.isSearchAds(),
+                job.getDailyLimit(),
+                job.getCommunitiesTotal(),
+                job.getCommunitiesChecked(),
+                job.getCommunitiesCheckedToday(),
+                job.getFindingsCount(),
+                pending,
+                job.isCancelRequested(),
+                job.isPauseRequested(),
+                job.isDeleteRequested(),
+                job.getErrorCode(),
+                job.getErrorMessage(),
+                job.getCreatedAt(),
+                job.getStartedAt(),
+                job.getFinishedAt());
+    }
+
+    private WallAuditDtos.Finding toFinding(WallAuditFindingEntity finding) {
+        return new WallAuditDtos.Finding(
+                finding.getId(),
+                finding.getChannelId(),
+                finding.getCommunityTitle(),
+                finding.getCommunityUrl(),
+                finding.getPostUrl(),
+                finding.getPostText(),
+                finding.getTriggerWord(),
+                finding.isAd(),
+                finding.getErid(),
+                finding.getPostedAt(),
+                finding.getStatus());
+    }
+}

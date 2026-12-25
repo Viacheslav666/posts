@@ -146,6 +146,7 @@ import { autopubHandlers } from './autopub-store';
 import { communityMessagesHandlers } from './community-messages-store';
 import { crosspostHandlers } from './crosspost-store';
 import { vkToolsHandlers } from './vk-tools-store';
+import { wallAuditHandlers } from './wall-audit-store';
 import { eventSubscriptionHandlers } from './event-subscription-store';
 import {
   activateRule,
@@ -3664,5 +3665,6 @@ export const handlers = [
   ...botsHandlers,
   ...autopubHandlers,
   ...vkToolsHandlers,
+  ...wallAuditHandlers,
   ...communityMessagesHandlers,
 ];

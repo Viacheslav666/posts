@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { placeMenu, type NavNode } from './nav-model';
+import { isNavHrefActive, placeMenu, type NavNode } from './nav-model';
 
 type NavSubmenuProps = {
   items: NavNode[];
@@ -13,10 +13,11 @@ type NavSubmenuProps = {
   menuId: string;
   anchor: HTMLElement;
   pathname: string;
+  search?: string;
   onClose: () => void;
 };
 
-export function NavSubmenu({ items, label, menuId, anchor, pathname, onClose }: NavSubmenuProps) {
+export function NavSubmenu({ items, label, menuId, anchor, pathname, search = '', onClose }: NavSubmenuProps) {
   const [placement, setPlacement] = useState(() =>
     placeMenu(anchor.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }, items.length),
   );
@@ -78,8 +79,7 @@ export function NavSubmenu({ items, label, menuId, anchor, pathname, onClose }: 
       }}
     >
       {items.map((item, itemIndex) => {
-        const pathOnly = item.href.split(/[?#]/)[0] ?? item.href;
-        const current = pathname === pathOnly;
+        const current = isNavHrefActive(item.href, pathname, search);
         return (
           <Link
             key={item.id}
@@ -90,9 +90,10 @@ export function NavSubmenu({ items, label, menuId, anchor, pathname, onClose }: 
             role="menuitem"
             tabIndex={itemIndex === index ? 0 : -1}
             data-testid={`nav-child-${item.id}`}
+            aria-current={current ? 'page' : undefined}
             className={cn(
               'block rounded-sm px-2 py-1.5 text-sm text-popover-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              current && 'bg-primary/10 text-primary',
+              current && 'bg-primary/10 font-medium text-primary',
             )}
             onClick={onClose}
           >

@@ -10,6 +10,7 @@ const granted = new Set<string>();
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/app/ws/posts',
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
   useParams: () => ({ workspace: 'ws' }),
 }));
@@ -105,6 +106,16 @@ describe('AppSidebar', () => {
     expect(screen.getByTestId('nav-bottom')).toContainElement(screen.getByTestId('nav-item-tools'));
     expect(screen.getByTestId('nav-bottom')).toContainElement(screen.getByTestId('nav-item-media'));
     expect(screen.getByTestId('nav-item-tools')).toHaveTextContent('Полезные инструменты');
+    expect(screen.getByTestId('nav-item-posts')).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('marks the current nested tools page in the section menu', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<AppSidebar workspaceId="ws" />);
+    expect(screen.getByTestId('nav-item-posts')).toHaveAttribute('aria-current', 'page');
+    await user.click(screen.getByTestId('nav-chevron-tools'));
+    expect(screen.getByRole('menuitem', { name: 'Робот проверки стен' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Посты на проверку' })).toBeInTheDocument();
   });
 
   it('filters items and subitems the role cannot access', async () => {

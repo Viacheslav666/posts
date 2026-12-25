@@ -43,6 +43,17 @@ const TOOLS = [
     title: 'Экспорт списка групп',
     description: 'ID, короткое имя и ссылка для подключённых и администрируемых групп.',
   },
+  {
+    href: 'wall-audit',
+    title: 'Робот проверки стен сообществ',
+    description:
+      'Обходит стены подключённых сообществ за 365 дней, ищет триггерные слова и рекламные посты с ERID.',
+  },
+  {
+    href: 'wall-audit/findings',
+    title: 'Посты на проверку',
+    description: 'Найденные подозрительные и рекламные посты: скрыть, удалить выбранные или удалить всё кроме рекламы.',
+  },
 ] as const;
 
 export function ToolsHubPage({ workspaceId }: { workspaceId: string }) {

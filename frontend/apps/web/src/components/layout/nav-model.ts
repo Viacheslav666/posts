@@ -586,7 +586,7 @@ export function buildNav(workspaceId: string): NavItem[] {
       permission: 'channels.view',
       placement: 'bottom',
       testId: 'nav-tools',
-      synonyms: ['инструменты', 'vk tools', 'id', 'чистка', 'удаление'],
+      synonyms: ['инструменты', 'vk tools', 'id', 'чистка', 'удаление', 'проверка стен', 'erid'],
       children: [
         { id: 'tools-resolve', label: 'Узнать ID', href: `${tools}/resolve-id`, permission: 'channels.view' },
         { id: 'tools-wall', label: 'Удаление постов', href: `${tools}/wall-delete`, permission: 'channels.view' },
@@ -600,6 +600,20 @@ export function buildNav(workspaceId: string): NavItem[] {
         },
         { id: 'tools-audit', label: 'Аудит сообщества', href: `${tools}/community-audit`, permission: 'channels.view' },
         { id: 'tools-export', label: 'Экспорт групп', href: `${tools}/groups-export`, permission: 'channels.view' },
+        {
+          id: 'tools-wall-audit',
+          label: 'Робот проверки стен',
+          href: `${tools}/wall-audit`,
+          permission: 'channels.view',
+          synonyms: ['триггер', 'erid', 'проверка стен', 'робот'],
+        },
+        {
+          id: 'tools-wall-audit-findings',
+          label: 'Посты на проверку',
+          href: `${tools}/wall-audit/findings`,
+          permission: 'channels.view',
+          synonyms: ['подозрительные посты', 'проверка постов'],
+        },
       ],
     },
     {
@@ -856,10 +870,10 @@ export function requestCreateWorkspace(): void {
 }
 
 /** Longest matching path wins so nested routes highlight the owning section. */
-export function activeItemId(items: NavItem[], pathname: string): string | null {
+export function activeItemId(items: NavItem[], pathname: string, search = ''): string | null {
   let best: { id: string; length: number } | null = null;
   for (const item of items) {
-    const length = matchLength(item.href, pathname);
+    const length = matchLength(item.href, pathname, search);
     if (length == null) {
       continue;
     }
@@ -870,18 +884,60 @@ export function activeItemId(items: NavItem[], pathname: string): string | null 
   return best?.id ?? null;
 }
 
-function matchLength(href: string, pathname: string): number | null {
-  const pathOnly = href.split(/[?#]/)[0] ?? href;
-  if (pathname === pathOnly) {
-    return pathOnly.length + 1;
+/** Current submenu page: longest matching child href, including query filters. */
+export function activeChildId(item: NavItem | undefined, pathname: string, search = ''): string | null {
+  if (!item?.children?.length) {
+    return null;
+  }
+  let best: { id: string; length: number } | null = null;
+  for (const child of item.children) {
+    const length = matchLength(child.href, pathname, search);
+    if (length == null) {
+      continue;
+    }
+    if (!best || length > best.length) {
+      best = { id: child.id, length };
+    }
+  }
+  return best?.id ?? null;
+}
+
+export function isNavHrefActive(href: string, pathname: string, search = ''): boolean {
+  return matchLength(href, pathname, search) != null;
+}
+
+function matchLength(href: string, pathname: string, search = ''): number | null {
+  const [pathOnlyRaw, queryRaw] = href.split('?');
+  const pathOnly = (pathOnlyRaw ?? href).split('#')[0] ?? href;
+  const query = (queryRaw ?? '').split('#')[0] ?? '';
+  const currentSearch = search.startsWith('?') ? search.slice(1) : search;
+  const pathMatches = pathname === pathOnly || pathname.startsWith(`${pathOnly}/`);
+  if (!pathMatches) {
+    return null;
   }
   const segments = pathOnly.split('/').filter(Boolean);
   const isDashboard = segments.length === 2 && segments[0] === 'app';
+  if (isDashboard && pathname !== pathOnly) {
+    return null;
+  }
+  if (query) {
+    if (pathname !== pathOnly) {
+      return null;
+    }
+    const expected = new URLSearchParams(query);
+    const actual = new URLSearchParams(currentSearch);
+    for (const [key, value] of expected.entries()) {
+      if (actual.get(key) !== value) {
+        return null;
+      }
+    }
+    return pathOnly.length + query.length + 2;
+  }
+  if (pathname === pathOnly) {
+    return pathOnly.length + 1;
+  }
   if (isDashboard) {
     return null;
   }
-  if (pathname.startsWith(`${pathOnly}/`)) {
-    return pathOnly.length;
-  }
-  return null;
+  return pathOnly.length;
 }

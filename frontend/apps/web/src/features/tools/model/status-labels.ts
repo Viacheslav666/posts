@@ -3,6 +3,8 @@ export const JOB_STATUS_LABELS: Record<string, string> = {
   running: 'Выполняется',
   paused_rate_limit: 'Пауза: лимит VK',
   paused_captcha: 'Пауза: капча VK',
+  paused: 'Пауза',
+  paused_daily_limit: 'Пауза: дневной лимит',
   succeeded: 'Готово',
   failed: 'Ошибка',
   cancelled: 'Отменено',

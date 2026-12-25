@@ -1,0 +1,303 @@
+'use client';
+
+import type { WallAuditFinding } from '@posts/api-client';
+import { Button, ConfirmActionDialog, EmptyState } from '@posts/ui';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
+import { useMemo, useState } from 'react';
+
+import { queryKeys } from '@/shared/api-client';
+import { useCan } from '@/shared/hooks/use-can';
+import { useMe } from '@/shared/hooks/use-me';
+import { getErrorMessage } from '@/shared/lib/errors';
+
+import { deleteWallAuditFindings, hideWallAuditFindings, listWallAuditFindings } from '../api/wall-audit-api';
+
+const MONTHS = [
+  'январь',
+  'февраль',
+  'март',
+  'апрель',
+  'май',
+  'июнь',
+  'июль',
+  'август',
+  'сентябрь',
+  'октябрь',
+  'ноябрь',
+  'декабрь',
+];
+
+function monthLabel(value: string): string {
+  const [year, month] = value.split('-');
+  const index = Number(month) - 1;
+  if (!year || index < 0 || index > 11) {
+    return value;
+  }
+  return `${MONTHS[index]} ${year}`;
+}
+
+function formatDate(value: string | undefined): string {
+  if (!value) return '';
+  return new Date(value).toLocaleString('ru-RU');
+}
+
+export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) {
+  const me = useMe();
+  const canView = useCan('channels.view', workspaceId);
+  const canManage = useCan('channels.manage', workspaceId);
+  const queryClient = useQueryClient();
+  const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
+  const [month, setMonth] = useState('all');
+  const [selected, setSelected] = useState<string[]>([]);
+  const [confirm, setConfirm] = useState<'selected' | 'non-ads' | null>(null);
+
+  const findingsQuery = useQuery({
+    queryKey: queryKeys.tools.wallAuditFindings(workspaceId, { month, sort }),
+    queryFn: () => listWallAuditFindings(workspaceId, { month, sort, limit: 200, offset: 0 }),
+    enabled: canView,
+    refetchInterval: 4000,
+  });
+  const items = findingsQuery.data?.items ?? [];
+  const months = findingsQuery.data?.months ?? [];
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const allSelected = items.length > 0 && items.every((item) => item.id && selectedSet.has(item.id));
+
+  const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.tools.all(workspaceId) });
+    setSelected([]);
+  };
+  const hideMutation = useMutation({
+    mutationFn: (ids: string[]) => hideWallAuditFindings(workspaceId, { ids }),
+    onSuccess: invalidate,
+  });
+  const deleteMutation = useMutation({
+    mutationFn: (payload: { ids?: string[]; skipAds?: boolean; allActive?: boolean }) =>
+      deleteWallAuditFindings(workspaceId, { ...payload, confirm: true }),
+    onSuccess: () => {
+      setConfirm(null);
+      invalidate();
+    },
+  });
+
+  if (me.isLoading) {
+    return <EmptyState title="Загрузка" description="Проверяем доступ к инструменту." />;
+  }
+  if (!canView) {
+    return <EmptyState title="Нет доступа" description="Недостаточно прав для этого инструмента." />;
+  }
+
+  const toggleAll = () => {
+    if (allSelected) {
+      setSelected([]);
+      return;
+    }
+    setSelected(items.map((item) => item.id ?? '').filter(Boolean));
+  };
+
+  const toggleOne = (id: string) => {
+    setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+  };
+
+  return (
+    <div className="space-y-6" data-testid="wall-audit-findings-page">
+      <div>
+        <h1 className="text-2xl font-semibold">Посты на проверку</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Посты с триггерными словами и рекламные записи с ERID. Рекламные строки выделены цветом.
+        </p>
+        <p className="mt-2 text-sm">
+          <Link className="text-primary underline" href={`/app/${workspaceId}/tools/wall-audit`}>
+            К настройкам робота
+          </Link>
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="space-y-1 text-sm">
+          <span className="font-medium">Сортировка по дате</span>
+          <select
+            className="h-10 rounded-md border border-border bg-background px-3"
+            value={sort}
+            onChange={(event) => setSort(event.target.value as 'newest' | 'oldest')}
+            data-testid="wall-audit-sort"
+          >
+            <option value="newest">Сначала новые</option>
+            <option value="oldest">Сначала старые</option>
+          </select>
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className="font-medium">Месяц</span>
+          <select
+            className="h-10 rounded-md border border-border bg-background px-3"
+            value={month}
+            onChange={(event) => setMonth(event.target.value)}
+            data-testid="wall-audit-month"
+          >
+            <option value="all">Все месяцы</option>
+            {months.map((value) => (
+              <option key={value} value={value}>
+                {monthLabel(value)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {canManage ? (
+        <div className="flex flex-wrap gap-2" data-testid="wall-audit-bulk-actions">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={selected.length === 0 || hideMutation.isPending}
+            data-testid="wall-audit-hide-selected"
+            onClick={() => hideMutation.mutate(selected)}
+          >
+            Оставить и скрыть
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={selected.length === 0}
+            data-testid="wall-audit-delete-selected"
+            onClick={() => setConfirm('selected')}
+          >
+            Удалить все выделенные посты
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="wall-audit-delete-non-ads"
+            onClick={() => setConfirm('non-ads')}
+          >
+            Удалить все посты кроме рекламных
+          </Button>
+        </div>
+      ) : null}
+
+      {findingsQuery.error ? <p className="text-sm text-destructive">{getErrorMessage(findingsQuery.error)}</p> : null}
+
+      <div className="overflow-x-auto rounded-lg border border-border">
+        <table className="min-w-full text-sm">
+          <thead className="bg-muted/50 text-left">
+            <tr>
+              <th className="px-3 py-2">
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  onChange={toggleAll}
+                  aria-label="Выбрать все"
+                  data-testid="wall-audit-select-all"
+                />
+              </th>
+              <th className="px-3 py-2">Сообщество</th>
+              <th className="px-3 py-2">Пост</th>
+              <th className="px-3 py-2">Триггер</th>
+              <th className="px-3 py-2">Дата</th>
+              <th className="px-3 py-2">Действия</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.length === 0 ? (
+              <tr>
+                <td className="px-3 py-6 text-muted-foreground" colSpan={6}>
+                  Пока нет постов на проверку.
+                </td>
+              </tr>
+            ) : (
+              items.map((item) => <FindingRow key={item.id} item={item} selected={selectedSet} onToggle={toggleOne} canManage={canManage} onHide={(id) => hideMutation.mutate([id])} onDelete={(id) => deleteMutation.mutate({ ids: [id] })} />)
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <ConfirmActionDialog
+        open={confirm === 'selected'}
+        onOpenChange={(open) => setConfirm(open ? 'selected' : null)}
+        title="Удалить выделенные посты"
+        description={`Будет удалено постов: ${selected.length}. Удалённые записи восстановить невозможно.`}
+        confirmLabel="Удалить выделенные"
+        cancelLabel="Отмена"
+        confirmTestId="wall-audit-confirm-delete-selected"
+        busy={deleteMutation.isPending}
+        onConfirm={() => deleteMutation.mutate({ ids: selected })}
+      />
+      <ConfirmActionDialog
+        open={confirm === 'non-ads'}
+        onOpenChange={(open) => setConfirm(open ? 'non-ads' : null)}
+        title="Удалить все посты кроме рекламных"
+        description="Рекламные посты с ERID останутся в списке. Остальные найденные посты будут удалены во ВКонтакте."
+        confirmLabel="Удалить кроме рекламных"
+        cancelLabel="Отмена"
+        confirmTestId="wall-audit-confirm-delete-non-ads"
+        busy={deleteMutation.isPending}
+        onConfirm={() =>
+          deleteMutation.mutate({
+            ids: selected.length > 0 ? selected : undefined,
+            skipAds: true,
+            allActive: selected.length === 0,
+          })
+        }
+      />
+    </div>
+  );
+}
+
+function FindingRow({
+  item,
+  selected,
+  onToggle,
+  canManage,
+  onHide,
+  onDelete,
+}: {
+  item: WallAuditFinding;
+  selected: Set<string>;
+  onToggle: (id: string) => void;
+  canManage: boolean;
+  onHide: (id: string) => void;
+  onDelete: (id: string) => void;
+}) {
+  const id = item.id ?? '';
+  return (
+    <tr className={item.ad ? 'bg-amber-100/80' : undefined} data-testid={`wall-audit-finding-${id}`}>
+      <td className="px-3 py-2">
+        <input type="checkbox" checked={selected.has(id)} onChange={() => onToggle(id)} aria-label="Выбрать пост" />
+      </td>
+      <td className="px-3 py-2">
+        <a className="text-primary underline" href={item.communityUrl} target="_blank" rel="noreferrer">
+          {item.communityTitle || item.communityUrl}
+        </a>
+      </td>
+      <td className="px-3 py-2">
+        <a className="text-primary underline" href={item.postUrl} target="_blank" rel="noreferrer">
+          Открыть пост
+        </a>
+        <p className="mt-1 max-w-md text-muted-foreground">{item.postText}</p>
+      </td>
+      <td className="px-3 py-2">
+        <div className="flex flex-col gap-1">
+          {item.triggerWord ? <span>{item.triggerWord}</span> : null}
+          {item.ad ? (
+            <span className="inline-flex w-fit rounded-full bg-amber-200 px-2 py-0.5 text-xs font-medium text-amber-950">
+              Реклама · ERID{item.erid ? ` ${item.erid}` : ''}
+            </span>
+          ) : null}
+        </div>
+      </td>
+      <td className="px-3 py-2 whitespace-nowrap">{formatDate(item.postedAt)}</td>
+      <td className="px-3 py-2">
+        {canManage ? (
+          <div className="flex flex-col gap-1">
+            <Button type="button" variant="outline" onClick={() => onDelete(id)}>
+              Удалить
+            </Button>
+            <Button type="button" variant="outline" onClick={() => onHide(id)}>
+              Оставить и скрыть
+            </Button>
+          </div>
+        ) : null}
+      </td>
+    </tr>
+  );
+}

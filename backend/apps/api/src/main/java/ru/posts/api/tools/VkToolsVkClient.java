@@ -59,7 +59,10 @@ public class VkToolsVkClient {
             if (code == VkToolsVkException.CAPTCHA_NEEDED) {
                 throw new VkToolsVkException(code, method, "VK запросил капчу. Задача остановлена.");
             }
-            if (code == VkToolsVkException.TOO_MANY_REQUESTS && attempt < properties.getMaxBackoffAttempts()) {
+            if ((code == VkToolsVkException.TOO_MANY_REQUESTS
+                            || code == VkToolsVkException.FLOOD_CONTROL
+                            || code == VkToolsVkException.RATE_LIMIT)
+                    && attempt < properties.getMaxBackoffAttempts()) {
                 rateLimiter.backoff(attempt);
                 attempt++;
                 continue;

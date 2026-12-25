@@ -32,7 +32,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 
 import { useQuery } from '@tanstack/react-query';
@@ -47,8 +47,10 @@ import { NavSubmenu } from './nav-submenu';
 import { useNavAccess } from './use-nav-access';
 import { useNavBadges } from './use-nav-badges';
 import {
+  activeChildId,
   activeItemId,
   buildNav,
+  isNavHrefActive,
   filterNav,
   formatBadge,
   readFavorites,
@@ -103,6 +105,8 @@ type OpenMenu = {
 
 export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSidebarProps) {
   const pathname = usePathname() ?? '';
+  const searchParams = useSearchParams();
+  const search = searchParams?.toString() ?? '';
   const { data: me } = useMe();
   const access = useNavAccess(workspaceId);
   const items = useMemo(() => filterNav(buildNav(workspaceId), access), [access, workspaceId]);
@@ -123,15 +127,26 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
   const [openId, setOpenId] = useState<string | null>(null);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [favorites, setFavorites] = useState<string[]>([]);
+  const activeId = activeItemId(items, pathname, search);
+  const activeChild = activeChildId(
+    items.find((item) => item.id === activeId),
+    pathname,
+    search,
+  );
 
   useEffect(() => {
     setFavorites(readFavorites());
   }, []);
 
   useEffect(() => {
+    if (mode === 'drawer' && activeId) {
+      setOpenId(activeId);
+      setAnchor(null);
+      return;
+    }
     setOpenId(null);
     setAnchor(null);
-  }, [pathname]);
+  }, [pathname, mode, activeId]);
 
   useEffect(() => {
     if (!openId) {
@@ -159,7 +174,6 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
     };
   }, [openId]);
 
-  const activeId = activeItemId(items, pathname);
   const pinned = favorites
     .map((id) => items.find((item) => item.id === id))
     .filter((item): item is NavItem => Boolean(item));
@@ -281,19 +295,26 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
               }
             }}
           >
-            {item.children.map((child) => (
-              <li key={child.id}>
-                <Link
-                  href={child.href}
-                  role="menuitem"
-                  data-testid={`nav-child-${child.id}`}
-                  className="block rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={closeMenu}
-                >
-                  {child.label}
-                </Link>
-              </li>
-            ))}
+            {item.children.map((child) => {
+              const current = child.id === activeChild;
+              return (
+                <li key={child.id}>
+                  <Link
+                    href={child.href}
+                    role="menuitem"
+                    data-testid={`nav-child-${child.id}`}
+                    aria-current={current ? 'page' : undefined}
+                    className={cn(
+                      'block rounded-md px-2 py-1.5 text-sm hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      current ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground',
+                    )}
+                    onClick={closeMenu}
+                  >
+                    {child.label}
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         ) : null}
       </div>
@@ -329,7 +350,13 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
           <Link
             href={accountItem.href}
             data-testid="nav-item-account"
-            className="flex h-8 items-center gap-2 rounded-md px-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-current={isNavHrefActive(accountItem.href, pathname, search) ? 'page' : undefined}
+            className={cn(
+              'flex h-8 items-center gap-2 rounded-md px-2 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              isNavHrefActive(accountItem.href, pathname, search)
+                ? 'bg-primary/10 text-primary'
+                : 'text-foreground',
+            )}
           >
             <UserRound className="h-4 w-4 shrink-0" aria-hidden />
             Личный кабинет
@@ -345,12 +372,17 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
             </p>
             {pinned.map((item) => {
               const Icon = ICONS[item.icon];
+              const pinnedActive = item.id === activeId;
               return (
                 <Link
                   key={`pin-${item.id}`}
                   href={item.href}
                   data-testid={`nav-pinned-${item.id}`}
-                  className="flex h-8 items-center gap-2 rounded-md px-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-current={pinnedActive ? 'page' : undefined}
+                  className={cn(
+                    'flex h-8 items-center gap-2 rounded-md px-2 text-sm font-medium hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    pinnedActive ? 'bg-primary/10 text-primary' : 'text-muted-foreground',
+                  )}
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden />
                   <span className="truncate">{item.label}</span>
@@ -375,6 +407,7 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
           menuId={`nav-menu-${openItem.id}`}
           anchor={openMenu.anchor}
           pathname={pathname}
+          search={search}
           onClose={closeMenu}
         />
       ) : null}

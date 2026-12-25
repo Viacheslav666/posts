@@ -1,0 +1,94 @@
+import type {
+  WallAuditActionResponse,
+  WallAuditCurrentResponse,
+  WallAuditFindingIdsRequest,
+  WallAuditFindingList,
+  WallAuditJob,
+  WallAuditStartRequest,
+} from '@posts/api-client';
+
+import { getApiClient, unwrapApi } from '@/shared/api-client';
+
+export async function getWallAudit(workspaceId: string): Promise<WallAuditCurrentResponse> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.GET('/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit', {
+      params: { path: { workspaceId } },
+    }),
+  );
+}
+
+export async function startWallAudit(workspaceId: string, body: WallAuditStartRequest): Promise<WallAuditJob> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/start', {
+      params: { path: { workspaceId } },
+      body,
+    }),
+  );
+}
+
+export async function pauseWallAudit(workspaceId: string): Promise<WallAuditJob> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/pause', {
+      params: { path: { workspaceId } },
+    }),
+  );
+}
+
+export async function resumeWallAudit(workspaceId: string): Promise<WallAuditJob> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/resume', {
+      params: { path: { workspaceId } },
+    }),
+  );
+}
+
+export async function stopWallAudit(workspaceId: string): Promise<WallAuditJob> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/stop', {
+      params: { path: { workspaceId } },
+    }),
+  );
+}
+
+export async function listWallAuditFindings(
+  workspaceId: string,
+  query: { month?: string; sort?: string; limit?: number; offset?: number },
+): Promise<WallAuditFindingList> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.GET('/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings', {
+      params: { path: { workspaceId }, query },
+    }),
+  );
+}
+
+export async function hideWallAuditFindings(
+  workspaceId: string,
+  body: WallAuditFindingIdsRequest,
+): Promise<WallAuditActionResponse> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/hide', {
+      params: { path: { workspaceId } },
+      body,
+    }),
+  );
+}
+
+export async function deleteWallAuditFindings(
+  workspaceId: string,
+  body: WallAuditFindingIdsRequest,
+): Promise<WallAuditActionResponse> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/delete', {
+      params: { path: { workspaceId } },
+      body,
+    }),
+  );
+}

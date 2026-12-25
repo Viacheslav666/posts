@@ -1,0 +1,91 @@
+package ru.posts.api.web;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.UUID;
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.MediaType;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import ru.posts.api.tools.WallAuditService;
+import ru.posts.api.web.dto.tools.WallAuditDtos;
+import ru.posts.security.auth.SecurityAuthSupport;
+
+@RestController
+@Validated
+@Profile("!openapi")
+@RequestMapping(produces = MediaType.APPLICATION_JSON_VALUE)
+@Tag(name = "VK tools", description = "Useful VK admin tools with rate-limited background jobs")
+@OpenApiResponses
+public class WallAuditController {
+
+    private final WallAuditService audit;
+
+    public WallAuditController(WallAuditService audit) {
+        this.audit = audit;
+    }
+
+    @GetMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit")
+    @Operation(operationId = "wallAuditCurrent", summary = "Get the current community wall audit job")
+    public WallAuditDtos.CurrentResponse current(@PathVariable UUID workspaceId) {
+        return audit.current(SecurityAuthSupport.requirePrincipal().userId(), workspaceId);
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/start")
+    @Operation(operationId = "wallAuditStart", summary = "Start a community wall audit job")
+    public WallAuditDtos.Job start(
+            @PathVariable UUID workspaceId, @RequestBody(required = false) WallAuditDtos.StartRequest request) {
+        return audit.start(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, request);
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/pause")
+    @Operation(operationId = "wallAuditPause", summary = "Pause the community wall audit job")
+    public WallAuditDtos.Job pause(@PathVariable UUID workspaceId) {
+        return audit.pause(SecurityAuthSupport.requirePrincipal().userId(), workspaceId);
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/resume")
+    @Operation(operationId = "wallAuditResume", summary = "Resume a paused community wall audit job")
+    public WallAuditDtos.Job resume(@PathVariable UUID workspaceId) {
+        return audit.resume(SecurityAuthSupport.requirePrincipal().userId(), workspaceId);
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/stop")
+    @Operation(operationId = "wallAuditStop", summary = "Stop the community wall audit job")
+    public WallAuditDtos.Job stop(@PathVariable UUID workspaceId) {
+        return audit.stop(SecurityAuthSupport.requirePrincipal().userId(), workspaceId);
+    }
+
+    @GetMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings")
+    @Operation(operationId = "wallAuditFindings", summary = "List wall posts waiting for review")
+    public WallAuditDtos.FindingList findings(
+            @PathVariable UUID workspaceId,
+            @RequestParam(required = false) String month,
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Integer offset) {
+        return audit.findings(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, month, sort, limit, offset);
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/hide")
+    @Operation(
+            operationId = "wallAuditFindingsHide",
+            summary = "Keep selected posts and hide them from the review list")
+    public WallAuditDtos.ActionResponse hide(
+            @PathVariable UUID workspaceId, @RequestBody WallAuditDtos.FindingIdsRequest request) {
+        return audit.hide(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, request);
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/delete")
+    @Operation(operationId = "wallAuditFindingsDelete", summary = "Queue VK deletion of selected review posts")
+    public WallAuditDtos.ActionResponse delete(
+            @PathVariable UUID workspaceId, @RequestBody WallAuditDtos.FindingIdsRequest request) {
+        return audit.queueDelete(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, request);
+    }
+}
