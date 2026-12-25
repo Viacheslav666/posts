@@ -169,6 +169,10 @@ export const queryKeys = {
     dictionaries: () => [...queryKeys.root, 'ord', 'dictionaries'] as const,
     kktu: (q = '') => [...queryKeys.ord.dictionaries(), 'kktu', q] as const,
     oksm: (q = '') => [...queryKeys.ord.dictionaries(), 'oksm', q] as const,
+    innMemory: (workspaceId: string) =>
+      [...queryKeys.ord.all(workspaceId), 'inn-memory'] as const,
+    innMemoryItem: (workspaceId: string, inn: string) =>
+      [...queryKeys.ord.innMemory(workspaceId), inn] as const,
   },
 
   ingest: {
@@ -226,5 +230,16 @@ export const queryKeys = {
       [...queryKeys.antispam.all(workspaceId), 'wordLists', filters ?? {}] as const,
     log: (workspaceId: string, filters?: Record<string, unknown>) =>
       [...queryKeys.antispam.all(workspaceId), 'log', filters ?? {}] as const,
+  },
+
+  communityMessages: {
+    all: (workspaceId: string) =>
+      [...queryKeys.workspaces.detail(workspaceId), 'communityMessages'] as const,
+    communities: (workspaceId: string) =>
+      [...queryKeys.communityMessages.all(workspaceId), 'communities'] as const,
+    conversations: (workspaceId: string, connectionId: string, filter?: string) =>
+      [...queryKeys.communityMessages.all(workspaceId), 'conversations', connectionId, filter ?? 'all'] as const,
+    history: (workspaceId: string, connectionId: string, peerId: number) =>
+      [...queryKeys.communityMessages.all(workspaceId), 'history', connectionId, peerId] as const,
   },
 } as const;

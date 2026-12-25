@@ -93,6 +93,24 @@ describe('AdMarkingForm', () => {
     expect(screen.getByTestId('ad-placement-preview')).toBeInTheDocument();
   });
 
+  it('prefills remembered ORD fields when a known INN is entered', async () => {
+    const user = userEvent.setup();
+    const { upsertOrdInnMemory } = await import('@/mocks/ord-store');
+    upsertOrdInnMemory(PERSONAL_WORKSPACE_ID, {
+      inn: '7707083893',
+      advertiserName: 'ООО Память',
+      orgType: 'juridical',
+      kktuCodes: ['1.1.1'],
+    });
+    renderWithProviders(<StatefulAdForm hasOrdConnection />);
+
+    await user.type(screen.getByTestId('ad-inn'), '7707083893');
+    expect(await screen.findByTestId('ad-inn-memory-apply')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId('ad-advertiser-name')).toHaveValue('ООО Память');
+    });
+  });
+
   it('toggles social and foreign flags and shows foreign fields', async () => {
     const user = userEvent.setup();
     renderWithProviders(<StatefulAdForm hasOrdConnection />);

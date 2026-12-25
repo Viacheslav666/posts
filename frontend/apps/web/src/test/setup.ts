@@ -8,6 +8,7 @@ import { resetAntispamStore } from '@/mocks/antispam-store';
 import { resetBillingStore } from '@/mocks/billing-store';
 import { resetChannelStore } from '@/mocks/channel-store';
 import { resetCoversStore } from '@/mocks/covers-store';
+import { resetCommunityMessagesStore, seedCommunityMessagesStore } from '@/mocks/community-messages-store';
 import { resetCrosspostStore } from '@/mocks/crosspost-store';
 import { resetEventSubscriptionStore } from '@/mocks/event-subscription-store';
 import { resetGrabberStore } from '@/mocks/grabber-store';
@@ -87,6 +88,8 @@ afterEach(() => {
   resetAdminStore();
   resetBillingStore();
   resetChannelStore();
+  resetCommunityMessagesStore();
+  seedCommunityMessagesStore();
   resetGrabberStore();
   resetEventSubscriptionStore();
   resetSuggestStore();
