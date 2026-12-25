@@ -28,7 +28,8 @@ export type NavIcon =
   | 'projects'
   | 'team'
   | 'settings'
-  | 'billing';
+  | 'billing'
+  | 'tools';
 
 export type NavNode = {
   id: string;
@@ -128,6 +129,7 @@ export function buildNav(workspaceId: string): NavItem[] {
   const team = path(workspaceId, '/team');
   const billing = path(workspaceId, '/billing');
   const contests = path(workspaceId, '/contests');
+  const tools = path(workspaceId, '/tools');
 
   return [
     {
@@ -507,6 +509,31 @@ export function buildNav(workspaceId: string): NavItem[] {
         { id: 'scripts-videos', label: 'Чистка видео', href: soon(workspaceId, 'scripts-videos') },
         { id: 'scripts-groups', label: 'Аналитика групп', href: soon(workspaceId, 'scripts-groups') },
         { id: 'scripts-jobs', label: 'Запущенные задачи', href: soon(workspaceId, 'scripts-jobs') },
+      ],
+    },
+    {
+      id: 'tools',
+      label: 'Полезные инструменты',
+      href: tools,
+      priority: 'p1',
+      icon: 'tools',
+      permission: 'channels.view',
+      placement: 'bottom',
+      testId: 'nav-tools',
+      synonyms: ['инструменты', 'vk tools', 'id', 'чистка', 'удаление'],
+      children: [
+        { id: 'tools-resolve', label: 'Узнать ID', href: `${tools}/resolve-id`, permission: 'channels.view' },
+        { id: 'tools-wall', label: 'Удаление постов', href: `${tools}/wall-delete`, permission: 'channels.view' },
+        { id: 'tools-photos', label: 'Удаление фото', href: `${tools}/photos-delete`, permission: 'channels.view' },
+        { id: 'tools-videos', label: 'Удаление видео', href: `${tools}/videos-delete`, permission: 'channels.view' },
+        {
+          id: 'tools-members',
+          label: 'Чистка участников',
+          href: `${tools}/members-cleanup`,
+          permission: 'channels.view',
+        },
+        { id: 'tools-audit', label: 'Аудит сообщества', href: `${tools}/community-audit`, permission: 'channels.view' },
+        { id: 'tools-export', label: 'Экспорт групп', href: `${tools}/groups-export`, permission: 'channels.view' },
       ],
     },
     {

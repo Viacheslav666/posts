@@ -2,7 +2,7 @@
 
 import { Button, FileDropzone } from '@posts/ui';
 import { GripVertical, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import type { NetworkId } from '@posts/domain';
 
@@ -27,6 +27,10 @@ type EditorMediaBlockProps = {
   publicationKind?: PublicationKind;
 };
 
+export type EditorMediaBlockHandle = {
+  openFilePicker: (accept: string) => void;
+};
+
 function toEditorItem(asset: MediaLibraryItem, asClip = false): EditorMediaItem {
   const kind =
     asClip && (asset.kind === 'video' || asset.kind === 'clip')
@@ -46,13 +50,11 @@ function toEditorItem(asset: MediaLibraryItem, asClip = false): EditorMediaItem 
   };
 }
 
-export function EditorMediaBlock({
-  workspaceId,
-  items,
-  selectedNetworks,
-  onChange,
-  publicationKind = 'post',
-}: EditorMediaBlockProps) {
+export const EditorMediaBlock = forwardRef<EditorMediaBlockHandle, EditorMediaBlockProps>(
+  function EditorMediaBlock(
+    { workspaceId, items, selectedNetworks, onChange, publicationKind = 'post' },
+    ref,
+  ) {
   const t = useTranslations('media.editor');
   const tQueue = useTranslations('media.queue');
   const tStatus = useTranslations('media.status');
@@ -89,6 +91,22 @@ export function EditorMediaBlock({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [cropId, setCropId] = useState<string | null>(null);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const filePickerRef = useRef<HTMLInputElement>(null);
+  const [pickerAccept, setPickerAccept] = useState(
+    publicationKind === 'clip' ? 'video/mp4,video/quicktime,.mp4,.mov' : UPLOAD_ACCEPT,
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      openFilePicker: (accept: string) => {
+        if (!canManage) return;
+        setPickerAccept(accept);
+        window.setTimeout(() => filePickerRef.current?.click(), 0);
+      },
+    }),
+    [canManage],
+  );
 
   const issues = useMemo(
     () => validateMediaAgainstCapabilities(items, capabilitiesQuery.data, selectedNetworks),
@@ -174,6 +192,22 @@ export function EditorMediaBlock({
           </Button>
         </div>
       </div>
+
+      {canManage ? (
+        <input
+          ref={filePickerRef}
+          type="file"
+          className="hidden"
+          accept={pickerAccept}
+          multiple
+          data-testid="editor-media-file-input"
+          onChange={(event) => {
+            const files = event.target.files ? Array.from(event.target.files) : [];
+            if (files.length) enqueue(files);
+            event.target.value = '';
+          }}
+        />
+      ) : null}
 
       {canManage ? (
         <FileDropzone
@@ -339,5 +373,6 @@ export function EditorMediaBlock({
         onConfirm={appendAssets}
       />
     </section>
-  );
-}
+    );
+  },
+);

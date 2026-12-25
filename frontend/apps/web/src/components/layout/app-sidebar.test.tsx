@@ -101,7 +101,9 @@ describe('AppSidebar', () => {
     expect(screen.getByTestId('nav-item-contests')).toBeInTheDocument();
     expect(screen.getByTestId('nav-item-channels')).toBeInTheDocument();
     expect(screen.getByTestId('nav-bottom')).toContainElement(screen.getByTestId('nav-item-automations'));
+    expect(screen.getByTestId('nav-bottom')).toContainElement(screen.getByTestId('nav-item-tools'));
     expect(screen.getByTestId('nav-bottom')).toContainElement(screen.getByTestId('nav-item-media'));
+    expect(screen.getByTestId('nav-item-tools')).toHaveTextContent('Полезные инструменты');
   });
 
   it('filters items and subitems the role cannot access', async () => {

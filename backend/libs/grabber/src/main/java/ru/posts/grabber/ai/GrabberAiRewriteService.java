@@ -67,10 +67,7 @@ public class GrabberAiRewriteService {
         try {
             GrabberRewriteProvider.RewriteResult result =
                     provider.rewrite(new GrabberRewriteProvider.RewriteRequest(original, model, 0L));
-            String rewritten = result.text() == null ? original : result.text();
-            long cost = Math.max(0L, properties.getAi().getCostKopecks());
-            String chargedModel = result.model() == null || result.model().isBlank() ? model : result.model();
-            return new Attempt(true, rewritten, cost, chargedModel);
+            return appliedAttempt(original, model, result);
         } catch (RuntimeException ex) {
             log.warn(
                     "grabber AI rewrite failed rule={} item={}: {}",
@@ -80,6 +77,39 @@ public class GrabberAiRewriteService {
             notify(rule, userId, "provider_error", "Нейросеть не ответила. Пост опубликован без переписывания.");
             return Attempt.unchanged(original);
         }
+    }
+
+    /**
+     * Editor rewrite: no grabber rule, no wallet charge. Returns {@code applied=false} when the
+     * provider is missing, disabled, or fails so the API can answer with a user-facing error.
+     */
+    public Attempt rewritePlain(String sourceText, String model, String tone) {
+        String original = sourceText == null ? "" : sourceText;
+        GrabberRewriteProvider provider = providers.getIfAvailable();
+        if (!properties.getAi().isEnabled() || provider == null || !provider.enabled()) {
+            return Attempt.unchanged(original);
+        }
+        String resolvedModel = model == null || model.isBlank()
+                ? provider.models().stream().findFirst().orElse("stub")
+                : model.trim();
+        if (!provider.models().contains(resolvedModel)) {
+            return Attempt.unchanged(original);
+        }
+        try {
+            GrabberRewriteProvider.RewriteResult result =
+                    provider.rewrite(new GrabberRewriteProvider.RewriteRequest(original, resolvedModel, 0L, tone));
+            return appliedAttempt(original, resolvedModel, result);
+        } catch (RuntimeException ex) {
+            log.warn("editor AI rewrite failed: {}", ex.toString());
+            return Attempt.unchanged(original);
+        }
+    }
+
+    private Attempt appliedAttempt(String original, String model, GrabberRewriteProvider.RewriteResult result) {
+        String rewritten = result.text() == null ? original : result.text();
+        long cost = Math.max(0L, properties.getAi().getCostKopecks());
+        String chargedModel = result.model() == null || result.model().isBlank() ? model : result.model();
+        return new Attempt(true, rewritten, cost, chargedModel);
     }
 
     /** Charges the wallet. Returns false when the balance is too low — caller keeps the original text. */

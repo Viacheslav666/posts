@@ -157,6 +157,8 @@ public final class PostDtos {
             @Schema(nullable = true) Map<String, Object> sourceRef,
             @Schema(nullable = true) Instant stopAt,
             boolean removeAfterPublish,
+            @Schema(nullable = true, description = "When set, the scheduled task is archived at this instant")
+                    Instant deleteTaskAt,
             @Schema(example = "Europe/Moscow") String timezone,
             int version,
             List<PostVariant> variants,
@@ -181,6 +183,7 @@ public final class PostDtos {
                     Map<String, Object> adPayload,
             Instant stopAt,
             Boolean removeAfterPublish,
+            Instant deleteTaskAt,
             @Schema(example = "Europe/Moscow") String timezone,
             ContentKind contentKind,
             @Valid StoryOptions story,
@@ -203,6 +206,7 @@ public final class PostDtos {
                     Map<String, Object> adPayload,
             Instant stopAt,
             Boolean removeAfterPublish,
+            Instant deleteTaskAt,
             @Schema(example = "Europe/Moscow") String timezone,
             @Valid StoryOptions story,
             @NotNull @Schema(description = "Optimistic lock version") Integer version,
@@ -443,4 +447,14 @@ public final class PostDtos {
             @NotNull Instant scheduledAt,
             @Schema(example = "Europe/Moscow") String timezone,
             @NotNull Integer version) {}
+
+    @Schema(name = "RewritePostRequest")
+    public record RewritePostRequest(
+            @NotNull UUID workspaceId,
+            @NotNull @Size(max = 20000) String text,
+            @Schema(description = "Optional rewrite tone: neutral, friendly, formal, selling") String tone,
+            @Schema(description = "Optional model id; default is the first enabled provider model") String model) {}
+
+    @Schema(name = "RewritePostResponse")
+    public record RewritePostResponse(String text, String model) {}
 }

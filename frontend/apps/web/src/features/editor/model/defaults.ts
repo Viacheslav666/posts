@@ -51,6 +51,7 @@ export function createDefaultPostOptions(from = new Date()): EditorPostOptions {
     recurrence: { freq: 'once', interval: 1 },
     stopAt: null,
     removeAfterPublish: false,
+    deleteTaskAt: null,
     repost: null,
     variant: {
       signed: false,

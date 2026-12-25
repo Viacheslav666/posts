@@ -142,6 +142,7 @@ import { antispamHandlers } from './antispam-store';
 import { contestHandlers } from './contest-store';
 import { communityMessagesHandlers } from './community-messages-store';
 import { crosspostHandlers } from './crosspost-store';
+import { vkToolsHandlers } from './vk-tools-store';
 import { eventSubscriptionHandlers } from './event-subscription-store';
 import {
   activateRule,
@@ -2040,6 +2041,21 @@ export const handlers = [
     });
   }),
 
+  http.post('/api/v1/posts/rewrite', async ({ request }) => {
+    const unauthorized = requireBearer(request);
+    if (unauthorized) return unauthorized;
+    const deniedUpdate = requirePermission(request, 'posts.update');
+    if (deniedUpdate) return deniedUpdate;
+    const body = (await request.json()) as { workspaceId?: string; text?: string; tone?: string };
+    if (!body.workspaceId || !body.text?.trim()) {
+      return problem(422, 'validation_failed', 'Введите текст поста, чтобы сделать рерайт.', 'Validation failed');
+    }
+    const deniedWs = requireWorkspaceAccess(request, body.workspaceId);
+    if (deniedWs) return deniedWs;
+    const tonePrefix = body.tone && body.tone !== 'neutral' ? `[${body.tone}] ` : '';
+    return HttpResponse.json({ text: `${tonePrefix}${body.text.trim()}`, model: 'stub' });
+  }),
+
   http.post('/api/v1/posts/preview', async ({ request }) => {
     const unauthorized = requireBearer(request);
     if (unauthorized) return unauthorized;
@@ -3471,5 +3487,6 @@ export const handlers = [
   ...antispamHandlers,
   ...contestHandlers,
   ...crosspostHandlers,
+  ...vkToolsHandlers,
   ...communityMessagesHandlers,
 ];

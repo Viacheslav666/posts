@@ -602,6 +602,86 @@ endpoints:
   action: channels.manage
   pathParams:
     channelId: '{channelId}'
+- operationId: vkToolsCommunityAudit
+  method: GET
+  path: /api/v1/channels/{channelId}/tools/vk/audit
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    channelId: '{channelId}'
+- operationId: vkToolsMembersCleanup
+  method: POST
+  path: /api/v1/channels/{channelId}/tools/vk/members/cleanup
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    channelId: '{channelId}'
+- operationId: vkToolsMembersPreview
+  method: POST
+  path: /api/v1/channels/{channelId}/tools/vk/members/preview
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    channelId: '{channelId}'
+- operationId: vkToolsPhotoAlbums
+  method: GET
+  path: /api/v1/channels/{channelId}/tools/vk/photo-albums
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    channelId: '{channelId}'
+- operationId: vkToolsPhotosDelete
+  method: POST
+  path: /api/v1/channels/{channelId}/tools/vk/photos/delete
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    channelId: '{channelId}'
+- operationId: vkToolsPhotosPreview
+  method: POST
+  path: /api/v1/channels/{channelId}/tools/vk/photos/preview
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    channelId: '{channelId}'
+- operationId: vkToolsVideosDelete
+  method: POST
+  path: /api/v1/channels/{channelId}/tools/vk/videos/delete
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    channelId: '{channelId}'
+- operationId: vkToolsVideosPreview
+  method: POST
+  path: /api/v1/channels/{channelId}/tools/vk/videos/preview
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    channelId: '{channelId}'
+- operationId: vkToolsWallDelete
+  method: POST
+  path: /api/v1/channels/{channelId}/tools/vk/wall/delete
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    channelId: '{channelId}'
+- operationId: vkToolsWallPreview
+  method: POST
+  path: /api/v1/channels/{channelId}/tools/vk/wall/preview
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    channelId: '{channelId}'
 - operationId: contestsList
   method: GET
   path: /api/v1/contests
@@ -1142,6 +1222,12 @@ endpoints:
   implementedHint: true
   rbac: matrix
   action: posts.view
+- operationId: postsRewrite
+  method: POST
+  path: /api/v1/posts/rewrite
+  implementedHint: true
+  rbac: matrix
+  action: posts.update
 - operationId: postsDelete
   method: DELETE
   path: /api/v1/posts/{postId}
@@ -1834,6 +1920,57 @@ endpoints:
   pathParams:
     workspaceId: '{workspaceId}'
     projectId: '{projectId}'
+- operationId: vkToolsGroupsExport
+  method: GET
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/groups-export
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: vkToolsJobsList
+  method: GET
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/jobs
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: vkToolsJobGet
+  method: GET
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/jobs/{jobId}
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+    jobId: '{jobId}'
+- operationId: vkToolsJobCancel
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/jobs/{jobId}/cancel
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
+    jobId: '{jobId}'
+- operationId: vkToolsJobResume
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/jobs/{jobId}/resume
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
+    jobId: '{jobId}'
+- operationId: vkToolsResolve
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/resolve
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    workspaceId: '{workspaceId}'
 - operationId: vkConnectionGet
   method: GET
   path: /api/v1/workspaces/{workspaceId}/vk-connection
