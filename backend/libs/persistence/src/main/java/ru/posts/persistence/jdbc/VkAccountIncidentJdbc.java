@@ -3,7 +3,9 @@ package ru.posts.persistence.jdbc;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Random;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -94,7 +96,7 @@ public class VkAccountIncidentJdbc {
 
     @Transactional
     public int restoreChannelsAfterWall(UUID accountId) {
-        return jdbcClient
+        int restored = jdbcClient
                 .sql(
                         """
                         UPDATE channels
@@ -112,6 +114,10 @@ public class VkAccountIncidentJdbc {
                         """)
                 .param("accountId", accountId)
                 .update();
+        if (restored > 0) {
+            staggerOverduePublications(accountId);
+        }
+        return restored;
     }
 
     /**
@@ -271,6 +277,7 @@ public class VkAccountIncidentJdbc {
                 .query(UUID.class)
                 .list();
         postIds.stream().distinct().forEach(postId -> PostStatusRefresher.refresh(jdbcClient, postId));
+        staggerOverduePublications(accountId);
         return postIds.size();
     }
 
@@ -308,8 +315,103 @@ public class VkAccountIncidentJdbc {
                 .query(UUID.class)
                 .list();
         postIds.stream().distinct().forEach(postId -> PostStatusRefresher.refresh(jdbcClient, postId));
+        staggerOverduePublications(accountId);
         return postIds.size();
     }
+
+    /**
+     * After a reconnect or unpause, overdue pending publications for the account are spaced 10 to 20
+     * minutes apart so VK does not see a captcha-triggering burst.
+     */
+    @Transactional
+    public int staggerOverduePublications(UUID accountId) {
+        return staggerOverduePublications(accountId, Instant.now(), ThreadLocalRandom.current());
+    }
+
+    @Transactional
+    public int staggerOverduePublications(UUID accountId, Instant now, Random random) {
+        if (accountId == null) {
+            return 0;
+        }
+        Instant cutoff = now == null ? Instant.now() : now;
+        List<PublicationSlot> overdue = jdbcClient
+                .sql(
+                        """
+                        SELECT p.id, p.run_at
+                        FROM publications p
+                        JOIN channels c ON c.id = p.channel_id
+                        WHERE c.social_account_id = :accountId
+                          AND p.state IN ('pending', 'queued', 'failed_retryable')
+                          AND p.remote_post_id IS NULL
+                          AND p.run_at < :cutoff
+                        ORDER BY p.run_at, p.id
+                        """)
+                .param("accountId", accountId)
+                .param("cutoff", Timestamp.from(cutoff))
+                .query((rs, rowNum) -> new PublicationSlot(
+                        rs.getObject("id", UUID.class),
+                        rs.getTimestamp("run_at").toInstant()))
+                .list();
+        if (overdue.isEmpty()) {
+            return 0;
+        }
+        List<Instant> slots = OverduePublicationSchedule.slots(overdue.size(), cutoff, random);
+        for (int i = 0; i < overdue.size(); i++) {
+            Instant slot = slots.get(i);
+            jdbcClient
+                    .sql(
+                            """
+                            UPDATE publications
+                            SET run_at = :slot,
+                                next_attempt_at = :slot
+                            WHERE id = :id
+                              AND run_at = :runAt
+                            """)
+                    .param("slot", Timestamp.from(slot))
+                    .param("id", overdue.get(i).id())
+                    .param("runAt", Timestamp.from(overdue.get(i).runAt()))
+                    .update();
+        }
+        return overdue.size();
+    }
+
+    /**
+     * Account-level pause after a live VK API permission denial on {@code wall.post} (codes 5/7/15).
+     */
+    @Transactional
+    public int markAccountMissingRequiredScopes(UUID channelId, String reason) {
+        if (channelId == null) {
+            return 0;
+        }
+        UUID accountId = jdbcClient
+                .sql("SELECT social_account_id FROM channels WHERE id = :channelId")
+                .param("channelId", channelId)
+                .query(UUID.class)
+                .optional()
+                .orElse(null);
+        if (accountId == null) {
+            return 0;
+        }
+        jdbcClient
+                .sql(
+                        """
+                        UPDATE social_accounts
+                        SET connection_state = 'MISSING_REQUIRED_SCOPES',
+                            publishing_paused = true,
+                            connection_reason = :reason,
+                            updated_at = now()
+                        WHERE id = :accountId
+                        """)
+                .param("accountId", accountId)
+                .param("reason", truncate(reason, 500))
+                .update();
+        markChannelsMissingWall(accountId, reason == null ? WALL_SCOPE_MISSING_REASON : reason);
+        parkWaitingPermissions(
+                accountId, "missing_required_scopes", reason == null ? WALL_SCOPE_MISSING_REASON : reason);
+        return 1;
+    }
+
+    private record PublicationSlot(UUID id, Instant runAt) {}
 
     private int countWaiting(UUID accountId) {
         if (accountId == null) {

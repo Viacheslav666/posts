@@ -163,6 +163,10 @@ export const queryKeys = {
     dictionaries: () => [...queryKeys.root, 'ord', 'dictionaries'] as const,
     kktu: (q = '') => [...queryKeys.ord.dictionaries(), 'kktu', q] as const,
     oksm: (q = '') => [...queryKeys.ord.dictionaries(), 'oksm', q] as const,
+    innMemory: (workspaceId: string) =>
+      [...queryKeys.ord.all(workspaceId), 'inn-memory'] as const,
+    innMemoryItem: (workspaceId: string, inn: string) =>
+      [...queryKeys.ord.innMemory(workspaceId), inn] as const,
   },
 
   ingest: {

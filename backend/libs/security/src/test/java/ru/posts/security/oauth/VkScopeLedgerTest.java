@@ -52,6 +52,46 @@ class VkScopeLedgerTest {
     }
 
     @Test
+    void refreshPersonalInfoPreservesPreviousGrantAsUnconfirmed() {
+        SocialAccountEntity account = account("wall", "groups", "photos", "vkid.personal_info");
+        account.setRequestedScopes(new String[] {"wall", "groups", "photos"});
+
+        VkScopeLedger.Outcome outcome =
+                VkScopeLedger.applyRefresh(account, new String[] {"vkid.personal_info"}, Instant.now());
+
+        assertThat(outcome.scenario()).isEqualTo("B");
+        assertThat(account.getScopes()).containsExactly("wall", "groups", "photos", "vkid.personal_info");
+        assertThat(account.isScopesConfirmed()).isFalse();
+        assertThat(account.isPublishingPaused()).isFalse();
+        assertThat(account.getConnectionState()).isEqualTo(VkScopeLedger.SCOPES_UNCONFIRMED);
+        assertThat(account.getLostScopes() == null || account.getLostScopes().length == 0)
+                .isTrue();
+    }
+
+    @Test
+    void refreshOmittingWallOrGroupsPreservesPreviousGrant() {
+        SocialAccountEntity account = account("wall", "groups", "photos");
+
+        VkScopeLedger.applyRefresh(account, new String[] {"photos", "vkid.personal_info"}, Instant.now());
+
+        assertThat(account.getScopes()).containsExactly("wall", "groups", "photos");
+        assertThat(account.isPublishingPaused()).isFalse();
+        assertThat(account.getConnectionState()).isEqualTo(VkScopeLedger.SCOPES_UNCONFIRMED);
+    }
+
+    @Test
+    void refreshKeepingWallAndGroupsStillAppliesPhotoLoss() {
+        SocialAccountEntity account = account("wall", "groups", "photos");
+
+        VkScopeLedger.Outcome outcome =
+                VkScopeLedger.applyRefresh(account, new String[] {"wall", "groups"}, Instant.now());
+
+        assertThat(outcome.scenario()).isEqualTo("D");
+        assertThat(account.getConnectionState()).isEqualTo(VkScopeLedger.PARTIAL_PERMISSIONS);
+        assertThat(account.getLostScopes()).containsExactly("photos");
+    }
+
+    @Test
     void vk04_photosLossKeepsWallAndMarksPartial() {
         SocialAccountEntity account = account("wall", "groups", "photos");
 

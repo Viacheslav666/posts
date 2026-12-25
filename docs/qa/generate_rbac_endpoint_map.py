@@ -167,6 +167,9 @@ ACTION: dict[str, str | None] = {
     "ordCreativesList": "ord.view",
     "ordMarkedPostsList": "ord.view",
     "ordDadataPartyLookup": "ord.view",
+    "ordInnMemoryList": "ord.view",
+    "ordInnMemoryGet": "ord.view",
+    "ordInnMemoryUpsert": "ord.view",
     "ordEridCheck": "ord.view",
     "ordInvoicesDelete": "ord.reports.run",
     "analyticsPostsGet": "analytics.view",
@@ -395,6 +398,9 @@ IMPLEMENTED = {
     "ordCreativesList",
     "ordMarkedPostsList",
     "ordDadataPartyLookup",
+    "ordInnMemoryList",
+    "ordInnMemoryGet",
+    "ordInnMemoryUpsert",
     "ordEridCheck",
     "ordInvoicesDelete",
     "ingestRulesList",
@@ -551,6 +557,8 @@ WORKSPACE_QUERY_OPS = {
     "ordCreativesList",
     "ordMarkedPostsList",
     "ordDadataPartyLookup",
+    "ordInnMemoryList",
+    "ordInnMemoryGet",
     "ingestPreview",
     "storiesBatch",
 }
@@ -559,6 +567,7 @@ WORKSPACE_QUERY_OPS = {
 EXTRA_QUERY = {
     "ingestItemsExport": {"format": "csv"},
     "ordDadataPartyLookup": {"inn": "7707083893"},
+    "ordInnMemoryGet": {"inn": "7707083893"},
 }
 
 
@@ -613,6 +622,7 @@ def placeholders(path: str) -> dict[str, str]:
         "{network}": ("network", "vk"),
         "{provider}": ("provider", "vk_ord"),
         "{contractorId}": ("contractorId", "{contractorId}"),
+        "{inn}": ("inn", "7707083893"),
         "{invoiceId}": ("invoiceId", "{invoiceId}"),
         "{contractId}": ("contractId", "{contractId}"),
         # Billing invoice PDF/act paths use generic {id}; probe resolves via {invoiceId}.

@@ -174,6 +174,30 @@ public class OpenApiOrdStubConfig {
                     OrdDtos.OrdExportFormat format) {
                 throw new NotImplementedException("openapi");
             }
+
+            @Override
+            public List<OrdDtos.OrdInnMemory> listInnMemory(UUID userId, UUID workspaceId) {
+                return List.of();
+            }
+
+            @Override
+            public OrdDtos.OrdInnMemory getInnMemory(UUID userId, UUID workspaceId, String inn) {
+                return null;
+            }
+
+            @Override
+            public OrdDtos.OrdInnMemory upsertInnMemory(
+                    UUID userId,
+                    UUID workspaceId,
+                    OrdDtos.UpsertOrdInnMemoryRequest request,
+                    ClientRequestContext ctx) {
+                throw new NotImplementedException("openapi");
+            }
+
+            @Override
+            public void rememberInnMemory(UUID workspaceId, OrdDtos.AdMarking marking) {
+                // no-op for openapi profile
+            }
         };
     }
 }

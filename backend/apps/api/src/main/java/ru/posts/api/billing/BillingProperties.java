@@ -10,7 +10,8 @@ public class BillingProperties {
 
     private int graceDays = 3;
 
-    private int trialDays = 7;
+    /** {@code 0} means the trial does not expire. */
+    private int trialDays = 0;
 
     /** Registration bonus in kopecks; 0 = disabled (default). */
     private long registrationBonusKopecks = 0L;

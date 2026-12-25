@@ -318,4 +318,38 @@ public class OrdController {
                 SecurityAuthSupport.requirePrincipal().userId(), invoiceId, ClientRequestContexts.from(httpRequest));
         return ResponseEntity.noContent().build();
     }
+
+    @GetMapping("/workspaces/{workspaceId}/ord/inn-memory")
+    @Operation(operationId = "ordInnMemoryList", summary = "List remembered ORD marking fields by INN")
+    @ApiResponse(responseCode = "200", description = "Remembered INN rows")
+    public List<OrdDtos.OrdInnMemory> listInnMemory(@PathVariable UUID workspaceId) {
+        return ordService.listInnMemory(SecurityAuthSupport.requirePrincipal().userId(), workspaceId);
+    }
+
+    @GetMapping("/workspaces/{workspaceId}/ord/inn-memory/{inn}")
+    @Operation(operationId = "ordInnMemoryGet", summary = "Get remembered ORD marking fields for an INN")
+    @ApiResponse(
+            responseCode = "200",
+            description = "Remembered marking fields; empty body when unknown",
+            content = @Content(schema = @Schema(implementation = OrdDtos.OrdInnMemory.class)))
+    public OrdDtos.OrdInnMemory getInnMemory(@PathVariable UUID workspaceId, @PathVariable String inn) {
+        return ordService.getInnMemory(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, inn);
+    }
+
+    @PutMapping("/workspaces/{workspaceId}/ord/inn-memory")
+    @Operation(operationId = "ordInnMemoryUpsert", summary = "Remember ORD marking fields for an INN")
+    @ApiResponse(
+            responseCode = "200",
+            description = "Stored memory",
+            content = @Content(schema = @Schema(implementation = OrdDtos.OrdInnMemory.class)))
+    public OrdDtos.OrdInnMemory upsertInnMemory(
+            @PathVariable UUID workspaceId,
+            @Valid @RequestBody OrdDtos.UpsertOrdInnMemoryRequest request,
+            HttpServletRequest httpRequest) {
+        return ordService.upsertInnMemory(
+                SecurityAuthSupport.requirePrincipal().userId(),
+                workspaceId,
+                request,
+                ClientRequestContexts.from(httpRequest));
+    }
 }

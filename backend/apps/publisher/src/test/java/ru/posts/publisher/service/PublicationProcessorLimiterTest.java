@@ -36,4 +36,16 @@ class PublicationProcessorLimiterTest {
         assertThat(PublicationProcessor.isInternalLimiterRefusal(remote)).isFalse();
         assertThat(PublicationProcessor.isInternalLimiterRefusal(null)).isFalse();
     }
+
+    @Test
+    void wallPermissionDenialCodesPauseTheAccount() {
+        assertThat(PublicationProcessor.isWallPermissionDenial("7", "permission_denied"))
+                .isTrue();
+        assertThat(PublicationProcessor.isWallPermissionDenial("15", "vk_unknown:wall.post:15"))
+                .isTrue();
+        assertThat(PublicationProcessor.isWallPermissionDenial(null, "token_scope_denied:wall"))
+                .isTrue();
+        assertThat(PublicationProcessor.isWallPermissionDenial("5", "auth_failed"))
+                .isFalse();
+    }
 }

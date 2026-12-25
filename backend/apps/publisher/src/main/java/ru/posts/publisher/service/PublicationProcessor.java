@@ -31,6 +31,7 @@ import ru.posts.persistence.jdbc.OutboxJdbc;
 import ru.posts.persistence.jdbc.PublicationClaim;
 import ru.posts.persistence.jdbc.PublicationLifecycleJdbc;
 import ru.posts.persistence.jdbc.RemotePostRegistryJdbc;
+import ru.posts.persistence.jdbc.VkAccountIncidentJdbc;
 import ru.posts.publisher.channel.ChannelAccessResolver;
 import ru.posts.publisher.config.PublisherProperties;
 import ru.posts.publisher.extension.PrePublishHook;
@@ -75,6 +76,7 @@ public class PublicationProcessor {
     private final ChannelAccessResolver channelAccessResolver;
     private final ObjectMapper objectMapper;
     private final VkAccountPublishLimiter vkAccountPublishLimiter;
+    private final VkAccountIncidentJdbc accountIncidents;
 
     public PublicationProcessor(
             PublicationLifecycleJdbc lifecycleJdbc,
@@ -95,7 +97,8 @@ public class PublicationProcessor {
             MediaPublishSupport mediaPublishSupport,
             ChannelAccessResolver channelAccessResolver,
             ObjectMapper objectMapper,
-            VkAccountPublishLimiter vkAccountPublishLimiter) {
+            VkAccountPublishLimiter vkAccountPublishLimiter,
+            VkAccountIncidentJdbc accountIncidents) {
         this.lifecycleJdbc = lifecycleJdbc;
         this.outboxJdbc = outboxJdbc;
         this.remotePostRegistryJdbc = remotePostRegistryJdbc;
@@ -115,6 +118,7 @@ public class PublicationProcessor {
         this.channelAccessResolver = channelAccessResolver;
         this.objectMapper = objectMapper;
         this.vkAccountPublishLimiter = vkAccountPublishLimiter;
+        this.accountIncidents = accountIncidents;
     }
 
     /**
@@ -473,6 +477,12 @@ public class PublicationProcessor {
                     lifecycleJdbc.markStoryConnectionRevoked(claim.channelId());
                 } else if (permissionWait) {
                     lifecycleJdbc.markWaitingPermissions(claim.id(), claim.runAt(), finalCode, human);
+                    if (accountIncidents != null
+                            && "vk".equals(claim.network())
+                            && isWallPermissionDenial(providerCode, finalCode)) {
+                        accountIncidents.markAccountMissingRequiredScopes(
+                                claim.channelId(), VkAccountIncidentJdbc.WALL_SCOPE_MISSING_REASON);
+                    }
                 } else {
                     lifecycleJdbc.markFailedPermanent(claim.id(), claim.runAt(), finalCode, human, failureMeta);
                 }
@@ -799,6 +809,14 @@ public class PublicationProcessor {
 
     static boolean isInternalLimiterRefusal(SocialApiException social) {
         return social != null && "local_rate_limited".equals(social.reasonCode().orElse(null));
+    }
+
+    static boolean isWallPermissionDenial(String providerCode, String reasonCode) {
+        if (reasonCode != null
+                && (reasonCode.startsWith("token_scope_denied:wall") || reasonCode.startsWith("missing_scope:wall"))) {
+            return true;
+        }
+        return "7".equals(providerCode) || "15".equals(providerCode);
     }
 
     private String rateLimitKey(PublicationClaim claim) {
