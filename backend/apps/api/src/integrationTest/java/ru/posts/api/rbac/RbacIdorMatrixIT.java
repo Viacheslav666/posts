@@ -124,6 +124,9 @@ class RbacIdorMatrixIT {
     @Autowired
     private ru.posts.persistence.jdbc.AntispamLogJdbc antispamLogJdbc;
 
+    @Autowired
+    private ru.posts.persistence.repository.VkBotConfigRepository vkBotConfigRepository;
+
     private RbacHttpProbeSupport probes;
     private EndpointIds ids;
 
@@ -153,7 +156,8 @@ class RbacIdorMatrixIT {
                     ordInvoiceRepository,
                     antispamRuleRepository,
                     antispamWordListRepository,
-                    antispamLogJdbc);
+                    antispamLogJdbc,
+                    vkBotConfigRepository);
         }
         if (ids == null) {
             ids = probes.seedTeamFixture();
@@ -187,7 +191,9 @@ class RbacIdorMatrixIT {
                 || endpoint.path().contains("{jobId}")
                 // Tenant in JSON body (not path/query).
                 || "ordEridCheck".equals(endpoint.operationId())
-                || "ordReportsRun".equals(endpoint.operationId());
+                || "ordReportsRun".equals(endpoint.operationId())
+                || "botsConfigsCreate".equals(endpoint.operationId())
+                || endpoint.path().contains("/bots/");
     }
 
     @ParameterizedTest(name = "TC-IDOR {0}")

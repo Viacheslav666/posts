@@ -521,6 +521,7 @@ DESTRUCTIVE = {
     "ordInvoicesDelete",
     "billingDeletePaymentMethod",
     "antispamWordListsDelete",
+    "botsConfigsDelete",
 }
 
 WORKSPACE_QUERY_OPS = {
@@ -541,6 +542,7 @@ WORKSPACE_QUERY_OPS = {
     "billingGetPaymentMethod",
     "billingDeletePaymentMethod",
     "billingGetWallet",
+    "botsConfigsList",
     "billingListPayments",
     "billingListTransactions",
     "billingRequestInvoice",
@@ -638,6 +640,9 @@ def placeholders(path: str) -> dict[str, str]:
     # Antispam rule IDs must not collide with grabber/crosspost {ruleId} fixtures.
     if "/antispam/" in path and "ruleId" in ph:
         ph["ruleId"] = "{antispamRuleId}"
+    # Bot config paths use generic {id}; probe resolves via {botConfigId}.
+    if "/bots/" in path and "id" in ph:
+        ph["id"] = "{botConfigId}"
     return ph
 
 

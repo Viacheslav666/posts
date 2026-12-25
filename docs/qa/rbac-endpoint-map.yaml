@@ -444,6 +444,8 @@ endpoints:
   implementedHint: true
   rbac: matrix
   action: automations.view
+  query:
+    workspaceId: '{workspaceId}'
 - operationId: botsConfigsCreate
   method: POST
   path: /api/v1/bots/configs
@@ -457,7 +459,8 @@ endpoints:
   rbac: matrix
   action: automations.manage
   pathParams:
-    id: '{invoiceId}'
+    id: '{botConfigId}'
+  destructive: true
 - operationId: botsConfigsPatch
   method: PATCH
   path: /api/v1/bots/configs/{id}
@@ -465,7 +468,7 @@ endpoints:
   rbac: matrix
   action: automations.manage
   pathParams:
-    id: '{invoiceId}'
+    id: '{botConfigId}'
 - operationId: botsConfigsLogs
   method: GET
   path: /api/v1/bots/configs/{id}/logs
@@ -473,7 +476,7 @@ endpoints:
   rbac: matrix
   action: automations.view
   pathParams:
-    id: '{invoiceId}'
+    id: '{botConfigId}'
 - operationId: botsTypesList
   method: GET
   path: /api/v1/bots/types
