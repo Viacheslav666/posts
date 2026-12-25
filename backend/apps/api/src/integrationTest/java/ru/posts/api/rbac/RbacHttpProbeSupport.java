@@ -532,7 +532,7 @@ final class RbacHttpProbeSupport {
                 values.put("{jobId}", suggestBulkJobId == null ? randomUuid() : suggestBulkJobId.toString());
             }
         }
-        values.put("{coverId}", coverId == null ? randomUuid() : coverId.toString());
+        values.put("{coverId}", scope == Scope.FOREIGN || coverId == null ? randomUuid() : coverId.toString());
         values.put("{sessionId}", randomUuid());
         boolean ordInvoice = endpoint != null
                 && (endpoint.path().contains("/ord/invoices/") || "ordInvoicesDelete".equals(endpoint.operationId()));
