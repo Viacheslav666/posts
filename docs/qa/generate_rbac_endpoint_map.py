@@ -207,6 +207,7 @@ ACTION: dict[str, str | None] = {
     "ingestRulesActivate": "automations.manage",
     "ingestRulesPause": "automations.manage",
     "ingestRulesResume": "automations.manage",
+    "ingestRulesRateLimitResume": "automations.manage",
     "ingestRulesArchive": "automations.manage",
     "ingestRulesRun": "automations.manage",
     "ingestRunsList": "automations.view",
@@ -270,6 +271,14 @@ ACTION: dict[str, str | None] = {
     "crosspostRulesPreview": "automations.view",
     "crosspostItemsList": "automations.view",
     "crosspostItemsRetry": "automations.moderate",
+    # Autopublications
+    "autopubModulesList": "automations.view",
+    "autopubModulesPreview": "automations.view",
+    "autopubRulesList": "automations.view",
+    "autopubRulesCreate": "automations.manage",
+    "autopubRulesPatch": "automations.manage",
+    "autopubRulesDelete": "automations.manage",
+    "autopubRulesRun": "automations.manage",
     # BE-13 platform admin (users.platform_admin) — вне workspace RBAC
     "adminUsersSearch": None,
     "adminUsersGet": None,
@@ -463,6 +472,7 @@ IMPLEMENTED = {
     "ingestRulesActivate",
     "ingestRulesPause",
     "ingestRulesResume",
+    "ingestRulesRateLimitResume",
     "ingestRulesArchive",
     "ingestRulesRun",
     "ingestRunsList",
@@ -522,6 +532,13 @@ IMPLEMENTED = {
     "crosspostRulesPreview",
     "crosspostItemsList",
     "crosspostItemsRetry",
+    "autopubModulesList",
+    "autopubModulesPreview",
+    "autopubRulesList",
+    "autopubRulesCreate",
+    "autopubRulesPatch",
+    "autopubRulesDelete",
+    "autopubRulesRun",
     "billingChangePlan",
     "billingDeletePaymentMethod",
     "billingGetAutopay",
@@ -583,6 +600,7 @@ DESTRUCTIVE = {
     "billingDeletePaymentMethod",
     "antispamWordListsDelete",
     "contestsDelete",
+    "autopubRulesDelete",
 }
 
 WORKSPACE_QUERY_OPS = {
@@ -633,6 +651,7 @@ WORKSPACE_QUERY_OPS = {
     "storiesBatch",
     "contestsList",
     "contestsCatalog",
+    "autopubRulesList",
 }
 
 # Extra query params beyond workspaceId (probe fixtures / required OpenAPI params).
@@ -699,6 +718,7 @@ def placeholders(path: str) -> dict[str, str]:
         "{inn}": ("inn", "7707083893"),
         "{invoiceId}": ("invoiceId", "{invoiceId}"),
         "{contractId}": ("contractId", "{contractId}"),
+        "{type}": ("type", "facts"),
         # Billing invoice PDF/act paths use generic {id}; probe resolves via {invoiceId}.
         "{id}": ("id", "{invoiceId}"),
     }
@@ -711,6 +731,9 @@ def placeholders(path: str) -> dict[str, str]:
     # Antispam rule IDs must not collide with grabber/crosspost {ruleId} fixtures.
     if "/antispam/" in path and "ruleId" in ph:
         ph["ruleId"] = "{antispamRuleId}"
+    # Autopub rule IDs use generic {id}; probe resolves via {autopubRuleId}.
+    if "/autopub/" in path and "id" in ph:
+        ph["id"] = "{autopubRuleId}"
     return ph
 
 

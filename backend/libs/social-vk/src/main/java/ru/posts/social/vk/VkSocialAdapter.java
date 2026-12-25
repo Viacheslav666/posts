@@ -1454,6 +1454,9 @@ public class VkSocialAdapter implements SocialAdapter {
         VkErrorPolicy.Decision decision = VkErrorPolicy.decide(
                 method, code, subcode, msg, ctx == null ? java.util.Set.of() : ctx.grantedScopes(), tokenVersion);
         VkFailureLog.warn(log, method, code, subcode, msg, paramKeys);
+        if (throttle instanceof VkApiCallThrottle vkThrottle) {
+            vkThrottle.penalizeIfHardCooldown(ctx, code);
+        }
         throw new SocialApiException(
                 decision.errorClass(),
                 msg,
@@ -1601,12 +1604,14 @@ public class VkSocialAdapter implements SocialAdapter {
                 decision.reasonCode());
     }
 
-    /** Error 6 is per-second throttling (seconds). Error 9 is flood control (hours). Error 29 is a daily cap. */
+    /** Error 6 is per-second throttling. Error 9 pauses 15 min. Error 29 pauses 1 h, escalating later. */
     private static Duration retryAfterFor(int code) {
+        Duration pause = ru.posts.ratelimit.VkRateLimitCooldown.pauseFor(code, 1, null);
+        if (pause != null && !pause.isZero()) {
+            return pause;
+        }
         return switch (code) {
             case 6 -> Duration.ofSeconds(5);
-            case 9 -> Duration.ofHours(1);
-            case 29 -> Duration.ofMinutes(15);
             default -> null;
         };
     }

@@ -410,7 +410,7 @@ public class PublicationProcessor {
             // Short 429: wait via next_attempt_at only. Long flood / VK error 9 → AIMD key block
             // (02-backend.md §5.4: flood control → block key up to 1 h).
             if ("vk".equals(claim.network()) && retryAfter.compareTo(Duration.ofMinutes(5)) >= 0) {
-                rateLimiter.penalize(claim.network(), limitKey, chatKey, Duration.ofHours(1));
+                rateLimiter.penalize(claim.network(), limitKey, chatKey, retryAfter);
             } else if (retryAfter.compareTo(Duration.ofSeconds(30)) >= 0) {
                 rateLimiter.penalize(claim.network(), limitKey, chatKey, retryAfter);
             }

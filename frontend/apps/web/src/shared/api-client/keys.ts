@@ -219,6 +219,14 @@ export const queryKeys = {
       [...queryKeys.contests.all(workspaceId), contestId, 'attempts'] as const,
   },
 
+  autopub: {
+    all: (workspaceId: string) =>
+      [...queryKeys.workspaces.detail(workspaceId), 'autopub'] as const,
+    modules: (workspaceId: string) => [...queryKeys.autopub.all(workspaceId), 'modules'] as const,
+    rules: (workspaceId: string, filters?: Record<string, unknown>) =>
+      [...queryKeys.autopub.all(workspaceId), 'rules', filters ?? {}] as const,
+  },
+
   antispam: {
     all: (workspaceId: string) =>
       [...queryKeys.workspaces.detail(workspaceId), 'antispam'] as const,

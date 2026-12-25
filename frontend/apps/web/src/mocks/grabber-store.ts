@@ -26,6 +26,7 @@ import {
 export const RULE_IDS = {
   vkActive: '019a0000-grab-7000-8000-000000000001',
   rssModerate: '019a0000-grab-7000-8000-000000000002',
+  vkRateLimited: '019a0000-grab-7000-8000-000000000003',
 } as const;
 
 export const ITEM_IDS = {
@@ -111,6 +112,30 @@ function createInitialState(): GrabberStoreState {
         updatedAt: now,
         version: 1,
         copiedTotal: 2,
+      },
+      {
+        id: RULE_IDS.vkRateLimited,
+        workspaceId: PERSONAL_WORKSPACE_ID,
+        projectId: DEFAULT_PROJECT_ID,
+        type: 'grabber',
+        name: 'VK → лимит API',
+        targetChannelId: CHANNEL_IDS.vkNews,
+        status: 'active',
+        config: defaultConfig({ sourceIds: ['-654321'] }),
+        configVersion: 1,
+        userResponsibilityAcceptedAt: now,
+        userResponsibilityAcceptedBy: DEMO_USER_ID,
+        lastRunAt: now,
+        nextRunAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        consecutiveFailures: 0,
+        createdBy: DEMO_USER_ID,
+        createdAt: now,
+        updatedAt: now,
+        version: 1,
+        copiedTotal: 0,
+        rateLimitPausedUntil: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        rateLimitPauseReason:
+          'Приостановлено из-за ошибки VK API #29 «Rate limit reached» до 2026-12-25 18:10',
       },
       {
         id: RULE_IDS.rssModerate,
@@ -456,6 +481,18 @@ export function resumeRule(ruleId: string): GrabberRule | GrabberMutationError {
   return setStatus(ruleId, 'active');
 }
 
+export function resumeRuleRateLimit(ruleId: string): GrabberRule | GrabberMutationError {
+  const rule = findRule(ruleId);
+  if (!rule) {
+    return { status: 404, code: 'not_found', detail: 'Rule not found' };
+  }
+  rule.rateLimitPausedUntil = undefined;
+  rule.rateLimitPauseReason = undefined;
+  rule.updatedAt = nowIso();
+  rule.nextRunAt = nowIso();
+  return rule;
+}
+
 export function archiveRule(ruleId: string): GrabberRule | GrabberMutationError {
   return setStatus(ruleId, 'archived');
 }
@@ -467,6 +504,13 @@ export function startRun(ruleId: string): GrabberRun | GrabberMutationError {
   }
   if (rule.status !== 'active') {
     return { status: 409, code: 'conflict', detail: 'Rule is not active' };
+  }
+  if (rule.rateLimitPausedUntil && Date.parse(rule.rateLimitPausedUntil) > Date.now()) {
+    return {
+      status: 409,
+      code: 'ingest_rate_limited',
+      detail: rule.rateLimitPauseReason ?? 'Граббер приостановлен из-за лимита VK API',
+    };
   }
   const last = state.lastManualRunAt[ruleId] ?? 0;
   if (Date.now() - last < 5 * 60 * 1000 && last > 0) {

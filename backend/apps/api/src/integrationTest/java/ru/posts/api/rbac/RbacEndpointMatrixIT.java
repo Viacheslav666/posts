@@ -130,6 +130,9 @@ class RbacEndpointMatrixIT {
     @Autowired
     private ru.posts.persistence.repository.VkContestRepository contestRepository;
 
+    @Autowired
+    private ru.posts.persistence.repository.AutopubRuleRepository autopubRuleRepository;
+
     private RbacHttpProbeSupport probes;
     private EndpointIds ids;
 
@@ -160,7 +163,8 @@ class RbacEndpointMatrixIT {
                     antispamRuleRepository,
                     antispamWordListRepository,
                     antispamLogJdbc,
-                    contestRepository);
+                    contestRepository,
+                    autopubRuleRepository);
         }
         if (ids == null) {
             ids = probes.seedTeamFixture();

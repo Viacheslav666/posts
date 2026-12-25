@@ -66,8 +66,10 @@ posts:
     partition-ahead-days: 7
     hook-body-max-bytes: 1048576
   # Social Bucket4j/Redis limiter is for publisher (BE-4). API uses in-memory LoginRateLimiter only.
+  # Redis penalties stay available so a manual grabber resume can clear a shared VK token cooldown.
   ratelimit:
     enabled: false
+    redis-uri: redis://${POSTS_REDIS_HOST:localhost}:${POSTS_REDIS_PORT:6379}
   idempotency:
     ttl: 24h
     in-flight-wait: 5s
@@ -150,6 +152,10 @@ posts:
         redirect-uri: ${POSTS_OAUTH_YANDEX_REDIRECT_URI:http://localhost:3000/auth/callback/yandex}
         scopes: login:email login:info
 
+  autopub:
+    kinopoisk-api-key: ${POSTS_KINOPOISK_API_KEY:}
+    vk-base-url: ${POSTS_SOCIAL_VK_BASE_URL:${POSTS_VK_API_BASE_URL:https://api.vk.com}}
+    vk-api-version: "5.199"
   grabber:
     multi-target-enabled: ${POSTS_GRABBER_MULTI_TARGET_ENABLED:true}
     website-enabled: true

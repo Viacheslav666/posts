@@ -31,6 +31,7 @@ import ru.posts.grabber.hash.ContentHasher;
 import ru.posts.persistence.entity.AntispamRuleEntity;
 import ru.posts.persistence.entity.AntispamWordListEntity;
 import ru.posts.persistence.entity.AutomationRuleEntity;
+import ru.posts.persistence.entity.AutopubRuleEntity;
 import ru.posts.persistence.entity.ChannelEntity;
 import ru.posts.persistence.entity.ChannelSetEntity;
 import ru.posts.persistence.entity.CrosspostItemEntity;
@@ -52,6 +53,7 @@ import ru.posts.persistence.jdbc.AntispamLogJdbc;
 import ru.posts.persistence.repository.AntispamRuleRepository;
 import ru.posts.persistence.repository.AntispamWordListRepository;
 import ru.posts.persistence.repository.AutomationRuleRepository;
+import ru.posts.persistence.repository.AutopubRuleRepository;
 import ru.posts.persistence.repository.ChannelRepository;
 import ru.posts.persistence.repository.ChannelSetRepository;
 import ru.posts.persistence.repository.CrosspostItemRepository;
@@ -106,10 +108,12 @@ final class RbacHttpProbeSupport {
     private final AntispamWordListRepository antispamWordListRepository;
     private final AntispamLogJdbc antispamLogJdbc;
     private final VkContestRepository contestRepository;
+    private final AutopubRuleRepository autopubRuleRepository;
 
     private UUID suggestSettingsId;
     private UUID suggestItemId;
     private UUID suggestBulkJobId;
+    private UUID autopubRuleId;
 
     RbacHttpProbeSupport(
             MockMvc mockMvc,
@@ -135,7 +139,8 @@ final class RbacHttpProbeSupport {
             AntispamRuleRepository antispamRuleRepository,
             AntispamWordListRepository antispamWordListRepository,
             AntispamLogJdbc antispamLogJdbc,
-            VkContestRepository contestRepository) {
+            VkContestRepository contestRepository,
+            AutopubRuleRepository autopubRuleRepository) {
         this.mockMvc = mockMvc;
         this.objectMapper = objectMapper;
         this.mailSender = mailSender;
@@ -160,6 +165,7 @@ final class RbacHttpProbeSupport {
         this.antispamWordListRepository = antispamWordListRepository;
         this.antispamLogJdbc = antispamLogJdbc;
         this.contestRepository = contestRepository;
+        this.autopubRuleRepository = autopubRuleRepository;
     }
 
     static boolean isAllowed(String role, String action) {
@@ -309,6 +315,12 @@ final class RbacHttpProbeSupport {
                         .with(csrf())
                         .header("Authorization", bearer(accessToken)));
             }
+            case "autopubRulesDelete" -> {
+                UUID disposable = insertAutopubRule(ids.workspaceId(), ids.channelId(), userIdFromMe(accessToken));
+                yield statusOf(delete("/api/v1/autopub/rules/" + disposable)
+                        .with(csrf())
+                        .header("Authorization", bearer(accessToken)));
+            }
             default -> performRaw(accessToken, withoutDestructive(endpoint), ids, Scope.OWN);
         };
     }
@@ -380,6 +392,10 @@ final class RbacHttpProbeSupport {
         path = path.replace("{contestId}", values.getOrDefault("{contestId}", randomUuid()));
         path = path.replace("{ruleId}", values.get("{ruleId}"));
         path = path.replace("{itemId}", values.get("{itemId}"));
+        path = path.replace("{type}", values.getOrDefault("{type}", "facts"));
+        if (endpoint.path().contains("/autopub/")) {
+            path = path.replace("{id}", values.getOrDefault("{autopubRuleId}", randomUuid()));
+        }
         path = path.replace("{settingsId}", values.getOrDefault("{settingsId}", randomUuid()));
         path = path.replace("{jobId}", values.getOrDefault("{jobId}", randomUuid()));
         path = path.replace("{listId}", values.get("{antispamListId}"));
@@ -441,6 +457,7 @@ final class RbacHttpProbeSupport {
                             ? randomUuid()
                             : ids.foreignMediaId().toString());
             values.put("{ruleId}", randomUuid());
+            values.put("{autopubRuleId}", randomUuid());
             values.put("{itemId}", randomUuid());
             values.put("{settingsId}", randomUuid());
             values.put("{jobId}", randomUuid());
@@ -493,6 +510,7 @@ final class RbacHttpProbeSupport {
             }
             UUID itemId = crosspost ? ids.crosspostItemId() : ids.itemId();
             values.put("{ruleId}", ruleId == null ? randomUuid() : ruleId.toString());
+            values.put("{autopubRuleId}", autopubRuleId == null ? randomUuid() : autopubRuleId.toString());
             values.put("{itemId}", itemId == null ? randomUuid() : itemId.toString());
             values.put("{settingsId}", suggestSettingsId == null ? randomUuid() : suggestSettingsId.toString());
             values.put("{jobId}", suggestBulkJobId == null ? randomUuid() : suggestBulkJobId.toString());
@@ -532,6 +550,7 @@ final class RbacHttpProbeSupport {
             }
         }
         values.put("{sessionId}", randomUuid());
+        values.put("{type}", "facts");
         boolean ordInvoice = endpoint != null
                 && (endpoint.path().contains("/ord/invoices/") || "ordInvoicesDelete".equals(endpoint.operationId()));
         UUID invoice = ordInvoice ? ids.ordInvoiceId() : ids.invoiceId();
@@ -931,6 +950,27 @@ final class RbacHttpProbeSupport {
                 node.put("dryRun", true);
                 yield node.toString();
             }
+            case "autopubModulesPreview" -> {
+                var node = objectMapper.createObjectNode();
+                node.put("workspaceId", workspaceId.toString());
+                yield node.toString();
+            }
+            case "autopubRulesCreate" -> {
+                var node = objectMapper.createObjectNode();
+                node.put("workspaceId", workspaceId.toString());
+                node.putArray("channelIds").add(channelId.toString());
+                node.put("moduleType", "facts");
+                node.put("scheduleType", "daily");
+                node.put("scheduleTime", "09:00");
+                node.put("scheduleTimezone", "Europe/Moscow");
+                yield node.toString();
+            }
+            case "autopubRulesPatch" -> {
+                var node = objectMapper.createObjectNode();
+                node.put("enabled", true);
+                yield node.toString();
+            }
+            case "autopubRulesRun" -> "{}";
             case "antispamRulesPatch" -> {
                 var node = objectMapper.createObjectNode();
                 node.put("name", "RBAC Antispam Patched");
@@ -1063,6 +1103,7 @@ final class RbacHttpProbeSupport {
         this.suggestItemId = seededSuggest.itemId();
         this.suggestBulkJobId = seededSuggest.jobId();
         SeededAntispam seededAntispam = insertAntispam(workspaceId, projectAlpha, channelId, ownerUserId);
+        this.autopubRuleId = insertAutopubRule(workspaceId, channelId, ownerUserId);
         UUID invoiceId = insertInvoice(workspaceId);
         UUID ordInvoiceId = insertOrdInvoice(workspaceId);
         UUID contestId = insertContest(workspaceId, channelId);
@@ -1413,6 +1454,25 @@ final class RbacHttpProbeSupport {
         asset.setCreatedAt(Instant.now());
         asset.setUpdatedAt(Instant.now());
         return mediaAssetRepository.save(asset).getId();
+    }
+
+    private UUID insertAutopubRule(UUID workspaceId, UUID channelId, UUID createdBy) {
+        Instant now = Instant.now();
+        AutopubRuleEntity rule = new AutopubRuleEntity();
+        rule.setId(UuidV7.generate());
+        rule.setWorkspaceId(workspaceId);
+        rule.setChannelId(channelId);
+        rule.setModuleType("facts");
+        rule.setEnabled(true);
+        rule.setScheduleType("daily");
+        rule.setScheduleTime("09:00");
+        rule.setScheduleTimezone("Europe/Moscow");
+        rule.setConfigJson(Map.of());
+        rule.setNextRunAt(now.plusSeconds(3600));
+        rule.setCreatedBy(createdBy);
+        rule.setCreatedAt(now);
+        rule.setUpdatedAt(now);
+        return autopubRuleRepository.save(rule).getId();
     }
 
     private UUID seedChannel(UUID workspaceId, UUID projectId, String title) {

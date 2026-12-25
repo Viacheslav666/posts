@@ -18,6 +18,7 @@ dependencies {
     implementation(project(":libs:social-inbound"))
     implementation(project(":libs:automation-suggest"))
     implementation(project(":libs:antispam"))
+    implementation(project(":libs:autopub"))
     implementation(project(":libs:social-vk"))
     implementation(project(":libs:social-ok"))
 

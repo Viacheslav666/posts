@@ -24,6 +24,7 @@ import {
   Terminal,
   Users,
   Workflow,
+  Repeat,
   Wrench,
   type LucideIcon,
 } from 'lucide-react';
@@ -61,6 +62,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   analytics: BarChart3,
   automations: Workflow,
   grabber: Workflow,
+  autopub: Repeat,
   suggest: MessageSquarePlus,
   antispam: Ban,
   crosspost: GitBranch,

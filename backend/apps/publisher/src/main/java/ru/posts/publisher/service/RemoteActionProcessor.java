@@ -391,7 +391,7 @@ public class RemoteActionProcessor {
                         claim.network(),
                         limitKey,
                         chatKey,
-                        wait.compareTo(Duration.ofHours(1)) > 0 ? Duration.ofHours(1) : wait);
+                        wait.compareTo(Duration.ofHours(4)) > 0 ? Duration.ofHours(4) : wait);
             }
             Instant next = Instant.now().plus(wait);
             transactionTemplate.executeWithoutResult(status ->
