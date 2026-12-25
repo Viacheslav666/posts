@@ -54,7 +54,7 @@ function createInitialState(): WorkspaceStoreState {
       billingStatus: 'trial',
       planCode: 'pro',
       createdAt: now,
-      trialEndsAt: isoDaysFromNow(7),
+      trialEndsAt: undefined,
     },
     {
       id: ACME_WORKSPACE_ID,
@@ -332,7 +332,7 @@ export function createWorkspace(name: string): Workspace {
     billingStatus: 'trial',
     planCode: 'pro',
     createdAt: now,
-    trialEndsAt: isoDaysFromNow(7),
+    trialEndsAt: undefined,
   };
   state.workspaces.push(workspace);
   state.memberships.push({

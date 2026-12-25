@@ -75,6 +75,21 @@ public class OrdCreativeEntity extends BaseUuidEntity {
     @Column(name = "expiry_warning_sent_at")
     private Instant expiryWarningSentAt;
 
+    @Column(name = "cached_impressions", nullable = false)
+    private long cachedImpressions;
+
+    @Column(name = "cached_impressions_at")
+    private Instant cachedImpressionsAt;
+
+    @Column(name = "final_impressions")
+    private Long finalImpressions;
+
+    @Column(name = "final_impressions_at")
+    private Instant finalImpressionsAt;
+
+    @Column(name = "final_impressions_source")
+    private String finalImpressionsSource;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -255,5 +270,45 @@ public class OrdCreativeEntity extends BaseUuidEntity {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public long getCachedImpressions() {
+        return cachedImpressions;
+    }
+
+    public void setCachedImpressions(long cachedImpressions) {
+        this.cachedImpressions = Math.max(0L, cachedImpressions);
+    }
+
+    public Instant getCachedImpressionsAt() {
+        return cachedImpressionsAt;
+    }
+
+    public void setCachedImpressionsAt(Instant cachedImpressionsAt) {
+        this.cachedImpressionsAt = cachedImpressionsAt;
+    }
+
+    public Long getFinalImpressions() {
+        return finalImpressions;
+    }
+
+    public void setFinalImpressions(Long finalImpressions) {
+        this.finalImpressions = finalImpressions;
+    }
+
+    public Instant getFinalImpressionsAt() {
+        return finalImpressionsAt;
+    }
+
+    public void setFinalImpressionsAt(Instant finalImpressionsAt) {
+        this.finalImpressionsAt = finalImpressionsAt;
+    }
+
+    public String getFinalImpressionsSource() {
+        return finalImpressionsSource;
+    }
+
+    public void setFinalImpressionsSource(String finalImpressionsSource) {
+        this.finalImpressionsSource = finalImpressionsSource;
     }
 }

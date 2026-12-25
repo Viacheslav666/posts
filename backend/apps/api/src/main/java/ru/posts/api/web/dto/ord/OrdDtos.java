@@ -365,4 +365,12 @@ public final class OrdDtos {
             Instant autoDeleteAt,
             String autoDeleteStatus,
             Instant displayEndedAt) {}
+
+    @Schema(name = "OrdInnMemory")
+    public record OrdInnMemory(
+            String inn, String advertiserName, String orgType, List<String> kktuCodes, Instant updatedAt) {}
+
+    @Schema(name = "UpsertOrdInnMemoryRequest")
+    public record UpsertOrdInnMemoryRequest(
+            @NotBlank String inn, String advertiserName, String orgType, List<String> kktuCodes) {}
 }
