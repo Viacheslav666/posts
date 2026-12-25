@@ -124,6 +124,9 @@ class RbacIdorMatrixIT {
     @Autowired
     private ru.posts.persistence.jdbc.AntispamLogJdbc antispamLogJdbc;
 
+    @Autowired
+    private ru.posts.persistence.repository.VkContestRepository contestRepository;
+
     private RbacHttpProbeSupport probes;
     private EndpointIds ids;
 
@@ -153,7 +156,8 @@ class RbacIdorMatrixIT {
                     ordInvoiceRepository,
                     antispamRuleRepository,
                     antispamWordListRepository,
-                    antispamLogJdbc);
+                    antispamLogJdbc,
+                    contestRepository);
         }
         if (ids == null) {
             ids = probes.seedTeamFixture();
@@ -181,6 +185,8 @@ class RbacIdorMatrixIT {
                 || endpoint.path().contains("{ruleId}")
                 || endpoint.path().contains("{itemId}")
                 || endpoint.path().contains("{invoiceId}")
+                || endpoint.path().contains("{contestId}")
+                || (endpoint.path().contains("/contests/") && endpoint.path().contains("{id}"))
                 || endpoint.path().contains("{listId}")
                 || endpoint.path().contains("{logId}")
                 || endpoint.path().contains("{settingsId}")

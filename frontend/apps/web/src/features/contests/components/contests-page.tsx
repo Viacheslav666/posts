@@ -3,6 +3,7 @@
 import type { Channel } from '@posts/api-client';
 import {
   Button,
+  ConfirmActionDialog,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -19,8 +20,8 @@ import {
 } from '@posts/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trophy } from 'lucide-react';
-import { useSearchParams } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useMemo, useState } from 'react';
 
 import { listChannels } from '@/features/channels/api/channels-api';
 import { queryKeys } from '@/shared/api-client';
@@ -59,9 +60,23 @@ type ConnectDraft = {
 export function ContestsPage({ workspaceId }: ContestsPageProps) {
   const canView = useCan('automations.view', workspaceId);
   const canManage = useCan('automations.manage', workspaceId);
+  const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
-  const initialTab = searchParams.get('tab') === 'mine' ? 'mine' : 'catalog';
-  const [tab, setTab] = useState(initialTab);
+  const searchTab = searchParams.get('tab') === 'mine' ? 'mine' : 'catalog';
+  const [tab, setTabState] = useState(searchTab);
+
+  useEffect(() => {
+    setTabState(searchTab);
+  }, [searchTab]);
+
+  const setTab = (next: string) => {
+    const value = next === 'mine' ? 'mine' : 'catalog';
+    setTabState(value);
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('tab', value);
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  };
   const [example, setExample] = useState<CatalogMechanic | null>(null);
   const [draft, setDraft] = useState<ConnectDraft | null>(null);
   const queryClient = useQueryClient();
@@ -415,13 +430,17 @@ function MyContests({
   onChanged: () => void;
 }) {
   const channelTitle = (id: string) => channels.find((channel) => channel.id === id)?.title ?? id;
+  const [pendingDelete, setPendingDelete] = useState<Contest | null>(null);
   const toggle = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => patchContest(id, { enabled }),
     onSuccess: onChanged,
   });
   const remove = useMutation({
     mutationFn: (id: string) => deleteContest(id),
-    onSuccess: onChanged,
+    onSuccess: () => {
+      setPendingDelete(null);
+      onChanged();
+    },
   });
   const rename = useMutation({
     mutationFn: ({ id, title }: { id: string; title: string }) => patchContest(id, { title }),
@@ -509,7 +528,7 @@ function MyContests({
                 type="button"
                 variant="outline"
                 data-testid={`contest-delete-${contest.id}`}
-                onClick={() => remove.mutate(contest.id)}
+                onClick={() => setPendingDelete(contest)}
               >
                 Удалить
               </Button>
@@ -517,6 +536,21 @@ function MyContests({
           ) : null}
         </article>
       ))}
+      <ConfirmActionDialog
+        open={Boolean(pendingDelete)}
+        onOpenChange={(open) => !open && setPendingDelete(null)}
+        title="Удалить конкурс?"
+        description="Конкурс будет удалён без возможности восстановления."
+        confirmLabel="Удалить"
+        cancelLabel="Отмена"
+        busy={remove.isPending}
+        testId="contest-delete-dialog"
+        confirmTestId="contest-delete-confirm"
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          remove.mutate(pendingDelete.id);
+        }}
+      />
     </div>
   );
 }

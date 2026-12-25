@@ -524,6 +524,7 @@ DESTRUCTIVE = {
     "ordInvoicesDelete",
     "billingDeletePaymentMethod",
     "antispamWordListsDelete",
+    "contestsDelete",
 }
 
 WORKSPACE_QUERY_OPS = {
@@ -570,6 +571,8 @@ WORKSPACE_QUERY_OPS = {
     "ordDadataPartyLookup",
     "ingestPreview",
     "storiesBatch",
+    "contestsList",
+    "contestsCatalog",
 }
 
 # Extra query params beyond workspaceId (probe fixtures / required OpenAPI params).
@@ -638,6 +641,9 @@ def placeholders(path: str) -> dict[str, str]:
     for token, (key, value) in mapping.items():
         if token in path:
             ph[key] = value
+    # Contest paths use generic {id}; probe resolves via {contestId}.
+    if "/contests/" in path and "id" in ph:
+        ph["id"] = "{contestId}"
     # Antispam rule IDs must not collide with grabber/crosspost {ruleId} fixtures.
     if "/antispam/" in path and "ruleId" in ph:
         ph["ruleId"] = "{antispamRuleId}"

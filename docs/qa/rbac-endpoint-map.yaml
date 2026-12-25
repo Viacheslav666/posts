@@ -608,6 +608,8 @@ endpoints:
   implementedHint: true
   rbac: matrix
   action: automations.view
+  query:
+    workspaceId: '{workspaceId}'
 - operationId: contestsCreate
   method: POST
   path: /api/v1/contests
@@ -620,6 +622,8 @@ endpoints:
   implementedHint: true
   rbac: matrix
   action: automations.view
+  query:
+    workspaceId: '{workspaceId}'
 - operationId: contestsPickWinner
   method: POST
   path: /api/v1/contests/pick-winner
@@ -633,7 +637,8 @@ endpoints:
   rbac: matrix
   action: automations.manage
   pathParams:
-    id: '{invoiceId}'
+    id: '{contestId}'
+  destructive: true
 - operationId: contestsPatch
   method: PATCH
   path: /api/v1/contests/{id}
@@ -641,7 +646,7 @@ endpoints:
   rbac: matrix
   action: automations.manage
   pathParams:
-    id: '{invoiceId}'
+    id: '{contestId}'
 - operationId: contestsAttempts
   method: GET
   path: /api/v1/contests/{id}/attempts
@@ -649,7 +654,7 @@ endpoints:
   rbac: matrix
   action: automations.view
   pathParams:
-    id: '{invoiceId}'
+    id: '{contestId}'
 - operationId: crosspostItemsRetry
   method: POST
   path: /api/v1/crosspost/items/{itemId}/retry
