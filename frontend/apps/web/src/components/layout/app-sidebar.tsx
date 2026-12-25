@@ -23,6 +23,7 @@ import {
   Terminal,
   Users,
   Workflow,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -70,6 +71,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   team: Users,
   settings: Settings,
   billing: CreditCard,
+  tools: Wrench,
 };
 
 type AppSidebarProps = {

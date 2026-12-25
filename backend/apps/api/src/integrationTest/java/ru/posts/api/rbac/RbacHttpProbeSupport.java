@@ -935,6 +935,12 @@ final class RbacHttpProbeSupport {
                 node.put("unban", false);
                 yield node.toString();
             }
+            case "vkToolsResolve" -> "{\"query\":\"durov\"}";
+            case "vkToolsWallPreview", "vkToolsPhotosPreview", "vkToolsVideosPreview", "vkToolsMembersPreview" -> "{}";
+            case "vkToolsWallDelete",
+                    "vkToolsPhotosDelete",
+                    "vkToolsVideosDelete",
+                    "vkToolsMembersCleanup" -> "{\"confirm\":true,\"confirmCount\":0}";
             case "communityMessagesCommunitiesConnect" -> "{\"accessToken\":\"rbac-probe-community-token\"}";
             case "communityMessagesOauthStart" -> {
                 var node = objectMapper.createObjectNode();
