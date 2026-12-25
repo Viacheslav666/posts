@@ -309,7 +309,7 @@ export function BatchUploadPage({ workspaceId, kind }: BatchUploadPageProps) {
       ) : null}
 
       <Button type="button" disabled={busy} data-testid="batch-upload-submit" onClick={() => void submit()}>
-        {busy ? shared('submitting') : shared('submit')}
+        {busy ? shared('submitting') : kind === 'clips' ? t('submit') : shared('submit')}
       </Button>
     </div>
   );
