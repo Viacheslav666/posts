@@ -128,10 +128,18 @@ export const CalendarEventCard = forwardRef<HTMLButtonElement, CalendarEventCard
         {badge}
         <span className="line-clamp-2 font-medium leading-snug text-foreground">{title}</span>
         {groups.length > 0 ? (
-          <span className="line-clamp-2 text-[11px] text-muted-foreground" data-testid="calendar-event-groups">
+          <span
+            className="line-clamp-2 text-[11px] font-medium leading-snug text-foreground/80"
+            data-testid="calendar-event-groups"
+            title={groups.join(', ')}
+          >
             {groups.join(', ')}
           </span>
-        ) : null}
+        ) : (
+          <span className="text-[11px] text-muted-foreground" data-testid="calendar-event-groups">
+            Сообщество не указано
+          </span>
+        )}
       </button>
     );
   },

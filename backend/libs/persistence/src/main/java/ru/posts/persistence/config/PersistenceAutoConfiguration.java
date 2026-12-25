@@ -21,6 +21,7 @@ import ru.posts.persistence.jdbc.ChannelMediaCacheJdbc;
 import ru.posts.persistence.jdbc.DailyBillingJdbc;
 import ru.posts.persistence.jdbc.GrabberRunQueueJdbc;
 import ru.posts.persistence.jdbc.MediaAssetLoadJdbc;
+import ru.posts.persistence.jdbc.OrdInnMemoryJdbc;
 import ru.posts.persistence.jdbc.OrdMarkedPostRegistryJdbc;
 import ru.posts.persistence.jdbc.OutboxJdbc;
 import ru.posts.persistence.jdbc.OutboxRelayJdbc;
@@ -174,5 +175,11 @@ public class PersistenceAutoConfiguration {
     @ConditionalOnMissingBean(OrdMarkedPostRegistryJdbc.class)
     OrdMarkedPostRegistryJdbc ordMarkedPostRegistryJdbc(DataSource dataSource) {
         return new OrdMarkedPostRegistryJdbc(JdbcClient.create(dataSource));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(OrdInnMemoryJdbc.class)
+    OrdInnMemoryJdbc ordInnMemoryJdbc(org.springframework.jdbc.core.JdbcTemplate jdbcTemplate) {
+        return new OrdInnMemoryJdbc(jdbcTemplate);
     }
 }

@@ -102,7 +102,7 @@ class VkConnectionResumeGuardTest {
                 userId, workspaceId, new ChannelDtos.ResumeVkPublicationsRequest(accountId, true), null);
 
         assertThat(response.resumedCount()).isEqualTo(2);
-        assertThat(response.message()).contains("без повторного создания");
+        assertThat(response.message()).contains("10-20");
         assertThat(response.message()).doesNotContain("—");
         verify(incidents).resumeWaitingPermissions(accountId);
     }

@@ -17,7 +17,6 @@ import {
   MessageSquarePlus,
   MessagesSquare,
   Radio,
-  Search,
   Settings,
   Sparkles,
   UserRound,
@@ -47,10 +46,7 @@ import {
   buildNav,
   filterNav,
   formatBadge,
-  quickActions,
   readFavorites,
-  requestCreateWorkspace,
-  requestOpenCommandPalette,
   toggleFavorite,
   toggleOpenId,
   type NavBadgeKey,
@@ -111,7 +107,6 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
       serviceAdmin: Boolean(me?.platformAdmin),
       billingStatus: me?.memberships?.find((entry) => entry.workspaceId === workspaceId)?.billingStatus,
     });
-  const actions = useMemo(() => quickActions(workspaceId, access), [access, workspaceId]);
   const suggestVisible = items.some((item) => item.badge === 'suggest');
   const badges = useNavBadges(workspaceId, suggestVisible);
   const counts: Partial<Record<NavBadgeKey, number | undefined>> = { suggest: badges.suggest };
@@ -331,38 +326,6 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
           </Link>
         ) : null}
         <WorkspaceSwitcher currentWorkspaceId={workspaceId} />
-        <button
-          type="button"
-          onClick={requestOpenCommandPalette}
-          className="flex h-8 w-full items-center gap-2 rounded-md border border-border px-2 text-sm text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          data-testid="nav-search"
-        >
-          <Search className="h-4 w-4 shrink-0" aria-hidden />
-          <span className="flex-1 text-left">Поиск</span>
-          <span className="text-[10px] tracking-wide">Ctrl K</span>
-        </button>
-        <div className="flex flex-col gap-1" data-testid="nav-quick-actions">
-          {actions.map((action) =>
-            action.href ? (
-              <Link
-                key={action.id}
-                href={action.href}
-                className="flex h-8 items-center rounded-md px-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {action.label}
-              </Link>
-            ) : (
-              <button
-                key={action.id}
-                type="button"
-                className="flex h-8 items-center rounded-md px-2 text-left text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={requestCreateWorkspace}
-              >
-                {action.label}
-              </button>
-            ),
-          )}
-        </div>
       </div>
       <nav className="flex-1 space-y-0.5 overflow-y-auto p-2" aria-label="Main">
         {pinned.length > 0 ? (

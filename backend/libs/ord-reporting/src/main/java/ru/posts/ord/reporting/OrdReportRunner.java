@@ -74,6 +74,7 @@ public class OrdReportRunner {
     private final OutboxRepository outboxRepository;
     private final OrdApiKeyResolver apiKeyResolver;
     private final OrdImpressionsFetcher impressionsFetcher;
+    private final ru.posts.ord.reporting.impressions.OrdImpressionsSnapshotService impressionsSnapshotService;
     private final OrdPlatformService platformService;
     private final List<OrdProvider> providers;
     private final OrdReportMetrics metrics;
@@ -90,6 +91,7 @@ public class OrdReportRunner {
             OutboxRepository outboxRepository,
             OrdApiKeyResolver apiKeyResolver,
             OrdImpressionsFetcher impressionsFetcher,
+            ru.posts.ord.reporting.impressions.OrdImpressionsSnapshotService impressionsSnapshotService,
             OrdPlatformService platformService,
             List<OrdProvider> providers,
             OrdReportMetrics metrics) {
@@ -104,6 +106,7 @@ public class OrdReportRunner {
         this.outboxRepository = outboxRepository;
         this.apiKeyResolver = apiKeyResolver;
         this.impressionsFetcher = impressionsFetcher;
+        this.impressionsSnapshotService = impressionsSnapshotService;
         this.platformService = platformService;
         this.providers = providers;
         this.metrics = metrics;
@@ -229,6 +232,18 @@ public class OrdReportRunner {
                         if (!"unavailable".equals(impression.source())) {
                             viewsSource = impression.source();
                         }
+                    }
+                    ru.posts.ord.reporting.impressions.OrdImpressionsSnapshotService.Resolved resolved =
+                            impressionsForReport(imps, viewsSource, creative);
+                    imps = resolved.count();
+                    viewsSource = resolved.source();
+                    if (creative.getPostId() != null
+                            && impressionsSnapshotService != null
+                            && !"unavailable".equals(viewsSource)
+                            && imps > creative.getCachedImpressions()) {
+                        creative.setCachedImpressions(imps);
+                        creative.setCachedImpressionsAt(now);
+                        creativeDirty = true;
                     }
                 }
 
@@ -522,6 +537,12 @@ public class OrdReportRunner {
         event.setPayload(body);
         event.setCreatedAt(Instant.now());
         outboxRepository.save(event);
+    }
+
+    static ru.posts.ord.reporting.impressions.OrdImpressionsSnapshotService.Resolved impressionsForReport(
+            long liveCount, String liveSource, OrdCreativeEntity creative) {
+        return ru.posts.ord.reporting.impressions.OrdImpressionsSnapshotService.resolveForReport(
+                liveCount, liveSource, creative);
     }
 
     private static boolean isStory(PublicationEntity publication) {

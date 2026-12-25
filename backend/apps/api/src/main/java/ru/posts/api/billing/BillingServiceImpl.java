@@ -146,11 +146,13 @@ public class BillingServiceImpl implements BillingService {
     public List<BillingDtos.Plan> listPlans() {
         if (billingProperties.isBalanceModel()) {
             return planRepository.findAllByActiveTrueAndBillingModelOrderByPriceDayKopecksAsc("balance").stream()
+                    .filter(plan -> !"trial".equals(plan.getCode()))
                     .map(this::toPlanDto)
                     .toList();
         }
         return planRepository.findAllByOrderByPriceMonthAsc().stream()
                 .filter(PlanEntity::isActive)
+                .filter(plan -> !"trial".equals(plan.getCode()))
                 .map(this::toPlanDto)
                 .toList();
     }
@@ -561,8 +563,8 @@ public class BillingServiceImpl implements BillingService {
         WorkspaceEntity workspace = access.requireWorkspace(request.workspaceId());
 
         if ("trial".equals(workspace.getBillingStatus())
-                && workspace.getTrialEndsAt() != null
-                && workspace.getTrialEndsAt().isAfter(Instant.now())) {
+                && (workspace.getTrialEndsAt() == null
+                        || workspace.getTrialEndsAt().isAfter(Instant.now()))) {
             return getSubscription(userId, workspace.getId());
         }
 
@@ -575,11 +577,12 @@ public class BillingServiceImpl implements BillingService {
         }
 
         PlanEntity trialPlan = planRepository
-                .findByCode(isBalanceWorkspace(workspace) ? "daily_25" : "pro")
+                .findByCode("trial")
+                .or(() -> planRepository.findByCode(isBalanceWorkspace(workspace) ? "daily_25" : "pro"))
                 .or(() -> planRepository.findByCode("pro"))
                 .orElseThrow(() -> new IllegalStateException("trial plan missing"));
         Instant now = Instant.now();
-        Instant trialEnds = now.plus(billingProperties.getTrialDays(), ChronoUnit.DAYS);
+        Instant trialEnds = unlimitedTrial() ? null : now.plus(billingProperties.getTrialDays(), ChronoUnit.DAYS);
 
         user.setTrialUsed(true);
         user.setUpdatedAt(now);
@@ -614,7 +617,7 @@ public class BillingServiceImpl implements BillingService {
         subscription.setPlanId(trialPlan.getId());
         subscription.setStatus("trialing");
         subscription.setPeriodStart(now);
-        subscription.setPeriodEnd(trialEnds);
+        subscription.setPeriodEnd(trialEnds == null ? Instant.parse("9999-12-31T00:00:00Z") : trialEnds);
         subscription.setCancelAtPeriodEnd(false);
         subscription.setBillingPeriod("month");
         subscription.setUpdatedAt(now);
@@ -801,15 +804,18 @@ public class BillingServiceImpl implements BillingService {
     }
 
     private void applyTrialDaysPromo(UUID userId, WorkspaceEntity workspace, PromoCodeEntity promo) {
-        PlanEntity pro =
-                planRepository.findByCode("pro").orElseThrow(() -> new IllegalStateException("pro plan missing"));
+        PlanEntity pro = planRepository
+                .findByCode("trial")
+                .or(() -> planRepository.findByCode("pro"))
+                .orElseThrow(() -> new IllegalStateException("trial plan missing"));
         Instant now = Instant.now();
-        int days = promo.getValue().intValue();
-        Instant base =
-                workspace.getTrialEndsAt() != null && workspace.getTrialEndsAt().isAfter(now)
-                        ? workspace.getTrialEndsAt()
-                        : now;
-        Instant trialEnds = base.plus(days, ChronoUnit.DAYS);
+        Instant trialEnds = unlimitedTrial()
+                ? null
+                : (workspace.getTrialEndsAt() != null
+                                        && workspace.getTrialEndsAt().isAfter(now)
+                                ? workspace.getTrialEndsAt()
+                                : now)
+                        .plus(promo.getValue().intValue(), ChronoUnit.DAYS);
 
         UserEntity user = userRepository.findById(userId).orElse(null);
         if (user != null && !user.isTrialUsed()) {
@@ -835,7 +841,7 @@ public class BillingServiceImpl implements BillingService {
         subscription.setPlanId(pro.getId());
         subscription.setStatus("trialing");
         subscription.setPeriodStart(now);
-        subscription.setPeriodEnd(trialEnds);
+        subscription.setPeriodEnd(trialEnds == null ? Instant.parse("9999-12-31T00:00:00Z") : trialEnds);
         subscription.setCancelAtPeriodEnd(false);
         subscription.setUpdatedAt(now);
         subscriptionRepository.save(subscription);
@@ -1058,6 +1064,10 @@ public class BillingServiceImpl implements BillingService {
             compact = compact.substring(0, 400).trim();
         }
         return "YooKassa payment failed: " + compact;
+    }
+
+    private boolean unlimitedTrial() {
+        return billingProperties.getTrialDays() <= 0;
     }
 
     private static boolean hasSavedMethod(String providerPaymentMethodId) {

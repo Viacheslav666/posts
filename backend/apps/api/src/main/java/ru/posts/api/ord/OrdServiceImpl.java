@@ -52,6 +52,7 @@ import ru.posts.persistence.entity.OrdPlatformEntity;
 import ru.posts.persistence.entity.OutboxEntity;
 import ru.posts.persistence.entity.PostEntity;
 import ru.posts.persistence.entity.PostVariantEntity;
+import ru.posts.persistence.jdbc.OrdInnMemoryJdbc;
 import ru.posts.persistence.jdbc.OrdMarkedPostRegistryJdbc;
 import ru.posts.persistence.repository.OrdConnectionRepository;
 import ru.posts.persistence.repository.OrdContractRepository;
@@ -94,6 +95,7 @@ public class OrdServiceImpl implements OrdService {
     private final OrdPlatformService platformService;
     private final OrdMarkedPostRegistryJdbc markedPostRegistryJdbc;
     private final DadataPartyClient dadataPartyClient;
+    private final OrdInnMemoryJdbc innMemoryJdbc;
 
     public OrdServiceImpl(
             WorkspaceAccessService access,
@@ -116,7 +118,8 @@ public class OrdServiceImpl implements OrdService {
             OrdReportRunner reportRunner,
             OrdPlatformService platformService,
             OrdMarkedPostRegistryJdbc markedPostRegistryJdbc,
-            DadataPartyClient dadataPartyClient) {
+            DadataPartyClient dadataPartyClient,
+            OrdInnMemoryJdbc innMemoryJdbc) {
         this.access = access;
         this.tokenVault = tokenVault;
         this.auditRecorder = auditRecorder;
@@ -138,6 +141,7 @@ public class OrdServiceImpl implements OrdService {
         this.platformService = platformService;
         this.markedPostRegistryJdbc = markedPostRegistryJdbc;
         this.dadataPartyClient = dadataPartyClient;
+        this.innMemoryJdbc = innMemoryJdbc;
     }
 
     @Override
@@ -1363,5 +1367,70 @@ public class OrdServiceImpl implements OrdService {
 
     private static boolean containsIgnoreCase(String value, String query) {
         return value != null && value.toLowerCase(Locale.ROOT).contains(query);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<OrdDtos.OrdInnMemory> listInnMemory(UUID userId, UUID workspaceId) {
+        access.requirePermission(workspaceId, userId, "ord.view");
+        return innMemoryJdbc.list(workspaceId).stream()
+                .map(this::toInnMemoryDto)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public OrdDtos.OrdInnMemory getInnMemory(UUID userId, UUID workspaceId, String inn) {
+        access.requirePermission(workspaceId, userId, "ord.view");
+        String digits = inn == null ? "" : inn.replaceAll("\\D", "");
+        return innMemoryJdbc.find(workspaceId, digits).map(this::toInnMemoryDto).orElse(null);
+    }
+
+    @Override
+    public OrdDtos.OrdInnMemory upsertInnMemory(
+            UUID userId, UUID workspaceId, OrdDtos.UpsertOrdInnMemoryRequest request, ClientRequestContext ctx) {
+        access.requirePermission(workspaceId, userId, "ord.view");
+        if (request == null || request.inn() == null || request.inn().isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "inn is required");
+        }
+        String digits = request.inn().replaceAll("\\D", "");
+        if (!InnValidator.isValid(digits)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "inn is invalid");
+        }
+        innMemoryJdbc.upsert(
+                workspaceId,
+                digits,
+                blankToNull(request.advertiserName()),
+                blankToNull(request.orgType()),
+                request.kktuCodes());
+        return innMemoryJdbc.find(workspaceId, digits).map(this::toInnMemoryDto).orElseThrow();
+    }
+
+    @Override
+    public void rememberInnMemory(UUID workspaceId, OrdDtos.AdMarking marking) {
+        if (workspaceId == null
+                || marking == null
+                || marking.inn() == null
+                || marking.inn().isBlank()) {
+            return;
+        }
+        if (Boolean.TRUE.equals(marking.isForeign())) {
+            return;
+        }
+        String digits = marking.inn().replaceAll("\\D", "");
+        if (!InnValidator.isValid(digits)) {
+            return;
+        }
+        innMemoryJdbc.upsert(
+                workspaceId,
+                digits,
+                blankToNull(marking.advertiserName()),
+                blankToNull(marking.orgType()),
+                marking.kktuCodes());
+    }
+
+    private OrdDtos.OrdInnMemory toInnMemoryDto(OrdInnMemoryJdbc.InnMemory row) {
+        return new OrdDtos.OrdInnMemory(
+                row.inn(), row.advertiserName(), row.orgType(), row.kktuCodes(), row.updatedAt());
     }
 }

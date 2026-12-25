@@ -8,12 +8,12 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 238 |
-| В матрице RBAC | 171 |
+| OpenAPI operationId | 250 |
+| В матрице RBAC | 183 |
 | Вне RBAC (auth/me/public) | 67 |
 | Роли | 5 |
-| Ячейки роль×эндпоинт | 855 |
-| Реализованы (hint) | 170 |
+| Ячейки роль×эндпоинт | 915 |
+| Реализованы (hint) | 182 |
 | Stub / 501 (hint) | 1 — HTTP skip до реализации |
 
 ## Матрица (ожидание HTTP)
@@ -163,6 +163,15 @@
 | `antispamWordListsList` | `automations.view` | yes | A | A | A | A | A |
 | `antispamWordListsCreate` | `automations.manage` | yes | A | A | A | D | D |
 | `workspacesListAudit` | `audit.view` | yes | A | A | D | D | D |
+| `communityMessagesCommunitiesList` | `channels.view` | yes | A | A | A | A | A |
+| `communityMessagesCommunitiesConnect` | `channels.manage` | yes | A | A | D | D | D |
+| `communityMessagesCommunitiesDisconnect` | `channels.manage` | yes | A | A | D | D | D |
+| `communityMessagesConversationsList` | `channels.view` | yes | A | A | A | A | A |
+| `communityMessagesHistory` | `channels.view` | yes | A | A | A | A | A |
+| `communityMessagesSend` | `posts.create` | yes | A | A | A | A | D |
+| `communityMessagesMarkRead` | `channels.view` | yes | A | A | A | A | A |
+| `communityMessagesOauthCallback` | `channels.manage` | yes | A | A | D | D | D |
+| `communityMessagesOauthStart` | `channels.manage` | yes | A | A | D | D | D |
 | `invitationsList` | `members.view` | yes | A | A | A | A | A |
 | `invitationsCreate` | `members.invite` | yes | A | A | D | D | D |
 | `workspaceMembersList` | `members.view` | yes | A | A | A | A | A |
@@ -178,6 +187,9 @@
 | `ordContractsList` | `ord.view` | yes | A | A | A | A | A |
 | `ordContractsCreate` | `ord.contractors.manage` | yes | A | A | A | D | D |
 | `ordDadataPartyLookup` | `ord.view` | yes | A | A | A | A | A |
+| `ordInnMemoryList` | `ord.view` | yes | A | A | A | A | A |
+| `ordInnMemoryUpsert` | `ord.view` | yes | A | A | A | A | A |
+| `ordInnMemoryGet` | `ord.view` | yes | A | A | A | A | A |
 | `ordMarkedPostsList` | `ord.view` | yes | A | A | A | A | A |
 | `ordReportsList` | `ord.view` | yes | A | A | A | A | A |
 | `ordReportsExport` | `ord.view` | yes | A | A | A | A | A |

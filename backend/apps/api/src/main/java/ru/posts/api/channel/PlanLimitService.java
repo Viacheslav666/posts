@@ -120,7 +120,7 @@ public class PlanLimitService {
     public void ensureCanAddSeat(UUID workspaceId, boolean includePendingInvites) {
         ensureNotFrozen(workspaceId);
         WorkspaceEntity workspace = requireWorkspace(workspaceId);
-        if (unlimited(workspace)) {
+        if (unlimited(workspace) || explicitUnlimited(workspace, "seats")) {
             return;
         }
         int seats = intLimit(workspace, "seats", 1);
@@ -236,6 +236,15 @@ public class PlanLimitService {
     }
 
     private int channelLimit(WorkspaceEntity workspace) {
+        if (workspace.getPlanId() != null) {
+            PlanEntity plan = planRepository.findById(workspace.getPlanId()).orElse(null);
+            if (plan != null
+                    && plan.getLimits() != null
+                    && plan.getLimits().containsKey("channels")
+                    && plan.getLimits().get("channels") == null) {
+                return ChannelTechnicalLimit.MAX;
+            }
+        }
         return intLimit(workspace, "channels", 3);
     }
 
@@ -321,6 +330,17 @@ public class PlanLimitService {
     private int intLimit(WorkspaceEntity workspace, String key, int defaultValue) {
         Integer value = nullableIntLimit(workspace, key);
         return value == null ? defaultValue : value;
+    }
+
+    private boolean explicitUnlimited(WorkspaceEntity workspace, String key) {
+        if (workspace.getPlanId() == null) {
+            return false;
+        }
+        PlanEntity plan = planRepository.findById(workspace.getPlanId()).orElse(null);
+        return plan != null
+                && plan.getLimits() != null
+                && plan.getLimits().containsKey(key)
+                && plan.getLimits().get(key) == null;
     }
 
     private Integer nullableIntLimit(WorkspaceEntity workspace, String key) {
