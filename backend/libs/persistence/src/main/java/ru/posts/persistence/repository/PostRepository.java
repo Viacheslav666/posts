@@ -124,6 +124,16 @@ public interface PostRepository extends JpaRepository<PostEntity, UUID> {
             @Param("network") String network,
             @Param("ad") Boolean ad);
 
+    @Query(
+            """
+            select p from PostEntity p
+            where p.deletedAt is null
+              and p.deleteTaskAt is not null
+              and p.deleteTaskAt <= :now
+              and p.status in ('draft', 'scheduled', 'queued', 'paused')
+            """)
+    List<PostEntity> findDueDeleteTaskAt(@Param("now") Instant now);
+
     long countByWorkspaceIdAndCreatedAtGreaterThanEqualAndDeletedAtIsNull(UUID workspaceId, Instant createdAt);
 
     long countByWorkspaceIdAndContentKindAndCreatedAtGreaterThanEqualAndDeletedAtIsNull(

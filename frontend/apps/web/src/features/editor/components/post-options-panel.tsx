@@ -286,6 +286,22 @@ export function PostOptionsPanel({
         </label>
       </div>
 
+      <label className="flex flex-col gap-1 text-sm" data-testid="option-delete-task-at">
+        <span>{t('deleteTaskAt')}</span>
+        <Input
+          type="datetime-local"
+          value={toLocalInputValue(options.deleteTaskAt ?? '')}
+          aria-label={t('deleteTaskAt')}
+          onChange={(event) =>
+            onChange({
+              ...options,
+              deleteTaskAt: event.target.value ? fromLocalInputValue(event.target.value) : null,
+            })
+          }
+        />
+        <span className="text-xs text-muted-foreground">{t('deleteTaskAtHint')}</span>
+      </label>
+
       <div className="grid gap-3 sm:grid-cols-2">
         <OptionField supported={isOptionSupported('donutDays', networks)} unsupportedHint={unsupported}>
           <label className="flex flex-col gap-1 text-sm">
@@ -337,6 +353,7 @@ export function PostOptionsPanel({
           <label className="flex flex-col gap-1 text-sm sm:col-span-2">
             <span>{t('firstComment')}</span>
             <Input
+              id="editor-first-comment"
               value={options.variant.firstComment ?? ''}
               aria-label={t('firstComment')}
               onChange={(event) => patchVariant({ firstComment: event.target.value })}
@@ -351,6 +368,7 @@ export function PostOptionsPanel({
           <label className="flex flex-col gap-1 text-sm">
             <span>{t('copyrightUrl')}</span>
             <Input
+              id="editor-copyright-url"
               type="url"
               value={options.variant.copyrightUrl ?? ''}
               aria-label={t('copyrightUrl')}
@@ -461,7 +479,7 @@ export function PostOptionsPanel({
       </OptionField>
 
       <OptionField supported={isOptionSupported('geo', networks)} unsupportedHint={unsupported}>
-        <div className="grid gap-2 sm:grid-cols-2" data-testid="option-geo">
+        <div id="editor-geo" className="grid gap-2 sm:grid-cols-2" data-testid="option-geo">
           <label className="flex flex-col gap-1 text-sm">
             <span>{t('geoLat')}</span>
             <Input
@@ -627,7 +645,11 @@ function PollEditor({
 }) {
   const poll = value ?? { question: '', answers: ['', ''] };
   return (
-    <div className="space-y-2 rounded-md border border-dashed border-border p-3" data-testid="option-poll">
+    <div
+      id="editor-poll"
+      className="space-y-2 rounded-md border border-dashed border-border p-3"
+      data-testid="option-poll"
+    >
       <p className="text-sm font-medium">{label}</p>
       <label className="flex flex-col gap-1 text-sm">
         <span>{questionLabel}</span>

@@ -704,6 +704,12 @@ final class RbacHttpProbeSupport {
                 content.putArray("mediaIds");
                 yield node.toString();
             }
+            case "postsRewrite" -> {
+                var node = objectMapper.createObjectNode();
+                node.put("workspaceId", workspaceId.toString());
+                node.put("text", "RBAC probe rewrite");
+                yield node.toString();
+            }
             case "postsSchedule", "calendarMove" -> {
                 var node = objectMapper.createObjectNode();
                 node.put("scheduledAt", "2026-12-15T12:00:00Z");
@@ -975,6 +981,12 @@ final class RbacHttpProbeSupport {
                 node.put("unban", false);
                 yield node.toString();
             }
+            case "vkToolsResolve" -> "{\"query\":\"durov\"}";
+            case "vkToolsWallPreview", "vkToolsPhotosPreview", "vkToolsVideosPreview", "vkToolsMembersPreview" -> "{}";
+            case "vkToolsWallDelete",
+                    "vkToolsPhotosDelete",
+                    "vkToolsVideosDelete",
+                    "vkToolsMembersCleanup" -> "{\"confirm\":true,\"confirmCount\":0}";
             case "communityMessagesCommunitiesConnect" -> "{\"accessToken\":\"rbac-probe-community-token\"}";
             case "communityMessagesOauthStart" -> {
                 var node = objectMapper.createObjectNode();

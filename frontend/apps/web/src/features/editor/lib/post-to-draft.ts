@@ -71,6 +71,7 @@ export function postToDraft(post: Post, workspaceId: string): EditorDraft {
       recurrence: post.recurrence ?? defaults.recurrence,
       stopAt: post.stopAt ?? null,
       removeAfterPublish: Boolean(post.removeAfterPublish),
+      deleteTaskAt: post.deleteTaskAt ?? null,
       repost: post.repost ?? null,
       isAd: Boolean(post.ad),
       ad: {

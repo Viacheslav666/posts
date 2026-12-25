@@ -35,6 +35,7 @@ export type EditorPostOptions = {
   recurrence: Recurrence;
   stopAt: string | null;
   removeAfterPublish: boolean;
+  deleteTaskAt: string | null;
   repost: RepostTarget | null;
   /** Shared variant options applied to all selected networks (unsupported greyed in UI). */
   variant: PostVariantOptions;

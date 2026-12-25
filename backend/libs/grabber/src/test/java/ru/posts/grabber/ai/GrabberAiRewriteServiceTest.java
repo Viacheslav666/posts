@@ -118,4 +118,20 @@ class GrabberAiRewriteServiceTest {
         assertThat(attempt.applied()).isFalse();
         verify(settingReporter).reportUserNotice(any(), eq(rule), eq("ai_rewrite"), eq("disabled"), any());
     }
+
+    @Test
+    void rewritePlainUsesStubWithoutCharging() {
+        GrabberAiRewriteService.Attempt attempt = service.rewritePlain("исходный", "stub", "friendly");
+        assertThat(attempt.applied()).isTrue();
+        assertThat(attempt.text()).isEqualTo("[ai:stub] исходный");
+        verify(ledger, never()).tryDebit(any(), anyLong(), any(), any(), any(), any());
+    }
+
+    @Test
+    void rewritePlainUnavailableWhenDisabled() {
+        properties.getAi().setEnabled(false);
+        GrabberAiRewriteService.Attempt attempt = service.rewritePlain("исходный", null, null);
+        assertThat(attempt.applied()).isFalse();
+        assertThat(attempt.text()).isEqualTo("исходный");
+    }
 }
