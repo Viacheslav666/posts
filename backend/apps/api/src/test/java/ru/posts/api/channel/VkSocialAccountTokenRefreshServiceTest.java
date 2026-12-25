@@ -202,7 +202,7 @@ class VkSocialAccountTokenRefreshServiceTest {
     }
 
     @Test
-    void explicitPersonalInfoScopeReplacesStoredScopes() {
+    void explicitPersonalInfoScopeOnRefreshPreservesStoredGrant() {
         respondWith(
                 """
                 {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"scope":"vkid.personal_info","state":"%s"}
@@ -210,12 +210,12 @@ class VkSocialAccountTokenRefreshServiceTest {
 
         SocialAccountEntity fresh = refresher.ensureFresh(accountId);
 
-        assertThat(fresh.getScopes()).containsExactly("vkid.personal_info");
-        assertThat(fresh.isScopesConfirmed()).isTrue();
+        assertThat(fresh.getScopes()).containsExactly("wall", "groups", "vkid.personal_info");
+        assertThat(fresh.isScopesConfirmed()).isFalse();
         assertThat(fresh.getTokenVersion()).isEqualTo(4);
-        assertThat(fresh.getLostScopes()).contains("wall", "groups");
-        assertThat(fresh.isPublishingPaused()).isTrue();
-        assertThat(fresh.getConnectionState()).isEqualTo("MISSING_REQUIRED_SCOPES");
+        assertThat(fresh.isPublishingPaused()).isFalse();
+        assertThat(fresh.getConnectionState()).isEqualTo("SCOPES_UNCONFIRMED");
+        assertThat(crypto.unseal(dek, fresh.getAccessTokenEnc())).isEqualTo("new-at");
     }
 
     @Test
@@ -340,8 +340,8 @@ class VkSocialAccountTokenRefreshServiceTest {
                 .hasMessageNotContaining("old-rt")
                 .hasMessageNotContaining("new-at");
         assertThat(crypto.unseal(dek, account.getAccessTokenEnc())).isEqualTo("new-at");
-        assertThat(account.isScopesConfirmed()).isTrue();
-        assertThat(account.getScopes()).containsExactly("wall");
+        assertThat(account.isScopesConfirmed()).isFalse();
+        assertThat(account.getScopes()).contains("wall", "groups");
 
         account.setTokenExpiresAt(Instant.now().minus(1, ChronoUnit.MINUTES));
         server.reset();

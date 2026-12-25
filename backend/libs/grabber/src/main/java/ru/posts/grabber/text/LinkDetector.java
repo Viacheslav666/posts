@@ -13,7 +13,8 @@ import java.util.regex.Pattern;
  * TLD (including IDN such as {@code .рф}), short links, and VK wiki markup {@code [url|label]}.
  *
  * <p>A token like {@code конец.Начало} is not a link: the suffix after the last dot must be a known
- * TLD. VK mentions {@code [id123|Name]} are not treated as links.
+ * TLD. VK mentions {@code [id123|Name]}, {@code [club123|Group]}, {@code [public123|Page]} and
+ * {@code [event123|Event]} are treated as links: detection keeps them, stripping leaves the label.
  */
 public final class LinkDetector {
 
@@ -418,7 +419,7 @@ public final class LinkDetector {
             return false;
         }
         if (VK_MENTION_TARGET.matcher(token).matches()) {
-            return false;
+            return true;
         }
         if (EXPLICIT_URL.matcher(token).find()) {
             return true;

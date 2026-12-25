@@ -464,6 +464,48 @@ export function validateAdMarking(ad: AdMarking | undefined | null): OrdContract
   return null;
 }
 
+export type StoredOrdInnMemory = {
+  workspaceId: string;
+  inn: string;
+  advertiserName?: string;
+  orgType?: string;
+  kktuCodes?: string[];
+  updatedAt: string;
+};
+
+const innMemory = new Map<string, StoredOrdInnMemory>();
+
+function innMemoryKey(workspaceId: string, inn: string): string {
+  return `${workspaceId}:${normalizeInn(inn)}`;
+}
+
+export function listOrdInnMemory(workspaceId: string): StoredOrdInnMemory[] {
+  return [...innMemory.values()]
+    .filter((row) => row.workspaceId === workspaceId)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export function getOrdInnMemory(workspaceId: string, inn: string): StoredOrdInnMemory | null {
+  return innMemory.get(innMemoryKey(workspaceId, inn)) ?? null;
+}
+
+export function upsertOrdInnMemory(
+  workspaceId: string,
+  body: { inn: string; advertiserName?: string; orgType?: string; kktuCodes?: string[] },
+): StoredOrdInnMemory {
+  const inn = normalizeInn(body.inn);
+  const row: StoredOrdInnMemory = {
+    workspaceId,
+    inn,
+    advertiserName: body.advertiserName,
+    orgType: body.orgType,
+    kktuCodes: body.kktuCodes ?? [],
+    updatedAt: new Date().toISOString(),
+  };
+  innMemory.set(innMemoryKey(workspaceId, inn), row);
+  return row;
+}
+
 export function lookupOrdPartyByInn(inn: string): OrdDadataPartyLookupResponse {
   const digits = normalizeInn(inn);
   if (digits === '7707083893') {

@@ -196,6 +196,32 @@ class ContentTransformerTest {
     }
 
     @Test
+    @DisplayName("strip links unwraps VK mentions; source attribution is appended afterwards")
+    void stripLinksUnwrapsVkMentionsAndKeepsSourceAttribution() {
+        Map<String, Object> config = GrabberConfigSupport.withDefaults(Map.of(
+                "transform",
+                Map.of("strip_all_links", true, "link_to_source", true),
+                "attribution",
+                Map.of("enabled", true, "template", "Источник: {source_name}")));
+        MacroExpander.Context ctx = MacroExpander.Context.of("Новости", "-123", "wall-123_9");
+        ContentTransformer.TransformResult transformed = ContentTransformer.transform(
+                "Набор для [club123|волонтёров культуры] и [id7|Иван]", List.of(), config, ctx);
+        assertThat(transformed.text())
+                .doesNotContain("[club123|")
+                .doesNotContain("[id7|")
+                .contains("волонтёров культуры")
+                .contains("Иван")
+                .contains("https://vk.com/wall-123_9");
+
+        String published = ContentTransformer.withAttribution(
+                transformed.text(), config, "Новости района", "https://vk.com/wall-123_9");
+        assertThat(published).contains("Источник: Новости района");
+        assertThat(published).contains("https://vk.com/wall-123_9");
+        assertThat(published).contains("волонтёров культуры");
+        assertThat(published).doesNotContain("[club123|волонтёров культуры]");
+    }
+
+    @Test
     void stripMentionsRemovesVkWikiMentions() {
         Map<String, Object> config =
                 GrabberConfigSupport.withDefaults(Map.of("transform", Map.of("strip_mentions", true)));

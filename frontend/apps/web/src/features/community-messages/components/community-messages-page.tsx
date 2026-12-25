@@ -1,0 +1,499 @@
+'use client';
+
+import type { CommunityConversation, CommunityMessageConnection } from '@posts/api-client';
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  EmptyState,
+  Input,
+  Skeleton,
+} from '@posts/ui';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { MessageSquare, RefreshCw } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { useTranslations } from 'next-intl';
+
+import { queryKeys } from '@/shared/api-client';
+import { useCan } from '@/shared/hooks/use-can';
+import { getErrorMessage } from '@/shared/lib/errors';
+
+import {
+  connectCommunityMessages,
+  disconnectCommunityMessages,
+  getCommunityChatHistory,
+  listCommunityConversations,
+  listCommunityMessageConnections,
+  markCommunityConversationRead,
+  sendCommunityMessage,
+  startCommunityMessagesOauth,
+} from '../api/community-messages-api';
+
+type CommunityMessagesPageProps = {
+  workspaceId: string;
+};
+
+function formatTime(value?: string): string {
+  if (!value) {
+    return '';
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+  return date.toLocaleString('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProps) {
+  const t = useTranslations('communityMessages');
+  const canView = useCan('channels.view', workspaceId);
+  const canManage = useCan('channels.manage', workspaceId);
+  const canReply = useCan('posts.create', workspaceId);
+  const queryClient = useQueryClient();
+
+  const [connectionId, setConnectionId] = useState<string>('');
+  const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const [peerId, setPeerId] = useState<number | null>(null);
+  const [draft, setDraft] = useState('');
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [token, setToken] = useState('');
+  const [vkGroupId, setVkGroupId] = useState('');
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const communitiesQuery = useQuery({
+    queryKey: queryKeys.communityMessages.communities(workspaceId),
+    queryFn: () => listCommunityMessageConnections(workspaceId),
+    enabled: canView,
+    refetchInterval: 15_000,
+  });
+
+  const communities = communitiesQuery.data?.items ?? [];
+  const selected = communities.find((item) => item.id === connectionId) ?? communities[0];
+
+  useEffect(() => {
+    if (!connectionId && selected?.id) {
+      setConnectionId(selected.id);
+    }
+  }, [connectionId, selected?.id]);
+
+  const conversationsQuery = useQuery({
+    queryKey: queryKeys.communityMessages.conversations(workspaceId, selected?.id ?? '', filter),
+    queryFn: () =>
+      listCommunityConversations({
+        workspaceId,
+        connectionId: selected!.id!,
+        filter,
+      }),
+    enabled: canView && Boolean(selected?.id),
+    refetchInterval: 8_000,
+  });
+
+  const conversations = conversationsQuery.data?.items ?? [];
+  const activeConversation = conversations.find((item) => item.peerId === peerId) ?? null;
+
+  const historyQuery = useQuery({
+    queryKey: queryKeys.communityMessages.history(workspaceId, selected?.id ?? '', peerId ?? 0),
+    queryFn: () =>
+      getCommunityChatHistory({
+        workspaceId,
+        connectionId: selected!.id!,
+        peerId: peerId!,
+      }),
+    enabled: canView && Boolean(selected?.id) && peerId != null,
+    refetchInterval: 5_000,
+  });
+
+  const connectMutation = useMutation({
+    mutationFn: () => connectCommunityMessages(workspaceId, { accessToken: token.trim() }),
+    onSuccess: async (created) => {
+      setConnectOpen(false);
+      setToken('');
+      setActionError(null);
+      if (created.id) {
+        setConnectionId(created.id);
+      }
+      await queryClient.invalidateQueries({ queryKey: queryKeys.communityMessages.all(workspaceId) });
+    },
+    onError: (error) => setActionError(getErrorMessage(error, t('connectError'))),
+  });
+
+  const oauthMutation = useMutation({
+    mutationFn: () => {
+      const parsedGroupId = Number.parseInt(vkGroupId.trim(), 10);
+      return startCommunityMessagesOauth(workspaceId, {
+        redirectUri: `${window.location.origin}/app/${workspaceId}/messages/callback`,
+        vkGroupId: Number.isFinite(parsedGroupId) && parsedGroupId > 0 ? parsedGroupId : undefined,
+      });
+    },
+    onSuccess: (started) => {
+      if (started.authorizationUrl) {
+        window.location.assign(started.authorizationUrl);
+      }
+    },
+    onError: (error) => setActionError(getErrorMessage(error, t('oauthError'))),
+  });
+
+  const disconnectMutation = useMutation({
+    mutationFn: (id: string) => disconnectCommunityMessages(workspaceId, id),
+    onSuccess: async () => {
+      setConnectionId('');
+      setPeerId(null);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.communityMessages.all(workspaceId) });
+    },
+    onError: (error) => setActionError(getErrorMessage(error, t('disconnectError'))),
+  });
+
+  const sendMutation = useMutation({
+    mutationFn: () =>
+      sendCommunityMessage({
+        workspaceId,
+        connectionId: selected!.id!,
+        peerId: peerId!,
+        body: { text: draft.trim() },
+      }),
+    onSuccess: async () => {
+      setDraft('');
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.communityMessages.history(workspaceId, selected?.id ?? '', peerId ?? 0),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.communityMessages.conversations(workspaceId, selected?.id ?? '', filter),
+        }),
+      ]);
+    },
+    onError: (error) => setActionError(getErrorMessage(error, t('sendError'))),
+  });
+
+  const openConversation = async (conversation: CommunityConversation) => {
+    if (conversation.peerId == null || !selected?.id) {
+      return;
+    }
+    setPeerId(conversation.peerId);
+    setActionError(null);
+    if ((conversation.unreadCount ?? 0) > 0) {
+      try {
+        await markCommunityConversationRead({
+          workspaceId,
+          connectionId: selected.id,
+          peerId: conversation.peerId,
+        });
+        await queryClient.invalidateQueries({
+          queryKey: queryKeys.communityMessages.conversations(workspaceId, selected.id, filter),
+        });
+      } catch (error) {
+        setActionError(getErrorMessage(error, t('readError')));
+      }
+    }
+  };
+
+  const messages = historyQuery.data?.items ?? [];
+  const emptyCommunities = !communitiesQuery.isLoading && communities.length === 0;
+
+  const headerTitle = useMemo(() => selected?.title ?? t('title'), [selected?.title, t]);
+
+  if (!canView) {
+    return (
+      <EmptyState
+        title={t('forbiddenTitle')}
+        description={t('forbiddenDescription')}
+        data-testid="community-messages-forbidden"
+      />
+    );
+  }
+
+  return (
+    <div className="flex h-[calc(100vh-8rem)] min-h-[32rem] flex-col gap-4" data-testid="community-messages-page">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">{t('title')}</h1>
+          <p className="text-sm text-muted-foreground">{t('description')}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {canManage ? (
+            <Button data-testid="community-messages-connect" onClick={() => setConnectOpen(true)}>
+              {t('connect')}
+            </Button>
+          ) : null}
+          {canManage && selected?.id ? (
+            <Button
+              variant="outline"
+              data-testid="community-messages-disconnect"
+              onClick={() => disconnectMutation.mutate(selected.id!)}
+              disabled={disconnectMutation.isPending}
+            >
+              {t('disconnect')}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      {actionError ? (
+        <p className="text-sm text-destructive" data-testid="community-messages-error">
+          {actionError}
+        </p>
+      ) : null}
+
+      {communitiesQuery.isError ? (
+        <EmptyState
+          title={t('loadErrorTitle')}
+          description={getErrorMessage(communitiesQuery.error, t('loadError'))}
+        />
+      ) : null}
+
+      {emptyCommunities ? (
+        <EmptyState
+          icon={<MessageSquare className="h-8 w-8" />}
+          title={t('emptyCommunitiesTitle')}
+          description={t('emptyCommunitiesDescription')}
+          data-testid="community-messages-empty"
+        />
+      ) : (
+        <div className="grid min-h-0 flex-1 overflow-hidden rounded-lg border md:grid-cols-[22rem_1fr]">
+          <aside className="flex min-h-0 flex-col border-b md:border-b-0 md:border-r">
+            <div className="space-y-3 border-b p-3">
+              <label className="block text-xs font-medium text-muted-foreground" htmlFor="community-select">
+                {t('community')}
+              </label>
+              <select
+                id="community-select"
+                data-testid="community-messages-selector"
+                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                value={selected?.id ?? ''}
+                onChange={(event) => {
+                  setConnectionId(event.target.value);
+                  setPeerId(null);
+                }}
+              >
+                {communities.map((item: CommunityMessageConnection) => (
+                  <option key={item.id} value={item.id}>
+                    {item.title}
+                  </option>
+                ))}
+              </select>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant={filter === 'all' ? 'default' : 'outline'}
+                  data-testid="community-messages-filter-all"
+                  onClick={() => setFilter('all')}
+                >
+                  {t('filterAll')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant={filter === 'unread' ? 'default' : 'outline'}
+                  data-testid="community-messages-filter-unread"
+                  onClick={() => setFilter('unread')}
+                >
+                  {t('filterUnread')}
+                </Button>
+              </div>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto" data-testid="community-messages-conversations">
+              {conversationsQuery.isLoading ? (
+                <div className="space-y-2 p-3">
+                  <Skeleton className="h-14 w-full" />
+                  <Skeleton className="h-14 w-full" />
+                </div>
+              ) : conversationsQuery.isError ? (
+                <p className="p-3 text-sm text-destructive">
+                  {getErrorMessage(conversationsQuery.error, t('conversationsError'))}
+                </p>
+              ) : conversations.length === 0 ? (
+                <p className="p-3 text-sm text-muted-foreground">{t('emptyConversations')}</p>
+              ) : (
+                conversations.map((conversation) => (
+                  <button
+                    key={conversation.peerId}
+                    type="button"
+                    data-testid={`community-conversation-${conversation.peerId}`}
+                    className={`flex w-full items-start gap-3 border-b px-3 py-3 text-left hover:bg-muted/60 ${
+                      peerId === conversation.peerId ? 'bg-muted' : ''
+                    }`}
+                    onClick={() => void openConversation(conversation)}
+                  >
+                    <Avatar src={conversation.avatarUrl} name={conversation.title} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-medium">{conversation.title}</span>
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          {formatTime(conversation.lastMessageAt)}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between gap-2">
+                        <span className="truncate text-sm text-muted-foreground">
+                          {conversation.lastMessage || t('noText')}
+                        </span>
+                        {(conversation.unreadCount ?? 0) > 0 ? (
+                          <Badge data-testid={`community-unread-${conversation.peerId}`}>
+                            {conversation.unreadCount}
+                          </Badge>
+                        ) : null}
+                      </div>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          </aside>
+
+          <section className="flex min-h-0 flex-col">
+            <div className="flex items-center justify-between border-b px-4 py-3">
+              <div>
+                <p className="font-medium">{activeConversation?.title ?? headerTitle}</p>
+                <p className="text-xs text-muted-foreground">{selected?.title}</p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                data-testid="community-messages-refresh"
+                onClick={() => {
+                  void conversationsQuery.refetch();
+                  void historyQuery.refetch();
+                }}
+              >
+                <RefreshCw className="mr-2 h-4 w-4" />
+                {t('refresh')}
+              </Button>
+            </div>
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" data-testid="community-messages-thread">
+              {peerId == null ? (
+                <EmptyState title={t('pickConversationTitle')} description={t('pickConversationDescription')} />
+              ) : historyQuery.isLoading ? (
+                <Skeleton className="h-24 w-full" />
+              ) : historyQuery.isError ? (
+                <p className="text-sm text-destructive">
+                  {getErrorMessage(historyQuery.error, t('historyError'))}
+                </p>
+              ) : messages.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{t('emptyHistory')}</p>
+              ) : (
+                messages.map((message) => (
+                  <div
+                    key={message.id}
+                    className={`max-w-[80%] rounded-lg px-3 py-2 text-sm ${
+                      message.outgoing ? 'ml-auto bg-primary text-primary-foreground' : 'bg-muted'
+                    }`}
+                  >
+                    <p className="text-xs opacity-80">{message.senderName}</p>
+                    <p className="whitespace-pre-wrap">{message.text || t('noText')}</p>
+                    <p className="mt-1 text-[11px] opacity-70">{formatTime(message.sentAt)}</p>
+                  </div>
+                ))
+              )}
+            </div>
+            {peerId != null ? (
+              <form
+                className="flex gap-2 border-t p-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (!canReply || !draft.trim()) {
+                    return;
+                  }
+                  sendMutation.mutate();
+                }}
+              >
+                <textarea
+                  data-testid="community-messages-reply"
+                  className="min-h-[4.5rem] flex-1 rounded-md border bg-background px-3 py-2 text-sm"
+                  placeholder={canReply ? t('replyPlaceholder') : t('replyForbidden')}
+                  value={draft}
+                  disabled={!canReply || sendMutation.isPending}
+                  onChange={(event) => setDraft(event.target.value)}
+                />
+                <Button
+                  type="submit"
+                  data-testid="community-messages-send"
+                  disabled={!canReply || !draft.trim() || sendMutation.isPending}
+                >
+                  {t('send')}
+                </Button>
+              </form>
+            ) : null}
+          </section>
+        </div>
+      )}
+
+      <Dialog open={connectOpen} onOpenChange={setConnectOpen}>
+        <DialogContent data-testid="community-messages-connect-dialog">
+          <DialogHeader>
+            <DialogTitle>{t('connectTitle')}</DialogTitle>
+            <DialogDescription>{t('connectDescription')}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <label className="block text-sm font-medium" htmlFor="community-token">
+              {t('tokenLabel')}
+            </label>
+            <Input
+              id="community-token"
+              data-testid="community-messages-token"
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              placeholder={t('tokenPlaceholder')}
+            />
+            <p className="text-xs text-muted-foreground">{t('tokenHint')}</p>
+            <label className="block text-sm font-medium" htmlFor="community-group-id">
+              {t('groupIdLabel')}
+            </label>
+            <Input
+              id="community-group-id"
+              data-testid="community-messages-group-id"
+              value={vkGroupId}
+              onChange={(event) => setVkGroupId(event.target.value)}
+              placeholder={t('groupIdPlaceholder')}
+              inputMode="numeric"
+            />
+            <p className="text-xs text-muted-foreground">{t('groupIdHint')}</p>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="community-messages-oauth"
+              onClick={() => oauthMutation.mutate()}
+              disabled={oauthMutation.isPending}
+            >
+              {t('oauth')}
+            </Button>
+            <Button
+              type="button"
+              data-testid="community-messages-connect-submit"
+              onClick={() => connectMutation.mutate()}
+              disabled={!token.trim() || connectMutation.isPending}
+            >
+              {t('connectSubmit')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function Avatar({ src, name }: { src?: string; name?: string }) {
+  if (src) {
+    return (
+      <span
+        aria-hidden
+        className="h-10 w-10 shrink-0 rounded-full bg-cover bg-center"
+        style={{ backgroundImage: `url("${src.replace(/"/g, '')}")` }}
+      />
+    );
+  }
+  return (
+    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-muted text-sm font-medium">
+      {(name ?? '?').slice(0, 1)}
+    </div>
+  );
+}

@@ -40,5 +40,8 @@ describe('calendar filters', () => {
     const titles = new Map([['ch-1', 'Новости VK']]);
     expect(channelTitlesForItem({ channelTitles: ['Бренд OK'] }, titles)).toEqual(['Бренд OK']);
     expect(channelTitlesForItem({ channelIds: ['ch-1'] }, titles)).toEqual(['Новости VK']);
+    expect(
+      channelTitlesForItem({ channelIds: ['ch-1', 'ch-2'], channelTitles: [''] }, titles),
+    ).toEqual(['Новости VK']);
   });
 });

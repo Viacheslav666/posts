@@ -1,6 +1,7 @@
 package ru.posts.persistence.repository;
 
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,4 +17,18 @@ public interface SocialAccountRepository extends JpaRepository<SocialAccountEnti
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from SocialAccountEntity a where a.id = :id")
     Optional<SocialAccountEntity> findByIdForUpdate(@Param("id") UUID id);
+
+    @Query(
+            """
+            select a.id from SocialAccountEntity a
+            where a.network = 'vk'
+              and a.status = 'active'
+              and a.deviceId is not null
+              and a.deviceId <> ''
+              and a.refreshTokenEnc is not null
+              and a.refreshUncertain = false
+              and a.tokenExpiresAt is not null
+              and a.tokenExpiresAt <= :horizon
+            """)
+    List<UUID> findVkIdsDueForRefresh(@Param("horizon") Instant horizon);
 }

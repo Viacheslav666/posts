@@ -602,7 +602,7 @@ public class ChannelServiceImpl implements ChannelService {
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     ProblemCodes.CONFLICT,
-                    "Часть публикаций уже просрочена. Подтвердите возобновление: они выйдут сразу после постановки в очередь.",
+                    "Часть публикаций уже просрочена. Подтвердите возобновление: они выйдут с интервалом 10-20 минут.",
                     Map.of("overdueCount", overdue, "waitingCount", waiting, "confirmationRequired", true));
         }
         int resumed = 0;
@@ -624,7 +624,7 @@ public class ChannelServiceImpl implements ChannelService {
                 overdue,
                 false,
                 overdue > 0
-                        ? "Публикации возобновлены. Просроченные задачи поставлены в очередь без повторного создания."
+                        ? "Публикации возобновлены. Просроченные задачи разнесены с интервалом 10-20 минут."
                         : "Публикации возобновлены без повторного создания.",
                 buildVkConnection(workspaceId));
     }
@@ -783,6 +783,9 @@ public class ChannelServiceImpl implements ChannelService {
                     channel.getId(),
                     Map.of("network", network, "externalId", remote.externalId()),
                     ctx.ip());
+        }
+        if (accountIncidents != null && "vk".equals(network)) {
+            accountIncidents.staggerOverduePublications(account.getId());
         }
         List<String> skippedGroups = selection.skippedTargets().stream()
                 .map(group -> group.title() == null || group.title().isBlank()

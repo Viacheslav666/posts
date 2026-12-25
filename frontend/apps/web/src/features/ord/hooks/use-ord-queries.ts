@@ -28,7 +28,10 @@ import {
   listOrdMarkedPosts,
   listOrdOksm,
   listOrdReports,
+  getOrdInnMemory,
+  listOrdInnMemory,
   lookupOrdPartyByInn,
+  upsertOrdInnMemory,
   runOrdReport,
   testOrdConnection,
   updateOrdContractor,
@@ -130,6 +133,39 @@ export function useCreateOrdContract(workspaceId: string) {
 export function useOrdDadataLookup(workspaceId: string) {
   return useMutation({
     mutationFn: (inn: string) => lookupOrdPartyByInn(workspaceId, inn),
+  });
+}
+
+export function useOrdInnMemoryList(workspaceId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.ord.innMemory(workspaceId),
+    queryFn: () => listOrdInnMemory(workspaceId),
+    enabled: Boolean(workspaceId) && enabled,
+  });
+}
+
+export function useOrdInnMemory(workspaceId: string, inn: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.ord.innMemoryItem(workspaceId, inn),
+    queryFn: () => getOrdInnMemory(workspaceId, inn),
+    enabled: Boolean(workspaceId) && Boolean(inn) && enabled,
+  });
+}
+
+export function useUpsertOrdInnMemory(workspaceId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: {
+      inn: string;
+      advertiserName?: string;
+      orgType?: string;
+      kktuCodes?: string[];
+    }) => upsertOrdInnMemory(workspaceId, body),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.ord.innMemory(workspaceId),
+      });
+    },
   });
 }
 
