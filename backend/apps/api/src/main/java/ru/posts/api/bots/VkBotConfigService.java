@@ -88,16 +88,20 @@ public class VkBotConfigService {
                     throw new ApiException(
                             HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "Этот бот уже подключён к сообществу");
                 });
+        boolean enabled = request.enabled() == null || request.enabled();
+        if (enabled) {
+            requireExclusivePrimary(channel.getId(), request.botType(), null);
+        }
         VkBotConfigEntity entity = new VkBotConfigEntity();
         entity.setWorkspaceId(request.workspaceId());
         entity.setChannelId(channel.getId());
         entity.setBotType(request.botType());
-        entity.setEnabled(request.enabled() == null || request.enabled());
+        entity.setEnabled(enabled);
         Map<String, Object> config = new LinkedHashMap<>(VkBotTypes.defaultConfig(request.botType()));
         if (request.config() != null) {
             config.putAll(sanitizeConfig(request.workspaceId(), request.config()));
         }
-        entity.setConfigJson(config);
+        entity.setConfigJson(normalizeConfig(request.botType(), config));
         if (request.communityToken() != null && !request.communityToken().isBlank()) {
             entity.setCommunityTokenEncrypted(tokenVault.seal(
                     request.workspaceId(), request.communityToken().trim()));
@@ -112,13 +116,17 @@ public class VkBotConfigService {
 
     public VkBotDtos.VkBotConfig patch(UUID userId, UUID id, VkBotDtos.VkBotConfigPatch request) {
         VkBotConfigEntity entity = requireConfig(userId, id, "automations.manage");
+        boolean willBeEnabled = request.enabled() != null ? request.enabled() : entity.isEnabled();
+        if (willBeEnabled) {
+            requireExclusivePrimary(entity.getChannelId(), entity.getBotType(), entity.getId());
+        }
         if (request.enabled() != null) {
             entity.setEnabled(request.enabled());
         }
         if (request.config() != null) {
             Map<String, Object> merged = new LinkedHashMap<>(entity.getConfigJson());
             merged.putAll(sanitizeConfig(entity.getWorkspaceId(), request.config()));
-            entity.setConfigJson(merged);
+            entity.setConfigJson(normalizeConfig(entity.getBotType(), merged));
         }
         if (request.communityToken() != null && !request.communityToken().isBlank()) {
             entity.setCommunityTokenEncrypted(tokenVault.seal(
@@ -147,6 +155,19 @@ public class VkBotConfigService {
             rows = eventLogRepository.findByChannelIdOrderByCreatedAtDesc(entity.getChannelId(), PageRequest.of(0, 50));
         }
         return new VkBotDtos.VkBotEventLogList(rows.stream().map(this::toLog).toList());
+    }
+
+    private void requireExclusivePrimary(UUID channelId, String botType, UUID currentId) {
+        List<String> enabledTypes = configRepository.findByChannelIdAndEnabledTrue(channelId).stream()
+                .filter(item -> currentId == null || !currentId.equals(item.getId()))
+                .map(VkBotConfigEntity::getBotType)
+                .toList();
+        if (VkBotTypes.conflictsWithEnabledPrimary(botType, enabledTypes)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    ProblemCodes.CONFLICT,
+                    "В сообществе уже включён другой основной бот сообщений. Отключите его или выберите совмещаемый бот.");
+        }
     }
 
     private VkBotConfigEntity requireConfig(UUID userId, UUID id, String permission) {
@@ -238,6 +259,16 @@ public class VkBotConfigService {
             copy.put("apiKeyEncrypted", HexFormat.of().formatHex(tokenVault.seal(workspaceId, key.trim())));
             copy.put("hasApiKey", true);
         }
+        copy.remove("communityToken");
+        return copy;
+    }
+
+    private static Map<String, Object> normalizeConfig(String botType, Map<String, Object> config) {
+        Map<String, Object> copy = new LinkedHashMap<>(config);
+        if (!VkBotTypes.FIRST_COMMENT.equals(botType)) {
+            copy.remove("text");
+        }
+        copy.remove("apiKey");
         copy.remove("communityToken");
         return copy;
     }

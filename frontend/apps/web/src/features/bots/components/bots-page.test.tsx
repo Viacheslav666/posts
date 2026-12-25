@@ -80,7 +80,51 @@ describe('BotsPage', () => {
 
     await user.click(screen.getByTestId(`bots-toggle-${BOT_CONFIG_IDS.firstComment}`));
     await waitFor(() => {
-      expect(screen.getByText('Выключен')).toBeInTheDocument();
+      expect(screen.getByTestId(`bots-config-${BOT_CONFIG_IDS.firstComment}`)).toHaveTextContent('Выключен');
     });
+  });
+
+  it('edits per-type settings and does not write unused text fields', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<BotsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+
+    await user.click(await screen.findByTestId('bots-tab-connected'));
+    await user.click(await screen.findByTestId(`bots-edit-${BOT_CONFIG_IDS.commentator}`));
+    expect(screen.getByTestId(`bots-settings-rules-${BOT_CONFIG_IDS.commentator}`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`bots-settings-text-${BOT_CONFIG_IDS.commentator}`)).not.toBeInTheDocument();
+
+    await user.clear(screen.getByTestId(`bots-settings-rules-${BOT_CONFIG_IDS.commentator}`));
+    await user.type(
+      screen.getByTestId(`bots-settings-rules-${BOT_CONFIG_IDS.commentator}`),
+      'доставка | Доставка по городу',
+    );
+    await user.click(screen.getByTestId(`bots-settings-save-${BOT_CONFIG_IDS.commentator}`));
+    await waitFor(() => {
+      expect(screen.queryByTestId(`bots-settings-${BOT_CONFIG_IDS.commentator}`)).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByTestId(`bots-edit-${BOT_CONFIG_IDS.commentator}`));
+    expect(screen.getByTestId(`bots-settings-rules-${BOT_CONFIG_IDS.commentator}`)).toHaveValue(
+      'доставка | Доставка по городу',
+    );
+
+    await user.click(screen.getByTestId(`bots-edit-${BOT_CONFIG_IDS.chatbot}`));
+    expect(screen.getByTestId(`bots-settings-commands-${BOT_CONFIG_IDS.chatbot}`)).toBeInTheDocument();
+    expect(screen.getByTestId(`bots-settings-buttons-${BOT_CONFIG_IDS.chatbot}`)).toBeInTheDocument();
+
+    await user.click(screen.getByTestId(`bots-edit-${BOT_CONFIG_IDS.weather}`));
+    expect(screen.getByTestId(`bots-settings-city-${BOT_CONFIG_IDS.weather}`)).toHaveValue('Москва');
+
+    await user.click(screen.getByTestId(`bots-edit-${BOT_CONFIG_IDS.meme}`));
+    expect(screen.getByTestId(`bots-settings-donors-${BOT_CONFIG_IDS.meme}`)).toHaveValue('123');
+
+    await user.click(screen.getByTestId(`bots-edit-${BOT_CONFIG_IDS.voice}`));
+    expect(screen.getByTestId(`bots-settings-tts-${BOT_CONFIG_IDS.voice}`)).toHaveValue('free');
+
+    await user.click(screen.getByTestId(`bots-edit-${BOT_CONFIG_IDS.ai}`));
+    expect(screen.getByTestId(`bots-settings-provider-${BOT_CONFIG_IDS.ai}`)).toHaveValue('openai');
+    expect(screen.getByTestId(`bots-settings-model-${BOT_CONFIG_IDS.ai}`)).toHaveValue('gpt-4o-mini');
+    expect(screen.getByTestId(`bots-settings-apikey-${BOT_CONFIG_IDS.ai}`)).toBeInTheDocument();
+    expect(screen.getByTestId(`bots-settings-token-${BOT_CONFIG_IDS.ai}`)).toBeInTheDocument();
   });
 });

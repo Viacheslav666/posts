@@ -20,6 +20,7 @@ import {
   patchBotConfig,
 } from '../api/bots-api';
 import type { VkBotConfig, VkBotType } from '../model/types';
+import { BotSettingsForm } from './bot-settings-form';
 
 type BotsPageProps = {
   workspaceId: string;
@@ -257,7 +258,6 @@ function ConnectedBotsPanel({
   const [openLogsId, setOpenLogsId] = useState<string | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
-  const [editText, setEditText] = useState('');
 
   const logsQuery = useQuery({
     queryKey: queryKeys.bots.logs(workspaceId, openLogsId ?? ''),
@@ -277,8 +277,15 @@ function ConnectedBotsPanel({
     onSuccess: invalidate,
   });
   const saveMutation = useMutation({
-    mutationFn: ({ id, config }: { id: string; config: Record<string, unknown> }) =>
-      patchBotConfig(id, { config }),
+    mutationFn: ({
+      id,
+      config,
+      communityToken,
+    }: {
+      id: string;
+      config: Record<string, unknown>;
+      communityToken?: string;
+    }) => patchBotConfig(id, { config, communityToken }),
     onSuccess: () => {
       setEditId(null);
       void invalidate();
@@ -302,6 +309,9 @@ function ConnectedBotsPanel({
 
   return (
     <div className="space-y-3" data-testid="bots-connected-list">
+      {toggleMutation.error || saveMutation.error ? (
+        <p className="text-sm text-destructive">{getErrorMessage(toggleMutation.error ?? saveMutation.error)}</p>
+      ) : null}
       {configs.map((config) => (
         <article
           key={config.id}
@@ -346,10 +356,7 @@ function ConnectedBotsPanel({
                 type="button"
                 variant="outline"
                 data-testid={`bots-edit-${config.id}`}
-                onClick={() => {
-                  setEditId(config.id);
-                  setEditText(String(config.config.text ?? config.config.systemPrompt ?? ''));
-                }}
+                onClick={() => setEditId(editId === config.id ? null : config.id)}
               >
                 Настройки
               </Button>
@@ -379,30 +386,13 @@ function ConnectedBotsPanel({
             </p>
           ) : null}
           {editId === config.id ? (
-            <div className="mt-3 space-y-2">
-              <textarea
-                className="w-full rounded-md border border-border bg-background px-2 py-2 text-sm"
-                rows={3}
-                value={editText}
-                onChange={(event) => setEditText(event.target.value)}
-              />
-              <Button
-                type="button"
-                onClick={() =>
-                  saveMutation.mutate({
-                    id: config.id,
-                    config: {
-                      ...config.config,
-                      ...(config.botType === 'ai_assistant'
-                        ? { systemPrompt: editText }
-                        : { text: editText }),
-                    },
-                  })
-                }
-              >
-                Сохранить
-              </Button>
-            </div>
+            <BotSettingsForm
+              config={config}
+              saving={saveMutation.isPending}
+              onSave={({ config: nextConfig, communityToken }) =>
+                saveMutation.mutate({ id: config.id, config: nextConfig, communityToken })
+              }
+            />
           ) : null}
           {openLogsId === config.id ? (
             <ul className="mt-3 space-y-1 text-sm" data-testid={`bots-log-list-${config.id}`}>

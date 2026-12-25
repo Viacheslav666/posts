@@ -6,6 +6,12 @@ import type { VkBotConfig, VkBotEventLog, VkBotType } from '@/features/bots/mode
 
 export const BOT_CONFIG_IDS = {
   firstComment: '019a0000-botc-7000-8000-000000000001',
+  commentator: '019a0000-botc-7000-8000-000000000002',
+  chatbot: '019a0000-botc-7000-8000-000000000003',
+  weather: '019a0000-botc-7000-8000-000000000004',
+  meme: '019a0000-botc-7000-8000-000000000005',
+  voice: '019a0000-botc-7000-8000-000000000006',
+  ai: '019a0000-botc-7000-8000-000000000007',
 } as const;
 
 const TYPES: VkBotType[] = [
@@ -132,6 +138,22 @@ function seed(): void {
       createdAt: '2026-12-01T10:00:00Z',
       updatedAt: '2026-12-01T10:00:00Z',
     },
+    seededConfig(BOT_CONFIG_IDS.commentator, 'commentator', 'Комментатор Бот', {
+      rules: [{ keyword: 'цена', reply: 'Актуальные цены указаны в описании сообщества.' }],
+      text: 'лишнее поле',
+    }),
+    seededConfig(BOT_CONFIG_IDS.chatbot, 'chatbot', 'Чат-бот', {
+      commands: [{ command: 'привет', reply: 'Здравствуйте! Чем помочь?' }],
+      buttons: ['Помощь', 'Контакты'],
+    }),
+    seededConfig(BOT_CONFIG_IDS.weather, 'weather_bot', 'Погода Бот', { defaultCity: 'Москва' }),
+    seededConfig(BOT_CONFIG_IDS.meme, 'meme_bot', 'Мем Бот', { donorGroupIds: ['123'] }),
+    seededConfig(BOT_CONFIG_IDS.voice, 'voice_bot', 'Голосовой Бот', { ttsProvider: 'free' }),
+    seededConfig(BOT_CONFIG_IDS.ai, 'ai_assistant', 'AI Ассистент Бот', {
+      provider: 'openai',
+      model: 'gpt-4o-mini',
+      systemPrompt: 'Ты вежливый ассистент сообщества.',
+    }),
   ];
   logs = {
     [BOT_CONFIG_IDS.firstComment]: [
@@ -145,6 +167,31 @@ function seed(): void {
         createdAt: '2026-12-01T10:05:00Z',
       },
     ],
+  };
+}
+
+function seededConfig(
+  id: string,
+  botType: string,
+  botTitle: string,
+  config: Record<string, unknown>,
+): VkBotConfig {
+  return {
+    id,
+    workspaceId: PERSONAL_WORKSPACE_ID,
+    channelId: CHANNEL_IDS.vkNews,
+    channelTitle: 'Новости VK',
+    botType,
+    botTitle,
+    enabled: true,
+    config,
+    hasCommunityToken: false,
+    confirmationCode: 'abcd',
+    webhookUrl: `http://127.0.0.1:8080/api/v1/webhooks/vk-bots/${CHANNEL_IDS.vkNews}`,
+    lastEventAt: null,
+    lastError: null,
+    createdAt: '2026-12-01T10:00:00Z',
+    updatedAt: '2026-12-01T10:00:00Z',
   };
 }
 
@@ -210,15 +257,25 @@ export const botsHandlers: HttpHandler[] = [
   http.patch('/api/v1/bots/configs/:id', async ({ request, params }) => {
     const unauthorized = requireBearer(request);
     if (unauthorized) return unauthorized;
-    const body = (await request.json()) as { enabled?: boolean; config?: Record<string, unknown> };
+    const body = (await request.json()) as {
+      enabled?: boolean;
+      config?: Record<string, unknown>;
+      communityToken?: string;
+    };
     const current = configs.find((item) => item.id === params.id);
     if (!current) {
       return HttpResponse.json({ code: 'not_found', detail: 'Not found' }, { status: 404 });
     }
+    const nextConfig = body.config ? { ...body.config } : { ...current.config };
+    delete nextConfig.apiKey;
+    if (current.botType !== 'first_comment') {
+      delete nextConfig.text;
+    }
     const next = {
       ...current,
       enabled: body.enabled ?? current.enabled,
-      config: body.config ? { ...current.config, ...body.config } : current.config,
+      config: nextConfig,
+      hasCommunityToken: Boolean(body.communityToken) || current.hasCommunityToken,
       updatedAt: new Date().toISOString(),
     };
     configs = configs.map((item) => (item.id === next.id ? next : item));

@@ -36,10 +36,37 @@ public final class VkBotTypes {
 
     public static final Set<String> COMBINABLE = Set.of(WIKIPEDIA, WEATHER, FACT, MEME);
 
+    /** Non-combinable message bots: a community may enable only one of these at a time. */
+    public static final Set<String> PRIMARY_MESSAGE = Set.of(CHATBOT, ANON_CHAT, AI_ASSISTANT, VOICE);
+
     private VkBotTypes() {}
 
     public static boolean isKnown(String botType) {
         return botType != null && ALL.contains(botType);
+    }
+
+    public static boolean isCombinable(String botType) {
+        return botType != null && COMBINABLE.contains(botType);
+    }
+
+    public static boolean isPrimaryMessageBot(String botType) {
+        return botType != null && PRIMARY_MESSAGE.contains(botType) && !isCombinable(botType);
+    }
+
+    /**
+     * True when enabling {@code botType} would put two primary message bots on the same community.
+     * Combinable bots and wall bots never occupy this slot.
+     */
+    public static boolean conflictsWithEnabledPrimary(String botType, Iterable<String> enabledBotTypes) {
+        if (!isPrimaryMessageBot(botType) || enabledBotTypes == null) {
+            return false;
+        }
+        for (String other : enabledBotTypes) {
+            if (isPrimaryMessageBot(other) && !botType.equals(other)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static String title(String botType) {
