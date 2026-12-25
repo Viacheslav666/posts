@@ -139,6 +139,7 @@ import {
   type ConnectNetwork,
 } from './channel-store';
 import { antispamHandlers } from './antispam-store';
+import { contestHandlers } from './contest-store';
 import { crosspostHandlers } from './crosspost-store';
 import { eventSubscriptionHandlers } from './event-subscription-store';
 import {
@@ -3429,5 +3430,6 @@ export const handlers = [
   ...eventSubscriptionHandlers,
   ...suggestHandlers,
   ...antispamHandlers,
+  ...contestHandlers,
   ...crosspostHandlers,
 ];

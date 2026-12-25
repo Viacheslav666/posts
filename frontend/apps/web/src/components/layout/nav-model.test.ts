@@ -70,7 +70,9 @@ describe('filterNav', () => {
     expect(ids).not.toContain('inbox');
     expect(ids).not.toContain('messenger');
     expect(ids).not.toContain('suggest');
+    expect(ids).toContain('contests');
     expect(ids.indexOf('dashboard')).toBeLessThan(ids.indexOf('analytics'));
+    expect(ids.indexOf('contests')).toBeLessThan(ids.indexOf('analytics'));
     expect(ids.indexOf('automations')).toBeGreaterThan(ids.indexOf('analytics'));
     expect(visible.find((item) => item.id === 'automations')?.placement).toBe('bottom');
     expect(visible.find((item) => item.id === 'media')?.placement).toBe('bottom');

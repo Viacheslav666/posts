@@ -125,8 +125,12 @@ tags:
   name: Antispam
 - description: Connected social channels and connect flows
   name: Channels
+- description: VK interactive contests and giveaway winner picker
+  name: Contests
 - description: "Grabber / RSS / website automation rules, runs, moderation queue (BE-17/BE-17b/BE-27)"
   name: Ingest
+- description: VK Callback API for interactive contests
+  name: Contest webhooks
 - description: Inbound webhooks for VK / Telegram / Max (validate + enqueue)
   name: Social hooks
 - description: Media library uploads via presigned S3 URLs
@@ -6030,6 +6034,427 @@ paths:
       summary: Start or confirm VK stories connection (BE-16)
       tags:
       - Channels
+  /api/v1/contests:
+    get:
+      operationId: contestsList
+      parameters:
+      - in: query
+        name: workspaceId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContestList"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: List workspace contests
+      tags:
+      - Contests
+    post:
+      operationId: contestsCreate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContestCreate"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contest"
+          description: Created
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Create a contest
+      tags:
+      - Contests
+  /api/v1/contests/catalog:
+    get:
+      operationId: contestsCatalog
+      parameters:
+      - in: query
+        name: workspaceId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContestCatalog"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: "Contest catalog: current, core mechanics and themes"
+      tags:
+      - Contests
+  /api/v1/contests/pick-winner:
+    post:
+      operationId: contestsPickWinner
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContestPickWinnerRequest"
+        required: true
+      responses:
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Pick giveaway winners from a VK post
+      tags:
+      - Contests
+  /api/v1/contests/{id}:
+    delete:
+      operationId: contestsDelete
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Delete a contest
+      tags:
+      - Contests
+    patch:
+      operationId: contestsPatch
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContestPatch"
+        required: true
+      responses:
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Update a contest
+      tags:
+      - Contests
+  /api/v1/contests/{id}/attempts:
+    get:
+      operationId: contestsAttempts
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: List contest attempts
+      tags:
+      - Contests
   /api/v1/crosspost/items/{itemId}/retry:
     post:
       operationId: crosspostItemsRetry
@@ -12971,6 +13396,32 @@ paths:
       summary: Sync last 100 suggested posts from VK
       tags:
       - Suggest
+  /api/v1/webhooks/vk-contests/{channelId}:
+    post:
+      operationId: webhooksVkContests
+      parameters:
+      - in: path
+        name: channelId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonNode"
+        required: true
+      responses:
+        "200":
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: OK
+      summary: VK Callback API endpoint for contests
+      tags:
+      - Contest webhooks
   /api/v1/workspaces:
     get:
       operationId: workspacesList
@@ -18044,6 +18495,229 @@ components:
         uploadId:
           type: string
           description: S3 multipart upload id when applicable
+    Contest:
+      type: object
+      properties:
+        channelId:
+          type: string
+          format: uuid
+        config:
+          type: object
+          additionalProperties:
+            type: object
+        contestType:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        enabled:
+          type: boolean
+        endsAt:
+          type: string
+          format: date-time
+        id:
+          type: string
+          format: uuid
+        maxAttemptsPerUser:
+          type: integer
+          format: int32
+        postId:
+          type: string
+        prizes:
+          type: array
+          items:
+            type: object
+            additionalProperties:
+              type: object
+        requireRepost:
+          type: boolean
+        requireSubscription:
+          type: boolean
+        startsAt:
+          type: string
+          format: date-time
+        stats:
+          $ref: "#/components/schemas/ContestStats"
+        themePreset:
+          type: string
+        title:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+        winners:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContestWinner"
+        workspaceId:
+          type: string
+          format: uuid
+    ContestCatalog:
+      type: object
+      properties:
+        current:
+          type: array
+          items:
+            type: object
+            additionalProperties:
+              type: object
+        mechanics:
+          type: array
+          items:
+            type: object
+            additionalProperties:
+              type: object
+        subtitle:
+          type: string
+        themes:
+          type: array
+          items:
+            type: object
+            additionalProperties:
+              type: object
+    ContestCreate:
+      type: object
+      properties:
+        channelId:
+          type: string
+          format: uuid
+        config:
+          type: object
+          additionalProperties:
+            type: object
+        contestType:
+          type: string
+        enabled:
+          type: boolean
+        endsAt:
+          type: string
+          format: date-time
+        maxAttemptsPerUser:
+          type: integer
+          format: int32
+          maximum: 100
+          minimum: 1
+        postId:
+          type: string
+        prizes:
+          type: array
+          items:
+            type: object
+            additionalProperties:
+              type: object
+        requireRepost:
+          type: boolean
+        requireSubscription:
+          type: boolean
+        startsAt:
+          type: string
+          format: date-time
+        themePreset:
+          type: string
+        title:
+          type: string
+          maxLength: 200
+          minLength: 0
+        workspaceId:
+          type: string
+          format: uuid
+      required:
+      - channelId
+      - contestType
+      - title
+      - workspaceId
+    ContestList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Contest"
+    ContestPatch:
+      type: object
+      properties:
+        config:
+          type: object
+          additionalProperties:
+            type: object
+        enabled:
+          type: boolean
+        endsAt:
+          type: string
+          format: date-time
+        maxAttemptsPerUser:
+          type: integer
+          format: int32
+          maximum: 100
+          minimum: 1
+        postId:
+          type: string
+        prizes:
+          type: array
+          items:
+            type: object
+            additionalProperties:
+              type: object
+        requireRepost:
+          type: boolean
+        requireSubscription:
+          type: boolean
+        startsAt:
+          type: string
+          format: date-time
+        themePreset:
+          type: string
+        title:
+          type: string
+    ContestPickWinnerRequest:
+      type: object
+      properties:
+        channelId:
+          type: string
+          format: uuid
+        postUrl:
+          type: string
+        requireComment:
+          type: boolean
+        requireLike:
+          type: boolean
+        requireMember:
+          type: boolean
+        requireRepost:
+          type: boolean
+        winnerCount:
+          type: integer
+          format: int32
+          maximum: 100
+          minimum: 1
+        workspaceId:
+          type: string
+          format: uuid
+      required:
+      - postUrl
+      - workspaceId
+    ContestStats:
+      type: object
+      properties:
+        attempts:
+          type: integer
+          format: int64
+        participants:
+          type: integer
+          format: int64
+        prizesLeft:
+          type: integer
+          format: int32
+    ContestWinner:
+      type: object
+      properties:
+        prizeWon:
+          type: string
+        vkUserId:
+          type: string
+        wonAt:
+          type: string
+          format: date-time
     CreateChannelSetRequest:
       type: object
       properties:

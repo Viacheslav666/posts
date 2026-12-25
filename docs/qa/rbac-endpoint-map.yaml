@@ -602,6 +602,54 @@ endpoints:
   action: channels.manage
   pathParams:
     channelId: '{channelId}'
+- operationId: contestsList
+  method: GET
+  path: /api/v1/contests
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+- operationId: contestsCreate
+  method: POST
+  path: /api/v1/contests
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+- operationId: contestsCatalog
+  method: GET
+  path: /api/v1/contests/catalog
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+- operationId: contestsPickWinner
+  method: POST
+  path: /api/v1/contests/pick-winner
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+- operationId: contestsDelete
+  method: DELETE
+  path: /api/v1/contests/{id}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{invoiceId}'
+- operationId: contestsPatch
+  method: PATCH
+  path: /api/v1/contests/{id}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{invoiceId}'
+- operationId: contestsAttempts
+  method: GET
+  path: /api/v1/contests/{id}/attempts
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  pathParams:
+    id: '{invoiceId}'
 - operationId: crosspostItemsRetry
   method: POST
   path: /api/v1/crosspost/items/{itemId}/retry
@@ -1355,6 +1403,11 @@ endpoints:
   action: automations.manage
   pathParams:
     settingsId: '{settingsId}'
+- operationId: webhooksVkContests
+  method: POST
+  path: /api/v1/webhooks/vk-contests/{channelId}
+  implementedHint: true
+  rbac: none
 - operationId: workspacesList
   method: GET
   path: /api/v1/workspaces
