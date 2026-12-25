@@ -156,6 +156,9 @@ describe('menu behaviour helpers', () => {
     const tools = items.find((item) => item.id === 'tools');
     expect(activeChildId(tools, '/app/ws/tools/wall-audit/findings')).toBe('tools-wall-audit-findings');
     expect(activeChildId(tools, '/app/ws/tools/wall-audit')).toBe('tools-wall-audit');
+    expect(activeChildId({ children: tools?.children }, '/app/ws/tools/wall-audit/findings')).toBe(
+      'tools-wall-audit-findings',
+    );
     expect(isNavHrefActive('/app/ws/posts?status=draft', '/app/ws/posts', 'status=draft')).toBe(true);
     expect(isNavHrefActive('/app/ws/posts', '/app/ws/posts', 'status=draft')).toBe(true);
     const posts = items.find((item) => item.id === 'posts');

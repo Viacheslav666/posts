@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { isNavHrefActive, placeMenu, type NavNode } from './nav-model';
+import { activeChildId, placeMenu, type NavNode } from './nav-model';
 
 type NavSubmenuProps = {
   items: NavNode[];
@@ -23,6 +23,7 @@ export function NavSubmenu({ items, label, menuId, anchor, pathname, search = ''
   );
   const [index, setIndex] = useState(0);
   const links = useRef<Array<HTMLAnchorElement | null>>([]);
+  const currentId = activeChildId({ children: items }, pathname, search);
 
   useLayoutEffect(() => {
     const update = () => {
@@ -79,7 +80,7 @@ export function NavSubmenu({ items, label, menuId, anchor, pathname, search = ''
       }}
     >
       {items.map((item, itemIndex) => {
-        const current = isNavHrefActive(item.href, pathname, search);
+        const current = item.id === currentId;
         return (
           <Link
             key={item.id}

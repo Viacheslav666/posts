@@ -885,7 +885,11 @@ export function activeItemId(items: NavItem[], pathname: string, search = ''): s
 }
 
 /** Current submenu page: longest matching child href, including query filters. */
-export function activeChildId(item: NavItem | undefined, pathname: string, search = ''): string | null {
+export function activeChildId(
+  item: { children?: NavNode[] } | undefined,
+  pathname: string,
+  search = '',
+): string | null {
   if (!item?.children?.length) {
     return null;
   }
