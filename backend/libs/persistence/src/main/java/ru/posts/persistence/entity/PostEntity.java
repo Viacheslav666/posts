@@ -75,6 +75,9 @@ public class PostEntity extends BaseUuidEntity {
     @Column(name = "remove_after_publish", nullable = false)
     private boolean removeAfterPublish;
 
+    @Column(name = "delete_task_at")
+    private Instant deleteTaskAt;
+
     @Column(name = "story_ttl")
     private String storyTtl;
 
@@ -251,6 +254,14 @@ public class PostEntity extends BaseUuidEntity {
 
     public void setRemoveAfterPublish(boolean removeAfterPublish) {
         this.removeAfterPublish = removeAfterPublish;
+    }
+
+    public Instant getDeleteTaskAt() {
+        return deleteTaskAt;
+    }
+
+    public void setDeleteTaskAt(Instant deleteTaskAt) {
+        this.deleteTaskAt = deleteTaskAt;
     }
 
     public String getStoryTtl() {

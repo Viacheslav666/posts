@@ -16,6 +16,7 @@ import { resetNotificationStoreForTests } from '@/mocks/notification-store';
 import { resetOrdStore } from '@/mocks/ord-store';
 import { resetPostStore } from '@/mocks/post-store';
 import { resetSuggestStore } from '@/mocks/suggest-store';
+import { resetVkToolsStore } from '@/mocks/vk-tools-store';
 import { server } from '@/mocks/server';
 import { resetWorkspaceStore } from '@/mocks/workspace-store';
 
@@ -88,6 +89,7 @@ afterEach(() => {
   resetSuggestStore();
   resetAntispamStore();
   resetCrosspostStore();
+  resetVkToolsStore();
   resetMediaStoreForTests();
   resetPostStore();
   resetOrdStore();

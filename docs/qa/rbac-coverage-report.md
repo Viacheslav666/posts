@@ -8,12 +8,12 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 252 |
-| В матрице RBAC | 189 |
+| OpenAPI operationId | 269 |
+| В матрице RBAC | 206 |
 | Вне RBAC (auth/me/public) | 63 |
 | Роли | 5 |
-| Ячейки роль×эндпоинт | 945 |
-| Реализованы (hint) | 188 |
+| Ячейки роль×эндпоинт | 1030 |
+| Реализованы (hint) | 205 |
 | Stub / 501 (hint) | 1 — HTTP skip до реализации |
 
 ## Матрица (ожидание HTTP)
@@ -78,6 +78,16 @@
 | `channelsEventSubscriptionRepair` | `automations.manage` | yes | A | A | A | D | D |
 | `channelsStoryConnectionGet` | `channels.view` | yes | A | A | A | A | A |
 | `channelsStoryConnectionStart` | `channels.manage` | yes | A | A | D | D | D |
+| `vkToolsCommunityAudit` | `channels.view` | yes | A | A | A | A | A |
+| `vkToolsMembersCleanup` | `channels.manage` | yes | A | A | D | D | D |
+| `vkToolsMembersPreview` | `channels.view` | yes | A | A | A | A | A |
+| `vkToolsPhotoAlbums` | `channels.view` | yes | A | A | A | A | A |
+| `vkToolsPhotosDelete` | `channels.manage` | yes | A | A | D | D | D |
+| `vkToolsPhotosPreview` | `channels.view` | yes | A | A | A | A | A |
+| `vkToolsVideosDelete` | `channels.manage` | yes | A | A | D | D | D |
+| `vkToolsVideosPreview` | `channels.view` | yes | A | A | A | A | A |
+| `vkToolsWallDelete` | `channels.manage` | yes | A | A | D | D | D |
+| `vkToolsWallPreview` | `channels.view` | yes | A | A | A | A | A |
 | `crosspostItemsRetry` | `automations.moderate` | yes | A | A | A | D | D |
 | `crosspostRulesGet` | `automations.view` | yes | A | A | A | A | A |
 | `crosspostRulesPatch` | `automations.manage` | yes | A | A | A | D | D |
@@ -129,6 +139,7 @@
 | `postsBatch` | `posts.bulk` | yes | A | A | A | D | D |
 | `postsBulk` | `posts.bulk` | yes | A | A | A | D | D |
 | `postsPreview` | `posts.view` | yes | A | A | A | A | A |
+| `postsRewrite` | `posts.update` | yes | A | A | A | A | D |
 | `postsDelete` | `posts.delete` | yes | A | A | A | A | D |
 | `postsGet` | `posts.view` | yes | A | A | A | A | A |
 | `postsUpdate` | `posts.update` | yes | A | A | A | A | D |
@@ -209,6 +220,12 @@
 | `ingestRulesCreate` | `automations.manage` | yes | A | A | A | D | D |
 | `suggestSettingsList` | `automations.view` | yes | A | A | A | A | A |
 | `suggestSettingsCreate` | `automations.manage` | yes | A | A | A | D | D |
+| `vkToolsGroupsExport` | `channels.view` | yes | A | A | A | A | A |
+| `vkToolsJobsList` | `channels.view` | yes | A | A | A | A | A |
+| `vkToolsJobGet` | `channels.view` | yes | A | A | A | A | A |
+| `vkToolsJobCancel` | `channels.manage` | yes | A | A | D | D | D |
+| `vkToolsJobResume` | `channels.manage` | yes | A | A | D | D | D |
+| `vkToolsResolve` | `channels.view` | yes | A | A | A | A | A |
 | `vkConnectionGet` | `channels.view` | yes | A | A | A | A | A |
 | `vkConnectionCheck` | `channels.manage` | yes | A | A | D | D | D |
 | `vkConnectionResumePublications` | `channels.manage` | yes | A | A | D | D | D |

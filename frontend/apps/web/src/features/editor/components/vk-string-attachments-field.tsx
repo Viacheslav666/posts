@@ -33,6 +33,7 @@ export function VkStringAttachmentsField({
       className="space-y-2 rounded-md border border-border p-3"
       aria-label={t('label')}
       data-testid="vk-string-attachments"
+      id="editor-vk-string-attachments"
     >
       <div>
         <h2 className="text-sm font-semibold">{t('title')}</h2>
@@ -44,6 +45,7 @@ export function VkStringAttachmentsField({
         aria-invalid={invalid.length > 0}
         aria-describedby="vk-string-attachments-hint"
         placeholder={t('placeholder')}
+        id="editor-vk-string-attachments-input"
         data-testid="vk-string-attachments-input"
         onChange={(event) => onChange(parseVkAttachmentsInput(event.target.value))}
       />

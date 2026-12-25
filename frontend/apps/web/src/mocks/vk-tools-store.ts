@@ -1,0 +1,284 @@
+import type {
+  VkToolsAlbumList,
+  VkToolsAuditResponse,
+  VkToolsDeleteRequest,
+  VkToolsGroupExport,
+  VkToolsJob,
+  VkToolsPreviewResponse,
+  VkToolsResolveResponse,
+  VkToolsScanFilters,
+} from '@posts/api-client';
+import { http, HttpResponse, type HttpHandler } from 'msw';
+
+import { can, type PermissionAction } from '@/shared/lib/permissions';
+
+import { getChannel, listChannels } from './channel-store';
+import { isKnownWorkspace, isMemberOfWorkspace, PERSONAL_WORKSPACE_ID } from './workspace-store';
+
+const jobs = new Map<string, VkToolsJob>();
+let seq = 1;
+
+function problem(status: number, code: string, detail: string, title = 'Error') {
+  return HttpResponse.json({ type: 'about:blank', title, status, detail, code }, { status });
+}
+
+function requireBearer(request: Request) {
+  const auth = request.headers.get('Authorization');
+  if (!auth?.startsWith('Bearer ')) {
+    return problem(401, 'unauthorized', 'Missing or invalid access token', 'Unauthorized');
+  }
+  return null;
+}
+
+function roleFromAccessToken(request: Request) {
+  const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+  if (token.includes('viewer')) return 'viewer' as const;
+  if (token.includes('author')) return 'author' as const;
+  if (token.includes('editor')) return 'editor' as const;
+  if (token.includes('admin')) return 'admin' as const;
+  return 'owner' as const;
+}
+
+function requirePermission(request: Request, action: PermissionAction) {
+  const unauthorized = requireBearer(request);
+  if (unauthorized) return unauthorized;
+  if (!can(roleFromAccessToken(request), action)) {
+    return problem(403, 'insufficient_permissions', `Role cannot perform ${action}`, 'Forbidden');
+  }
+  return null;
+}
+
+function requireWorkspace(request: Request, workspaceId: string) {
+  const unauthorized = requireBearer(request);
+  if (unauthorized) return unauthorized;
+  if (!isKnownWorkspace(workspaceId) || !isMemberOfWorkspace(workspaceId)) {
+    return problem(404, 'not_found', 'Workspace not found', 'Not found');
+  }
+  return null;
+}
+
+function preview(count: number, title: string): VkToolsPreviewResponse {
+  return {
+    matchedCount: count,
+    scannedCount: count + 2,
+    sample: Array.from({ length: Math.min(count, 5) }, (_, index) => ({
+      id: String(index + 1),
+      title: `${title} ${index + 1}`,
+      date: '2026-12-01T10:00:00Z',
+    })),
+  };
+}
+
+function startJob(workspaceId: string, channelId: string, tool: string, body: VkToolsDeleteRequest): VkToolsJob | Response {
+  if (!body.confirm) {
+    return problem(400, 'validation_failed', 'Подтвердите удаление перед запуском');
+  }
+  const matched = 3;
+  if (body.confirmCount !== matched) {
+    return problem(409, 'conflict', 'Число совпадений изменилось. Обновите предпросмотр и подтвердите снова.');
+  }
+  const id = `019a0000-tool-7000-8000-${String(seq++).padStart(12, '0')}`;
+  const job: VkToolsJob = {
+    id,
+    workspaceId,
+    channelId,
+    tool,
+    status: 'running',
+    filters: (body.filters ?? {}) as VkToolsJob['filters'],
+    matchedCount: matched,
+    processedCount: 1,
+    deletedCount: 1,
+    failedCount: 0,
+    cancelRequested: false,
+    createdAt: new Date().toISOString(),
+    startedAt: new Date().toISOString(),
+  };
+  jobs.set(id, job);
+  return job;
+}
+
+export function resetVkToolsStore() {
+  jobs.clear();
+  seq = 1;
+}
+
+export const vkToolsHandlers: HttpHandler[] = [
+  http.post('/api/v1/workspaces/:workspaceId/tools/vk/resolve', async ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.view') ?? requireWorkspace(request, String(params.workspaceId));
+    if (denied) return denied;
+    const body = (await request.json()) as { query?: string };
+    const query = body.query?.trim() ?? '';
+    if (!query) return problem(400, 'validation_failed', 'Укажите ссылку, имя или id');
+    const response: VkToolsResolveResponse = {
+      query,
+      type: query.includes('club') || query.includes('posts_news') ? 'group' : 'user',
+      id: query.includes('club') || query.includes('posts_news') ? 123456 : 1,
+      ownerId: query.includes('club') || query.includes('posts_news') ? -123456 : 1,
+      name: query.includes('club') || query.includes('posts_news') ? 'Posts новости' : 'Павел Дуров',
+      screenName: query.replace(/^@/, '').replace(/^https?:\/\/vk.com\//, '') || 'durov',
+      avatarUrl: 'https://sun.vk.example/a.jpg',
+      url: 'https://vk.com/durov',
+    };
+    return HttpResponse.json(response);
+  }),
+
+  http.get('/api/v1/workspaces/:workspaceId/tools/vk/jobs', ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.view') ?? requireWorkspace(request, String(params.workspaceId));
+    if (denied) return denied;
+    const items = [...jobs.values()].filter((job) => job.workspaceId === String(params.workspaceId));
+    return HttpResponse.json({ items });
+  }),
+
+  http.get('/api/v1/workspaces/:workspaceId/tools/vk/jobs/:jobId', ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.view') ?? requireWorkspace(request, String(params.workspaceId));
+    if (denied) return denied;
+    const job = jobs.get(String(params.jobId));
+    if (!job) return problem(404, 'not_found', 'Job not found');
+    if (job.status === 'running' && (job.processedCount ?? 0) < (job.matchedCount ?? 0)) {
+      job.processedCount = job.matchedCount;
+      job.deletedCount = job.matchedCount;
+      job.status = 'succeeded';
+      job.finishedAt = new Date().toISOString();
+    }
+    return HttpResponse.json(job);
+  }),
+
+  http.post('/api/v1/workspaces/:workspaceId/tools/vk/jobs/:jobId/cancel', ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.manage') ?? requireWorkspace(request, String(params.workspaceId));
+    if (denied) return denied;
+    const job = jobs.get(String(params.jobId));
+    if (!job) return problem(404, 'not_found', 'Job not found');
+    job.cancelRequested = true;
+    job.status = 'cancelled';
+    job.finishedAt = new Date().toISOString();
+    return HttpResponse.json(job);
+  }),
+
+  http.post('/api/v1/workspaces/:workspaceId/tools/vk/jobs/:jobId/resume', ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.manage') ?? requireWorkspace(request, String(params.workspaceId));
+    if (denied) return denied;
+    const job = jobs.get(String(params.jobId));
+    if (!job) return problem(404, 'not_found', 'Job not found');
+    job.status = 'queued';
+    return HttpResponse.json(job);
+  }),
+
+  http.get('/api/v1/workspaces/:workspaceId/tools/vk/groups-export', ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.view') ?? requireWorkspace(request, String(params.workspaceId));
+    if (denied) return denied;
+    const items: VkToolsGroupExport['items'] = listChannels(String(params.workspaceId), { network: 'vk' }).map(
+      (channel) => ({
+        id: channel.id,
+        name: channel.title,
+        screenName: channel.username,
+        url: `https://vk.com/${channel.username ?? channel.id}`,
+        source: 'connected',
+      }),
+    );
+    return HttpResponse.json({ items });
+  }),
+
+  http.post('/api/v1/channels/:channelId/tools/vk/wall/preview', async ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.view');
+    if (denied) return denied;
+    if (!getChannel(String(params.channelId))) return problem(404, 'not_found', 'Channel not found');
+    await request.json().catch(() => ({} as VkToolsScanFilters));
+    return HttpResponse.json(preview(3, 'Пост'));
+  }),
+
+  http.post('/api/v1/channels/:channelId/tools/vk/wall/delete', async ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.manage');
+    if (denied) return denied;
+    const channel = getChannel(String(params.channelId));
+    if (!channel) return problem(404, 'not_found', 'Channel not found');
+    const body = (await request.json()) as VkToolsDeleteRequest;
+    const job = startJob(channel.workspaceId ?? PERSONAL_WORKSPACE_ID, String(params.channelId), 'wall_delete', body);
+    return job instanceof Response ? job : HttpResponse.json(job);
+  }),
+
+  http.get('/api/v1/channels/:channelId/tools/vk/photo-albums', ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.view');
+    if (denied) return denied;
+    if (!getChannel(String(params.channelId))) return problem(404, 'not_found', 'Channel not found');
+    const albums: VkToolsAlbumList = {
+      items: [
+        { id: 'wall', title: 'Фотографии со стены', size: 12 },
+        { id: 'profile', title: 'Фотографии профиля', size: 4 },
+        { id: '100', title: 'Обложка', size: 8 },
+      ],
+    };
+    return HttpResponse.json(albums);
+  }),
+
+  http.post('/api/v1/channels/:channelId/tools/vk/photos/preview', async ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.view');
+    if (denied) return denied;
+    if (!getChannel(String(params.channelId))) return problem(404, 'not_found', 'Channel not found');
+    return HttpResponse.json(preview(3, 'Фото'));
+  }),
+
+  http.post('/api/v1/channels/:channelId/tools/vk/photos/delete', async ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.manage');
+    if (denied) return denied;
+    const channel = getChannel(String(params.channelId));
+    if (!channel) return problem(404, 'not_found', 'Channel not found');
+    const body = (await request.json()) as VkToolsDeleteRequest;
+    const job = startJob(channel.workspaceId ?? PERSONAL_WORKSPACE_ID, String(params.channelId), 'photos_delete', body);
+    return job instanceof Response ? job : HttpResponse.json(job);
+  }),
+
+  http.post('/api/v1/channels/:channelId/tools/vk/videos/preview', async ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.view');
+    if (denied) return denied;
+    if (!getChannel(String(params.channelId))) return problem(404, 'not_found', 'Channel not found');
+    return HttpResponse.json(preview(3, 'Видео'));
+  }),
+
+  http.post('/api/v1/channels/:channelId/tools/vk/videos/delete', async ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.manage');
+    if (denied) return denied;
+    const channel = getChannel(String(params.channelId));
+    if (!channel) return problem(404, 'not_found', 'Channel not found');
+    const body = (await request.json()) as VkToolsDeleteRequest;
+    const job = startJob(channel.workspaceId ?? PERSONAL_WORKSPACE_ID, String(params.channelId), 'videos_delete', body);
+    return job instanceof Response ? job : HttpResponse.json(job);
+  }),
+
+  http.post('/api/v1/channels/:channelId/tools/vk/members/preview', async ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.view');
+    if (denied) return denied;
+    if (!getChannel(String(params.channelId))) return problem(404, 'not_found', 'Channel not found');
+    return HttpResponse.json(preview(3, 'Участник'));
+  }),
+
+  http.post('/api/v1/channels/:channelId/tools/vk/members/cleanup', async ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.manage');
+    if (denied) return denied;
+    const channel = getChannel(String(params.channelId));
+    if (!channel) return problem(404, 'not_found', 'Channel not found');
+    const body = (await request.json()) as VkToolsDeleteRequest;
+    const job = startJob(channel.workspaceId ?? PERSONAL_WORKSPACE_ID, String(params.channelId), 'members_cleanup', body);
+    return job instanceof Response ? job : HttpResponse.json(job);
+  }),
+
+  http.get('/api/v1/channels/:channelId/tools/vk/audit', ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.view');
+    if (denied) return denied;
+    const channel = getChannel(String(params.channelId));
+    if (!channel) return problem(404, 'not_found', 'Channel not found');
+    const audit: VkToolsAuditResponse = {
+      channelId: channel.id,
+      title: channel.title,
+      screenName: channel.username,
+      ownerId: -123456,
+      membersCount: 1200,
+      wallCount: 84,
+      photoCount: 40,
+      videoCount: 6,
+      verified: false,
+      description: 'Демо сообщество',
+      notes: ['Проверка выполнена токеном подключённого аккаунта VK.'],
+    };
+    return HttpResponse.json(audit);
+  }),
+];

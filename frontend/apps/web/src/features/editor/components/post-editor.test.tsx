@@ -9,29 +9,40 @@ import { renderWithProviders } from '@/test/render';
 import { clearDraft } from '../model/draft-db';
 import { PostEditor } from './post-editor';
 
-vi.mock('./tip-tap-editor', () => ({
-  TipTapEditor: ({
-    onChange,
-    'aria-label': ariaLabel,
-  }: {
-    onChange: (payload: { html: string; doc: { type: string; content: unknown[] } }) => void;
-    'aria-label'?: string;
-  }) => (
-    <textarea
-      aria-label={ariaLabel}
-      data-testid="mock-tiptap"
-      onChange={(event) =>
-        onChange({
-          html: event.target.value,
-          doc: {
-            type: 'doc',
-            content: [{ type: 'paragraph', content: [{ type: 'text', text: event.target.value }] }],
-          },
-        })
-      }
-    />
-  ),
-}));
+vi.mock('./tip-tap-editor', async () => {
+  const { forwardRef, useImperativeHandle } = await import('react');
+  return {
+    TipTapEditor: forwardRef(function MockTipTapEditor(
+      {
+        onChange,
+        'aria-label': ariaLabel,
+      }: {
+        onChange: (payload: { html: string; doc: { type: string; content: unknown[] } }) => void;
+        'aria-label'?: string;
+      },
+      ref,
+    ) {
+      useImperativeHandle(ref, () => ({
+        replaceContent: () => undefined,
+      }));
+      return (
+        <textarea
+          aria-label={ariaLabel}
+          data-testid="mock-tiptap"
+          onChange={(event) =>
+            onChange({
+              html: event.target.value,
+              doc: {
+                type: 'doc',
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: event.target.value }] }],
+              },
+            })
+          }
+        />
+      );
+    }),
+  };
+});
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
@@ -117,5 +128,17 @@ describe('PostEditor', () => {
     expect(await screen.findByTestId('ad-schedule-block')).toBeInTheDocument();
     expect(screen.getByTestId('editor-schedule')).toBeDisabled();
     expect(screen.getByTestId('ad-marking-slot')).toBeInTheDocument();
+  });
+
+  it('shows rewrite controls, delete-task-at field and attachment toolbar', async () => {
+    renderWithProviders(
+      <PostEditor workspaceId={PERSONAL_WORKSPACE_ID} draftId="test-draft" />,
+    );
+
+    expect(await screen.findByTestId('post-rewrite-button')).toHaveTextContent('Рерайт');
+    expect(screen.getByTestId('option-delete-task-at')).toBeInTheDocument();
+    expect(screen.getByLabelText('Удалить задание в конкретную дату')).toBeInTheDocument();
+    expect(screen.getByTestId('attachment-quick-toolbar')).toBeInTheDocument();
+    expect(screen.getByTestId('attachment-quick-photo')).toHaveAttribute('aria-label', 'Фото');
   });
 });

@@ -91,6 +91,14 @@ posts:
     vapid-public-key: ${POSTS_NOTIFY_VAPID_PUBLIC_KEY:}
     telegram-link-code-ttl-minutes: 15
     unsubscribe-token-ttl-days: 30
+  tools:
+    vk:
+      min-interval-ms: 450
+      jitter-ms: 150
+      max-scan-items: 5000
+      page-size: 100
+      worker-enabled: true
+      max-backoff-attempts: 5
   channels:
     social-base-url: ${POSTS_SOCIAL_BASE_URL:http://127.0.0.1:8090}
     social-public-base-url: ${POSTS_SOCIAL_PUBLIC_BASE_URL:}
