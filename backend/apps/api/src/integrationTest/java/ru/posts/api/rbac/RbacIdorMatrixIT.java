@@ -124,6 +124,9 @@ class RbacIdorMatrixIT {
     @Autowired
     private ru.posts.persistence.jdbc.AntispamLogJdbc antispamLogJdbc;
 
+    @Autowired
+    private ru.posts.persistence.repository.VkCoverConfigRepository vkCoverConfigRepository;
+
     private RbacHttpProbeSupport probes;
     private EndpointIds ids;
 
@@ -153,7 +156,8 @@ class RbacIdorMatrixIT {
                     ordInvoiceRepository,
                     antispamRuleRepository,
                     antispamWordListRepository,
-                    antispamLogJdbc);
+                    antispamLogJdbc,
+                    vkCoverConfigRepository);
         }
         if (ids == null) {
             ids = probes.seedTeamFixture();
@@ -185,6 +189,7 @@ class RbacIdorMatrixIT {
                 || endpoint.path().contains("{logId}")
                 || endpoint.path().contains("{settingsId}")
                 || endpoint.path().contains("{jobId}")
+                || endpoint.path().startsWith("/api/v1/covers/{")
                 // Tenant in JSON body (not path/query).
                 || "ordEridCheck".equals(endpoint.operationId())
                 || "ordReportsRun".equals(endpoint.operationId());

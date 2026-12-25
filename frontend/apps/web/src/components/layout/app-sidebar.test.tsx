@@ -95,6 +95,7 @@ describe('AppSidebar', () => {
     expect(screen.queryByTestId('nav-item-communities')).not.toBeInTheDocument();
     expect(screen.getByTestId('nav-item-posts')).toBeInTheDocument();
     expect(screen.getByTestId('nav-item-channels')).toBeInTheDocument();
+    expect(screen.getByTestId('nav-item-covers')).toBeInTheDocument();
     expect(screen.getByTestId('nav-bottom')).toContainElement(screen.getByTestId('nav-item-automations'));
     expect(screen.getByTestId('nav-bottom')).toContainElement(screen.getByTestId('nav-item-media'));
   });

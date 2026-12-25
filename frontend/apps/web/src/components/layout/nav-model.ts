@@ -24,6 +24,7 @@ export type NavIcon =
   | 'scripts'
   | 'channels'
   | 'media'
+  | 'covers'
   | 'projects'
   | 'team'
   | 'settings'
@@ -506,6 +507,15 @@ export function buildNav(workspaceId: string): NavItem[] {
         { id: 'scripts-groups', label: 'Аналитика групп', href: soon(workspaceId, 'scripts-groups') },
         { id: 'scripts-jobs', label: 'Запущенные задачи', href: soon(workspaceId, 'scripts-jobs') },
       ],
+    },
+    {
+      id: 'covers',
+      label: 'Конструктор обложек',
+      href: path(workspaceId, '/covers'),
+      priority: 'p1',
+      icon: 'covers',
+      permission: 'automations.view',
+      synonyms: ['обложки', 'конструктор', 'covers', 'cover'],
     },
     {
       id: 'media',

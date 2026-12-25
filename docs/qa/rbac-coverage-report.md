@@ -1,6 +1,6 @@
 # Отчёт покрытия роль × эндпоинт (QA-6)
 
-Обновлено: 2026-12-23. Генератор: `docs/qa/generate_rbac_coverage_report.py`.
+Обновлено: 2026-12-25. Генератор: `docs/qa/generate_rbac_coverage_report.py`.
 
 Источник прав: `docs/product/roles-permissions.yaml`. Карта: `docs/qa/rbac-endpoint-map.yaml`.
 
@@ -8,12 +8,12 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 230 |
-| В матрице RBAC | 168 |
+| OpenAPI operationId | 240 |
+| В матрице RBAC | 178 |
 | Вне RBAC (auth/me/public) | 62 |
 | Роли | 5 |
-| Ячейки роль×эндпоинт | 840 |
-| Реализованы (hint) | 167 |
+| Ячейки роль×эндпоинт | 890 |
+| Реализованы (hint) | 177 |
 | Stub / 501 (hint) | 1 — HTTP skip до реализации |
 
 ## Матрица (ожидание HTTP)
@@ -72,6 +72,13 @@
 | `channelsEventSubscriptionRepair` | `automations.manage` | yes | A | A | A | D | D |
 | `channelsStoryConnectionGet` | `channels.view` | yes | A | A | A | A | A |
 | `channelsStoryConnectionStart` | `channels.manage` | yes | A | A | D | D | D |
+| `coversList` | `automations.view` | yes | A | A | A | A | A |
+| `coversCreate` | `automations.manage` | yes | A | A | A | D | D |
+| `coversTemplates` | `automations.view` | yes | A | A | A | A | A |
+| `coversDelete` | `automations.manage` | yes | A | A | A | D | D |
+| `coversPatch` | `automations.manage` | yes | A | A | A | D | D |
+| `coversPreview` | `automations.view` | yes | A | A | A | A | A |
+| `coversPublish` | `automations.manage` | yes | A | A | A | D | D |
 | `crosspostItemsRetry` | `automations.moderate` | yes | A | A | A | D | D |
 | `crosspostRulesGet` | `automations.view` | yes | A | A | A | A | A |
 | `crosspostRulesPatch` | `automations.manage` | yes | A | A | A | D | D |
@@ -131,6 +138,7 @@
 | `postsOrdStatus` | `ord.view` | yes | A | A | A | A | A |
 | `postsPause` | `posts.bulk` | yes | A | A | A | D | D |
 | `postsListPublications` | `posts.view` | yes | A | A | A | A | A |
+| `postsPublishNow` | `posts.schedule` | yes | A | A | A | D | D |
 | `postsResume` | `posts.bulk` | yes | A | A | A | D | D |
 | `postsSchedule` | `posts.schedule` | yes | A | A | A | D | D |
 | `projectsDelete` | `projects.manage` | yes | A | A | D | D | D |
@@ -176,6 +184,8 @@
 | `ordContractorsUpdate` | `ord.contractors.manage` | yes | A | A | A | D | D |
 | `ordContractsList` | `ord.view` | yes | A | A | A | A | A |
 | `ordContractsCreate` | `ord.contractors.manage` | yes | A | A | A | D | D |
+| `ordDadataPartyLookup` | `ord.view` | yes | A | A | A | A | A |
+| `ordMarkedPostsList` | `ord.view` | yes | A | A | A | A | A |
 | `ordReportsList` | `ord.view` | yes | A | A | A | A | A |
 | `ordReportsExport` | `ord.view` | yes | A | A | A | A | A |
 | `projectsList` | `projects.view` | yes | A | A | A | A | A |

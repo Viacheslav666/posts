@@ -7,6 +7,7 @@ import { resetAdminStore } from '@/mocks/admin-store';
 import { resetAntispamStore } from '@/mocks/antispam-store';
 import { resetBillingStore } from '@/mocks/billing-store';
 import { resetChannelStore } from '@/mocks/channel-store';
+import { resetCoversStore } from '@/mocks/covers-store';
 import { resetCrosspostStore } from '@/mocks/crosspost-store';
 import { resetEventSubscriptionStore } from '@/mocks/event-subscription-store';
 import { resetGrabberStore } from '@/mocks/grabber-store';
@@ -66,6 +67,12 @@ beforeAll(() => {
     if (!Element.prototype.scrollIntoView) {
       Element.prototype.scrollIntoView = () => undefined;
     }
+    if (typeof URL.createObjectURL !== 'function') {
+      URL.createObjectURL = () => 'blob:posts-test';
+    }
+    if (typeof URL.revokeObjectURL !== 'function') {
+      URL.revokeObjectURL = () => undefined;
+    }
   }
 });
 
@@ -85,6 +92,7 @@ afterEach(() => {
   resetSuggestStore();
   resetAntispamStore();
   resetCrosspostStore();
+  resetCoversStore();
   resetMediaStoreForTests();
   resetPostStore();
   resetOrdStore();

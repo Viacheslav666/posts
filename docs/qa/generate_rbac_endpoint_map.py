@@ -190,6 +190,13 @@ ACTION: dict[str, str | None] = {
     "ingestRulesCloneConfig": "automations.manage",
     "ingestPreview": "automations.view",
     # BE-35 antispam
+    "coversList": "automations.view",
+    "coversCreate": "automations.manage",
+    "coversTemplates": "automations.view",
+    "coversPatch": "automations.manage",
+    "coversDelete": "automations.manage",
+    "coversPreview": "automations.view",
+    "coversPublish": "automations.manage",
     "antispamRulesList": "automations.view",
     "antispamRulesCreate": "automations.manage",
     "antispamRulesGet": "automations.view",
@@ -416,6 +423,13 @@ IMPLEMENTED = {
     "ingestItemsExport",
     "ingestRulesCloneConfig",
     "ingestPreview",
+    "coversList",
+    "coversCreate",
+    "coversTemplates",
+    "coversPatch",
+    "coversDelete",
+    "coversPreview",
+    "coversPublish",
     "antispamRulesList",
     "antispamRulesCreate",
     "antispamRulesGet",
@@ -507,6 +521,7 @@ DESTRUCTIVE = {
     "ordInvoicesDelete",
     "billingDeletePaymentMethod",
     "antispamWordListsDelete",
+    "coversDelete",
 }
 
 WORKSPACE_QUERY_OPS = {
@@ -553,6 +568,8 @@ WORKSPACE_QUERY_OPS = {
     "ordDadataPartyLookup",
     "ingestPreview",
     "storiesBatch",
+    "coversList",
+    "coversTemplates",
 }
 
 # Extra query params beyond workspaceId (probe fixtures / required OpenAPI params).
@@ -624,6 +641,9 @@ def placeholders(path: str) -> dict[str, str]:
     # Antispam rule IDs must not collide with grabber/crosspost {ruleId} fixtures.
     if "/antispam/" in path and "ruleId" in ph:
         ph["ruleId"] = "{antispamRuleId}"
+    # Cover builder paths use generic {id}; probe resolves via {coverId}, not invoice fixtures.
+    if path.startswith("/api/v1/covers/") and "id" in ph:
+        ph["id"] = "{coverId}"
     return ph
 
 

@@ -80,6 +80,12 @@ export const queryKeys = {
       [...queryKeys.publications.detail(workspaceId, publicationId), 'attempts'] as const,
   },
 
+  covers: {
+    all: (workspaceId: string) => [...queryKeys.workspaces.detail(workspaceId), 'covers'] as const,
+    list: (workspaceId: string) => [...queryKeys.covers.all(workspaceId), 'list'] as const,
+    templates: (workspaceId: string) => [...queryKeys.covers.all(workspaceId), 'templates'] as const,
+  },
+
   media: {
     all: (workspaceId: string) => [...queryKeys.workspaces.detail(workspaceId), 'media'] as const,
     list: (workspaceId: string, filters?: Record<string, unknown>) =>
