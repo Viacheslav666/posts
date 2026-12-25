@@ -171,4 +171,29 @@ describe('AppSidebar', () => {
     expect(screen.getByTestId('sidebar-subscription-status').textContent).toBeTruthy();
     expect(screen.queryByTestId('nav-item-settings')).not.toBeInTheDocument();
   });
+
+  it('places the workspace switcher in the sidebar footer and keeps a compact icon when collapsed', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<AppSidebar workspaceId="ws" />);
+
+    const sidebar = screen.getByTestId('app-sidebar');
+    const footer = screen.getByTestId('sidebar-workspace-footer');
+    const nav = sidebar.querySelector('nav');
+    expect(nav).toBeTruthy();
+    expect(footer.compareDocumentPosition(nav as Node) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(footer).toContainElement(screen.getByTestId('workspace-switcher'));
+    expect(screen.getByText('Пространство')).toBeInTheDocument();
+    expect(screen.getByTestId('create-workspace-open')).toHaveTextContent('Создать пространство');
+    expect(screen.queryByTestId('workspace-switcher-compact')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('sidebar-collapse-toggle'));
+    const compact = screen.getByTestId('workspace-switcher-compact');
+    expect(compact).toHaveAttribute('title', 'Пространство: Личное');
+    expect(screen.queryByText('Создать пространство')).not.toBeInTheDocument();
+
+    await user.click(compact);
+    expect(screen.getByTestId('workspace-switcher-menu')).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Второе' })).toBeInTheDocument();
+    expect(screen.getByTestId('create-workspace-open')).toHaveTextContent('Создать пространство');
+  });
 });

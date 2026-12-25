@@ -360,7 +360,6 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
             {iconOnly ? <span className="sr-only">Личный кабинет</span> : 'Личный кабинет'}
           </Link>
         ) : null}
-        <WorkspaceSwitcher currentWorkspaceId={workspaceId} compact={iconOnly} />
         {mode === 'sidebar' ? (
           <button
             type="button"
@@ -422,6 +421,12 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
         {p2.length > 0 ? <div role="separator" className="my-2 border-t border-border" data-testid="nav-p2-divider" /> : null}
         <div data-testid="nav-p2">{p2.map(renderItem)}</div>
       </nav>
+      <div
+        className={cn('shrink-0 border-t border-border px-3 py-2', iconOnly && 'px-2')}
+        data-testid="sidebar-workspace-footer"
+      >
+        <WorkspaceSwitcher currentWorkspaceId={workspaceId} compact={iconOnly} />
+      </div>
       {openMenu && openItem?.children ? (
         <NavSubmenu
           items={openItem.children}
