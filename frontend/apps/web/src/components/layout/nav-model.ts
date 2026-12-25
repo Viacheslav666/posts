@@ -10,7 +10,6 @@ export type NavIcon =
   | 'calendar'
   | 'inbox'
   | 'messenger'
-  | 'create-story'
   | 'posts'
   | 'stories'
   | 'communities'
@@ -177,52 +176,6 @@ export function buildNav(workspaceId: string): NavItem[] {
       synonyms: ['диалоги', 'сообщения', 'messenger', 'сообщения сообществ', 'инбокс'],
     },
     {
-      id: 'create-story',
-      label: 'Создать историю',
-      href: path(workspaceId, '/stories/new'),
-      priority: 'p0',
-      icon: 'create-story',
-      permission: 'posts.view',
-      synonyms: ['новая история', 'сторис'],
-      children: [
-        {
-          id: 'story-now',
-          label: 'История сейчас',
-          href: path(workspaceId, '/stories/new'),
-          permission: 'posts.create',
-          synonyms: ['опубликовать историю'],
-        },
-        {
-          id: 'story-schedule',
-          label: 'Запланировать историю',
-          href: path(workspaceId, '/stories/new'),
-          permission: 'posts.schedule',
-          synonyms: ['отложить историю'],
-        },
-        {
-          id: 'story-drafts',
-          label: 'Черновики',
-          href: `${stories}?status=draft`,
-          permission: 'posts.view',
-          synonyms: ['черновики историй'],
-        },
-        {
-          id: 'story-templates',
-          label: 'Шаблоны',
-          href: soon(workspaceId, 'story-templates'),
-          permission: 'posts.view',
-          synonyms: ['шаблон истории'],
-        },
-        {
-          id: 'story-history',
-          label: 'История публикаций',
-          href: `${stories}?status=published`,
-          permission: 'posts.view',
-          synonyms: ['опубликованные истории'],
-        },
-      ],
-    },
-    {
       id: 'posts',
       label: 'Посты',
       href: posts,
@@ -259,8 +212,29 @@ export function buildNav(workspaceId: string): NavItem[] {
       priority: 'p0',
       icon: 'stories',
       permission: 'posts.view',
-      synonyms: ['stories', 'сторис'],
+      synonyms: ['stories', 'сторис', 'создать историю', 'новая история'],
       children: [
+        {
+          id: 'stories-create',
+          label: 'Создать историю',
+          href: path(workspaceId, '/stories/new'),
+          permission: 'posts.create',
+          synonyms: ['новая история', 'опубликовать историю'],
+        },
+        {
+          id: 'story-now',
+          label: 'История сейчас',
+          href: path(workspaceId, '/stories/new'),
+          permission: 'posts.create',
+          synonyms: ['опубликовать историю'],
+        },
+        {
+          id: 'story-schedule',
+          label: 'Запланировать историю',
+          href: path(workspaceId, '/stories/new'),
+          permission: 'posts.schedule',
+          synonyms: ['отложить историю'],
+        },
         { id: 'stories-all', label: 'Все истории', href: stories, permission: 'posts.view' },
         {
           id: 'stories-scheduled',
@@ -273,9 +247,23 @@ export function buildNav(workspaceId: string): NavItem[] {
           label: 'Опубликованные',
           href: `${stories}?status=published`,
           permission: 'posts.view',
+          synonyms: ['опубликованные истории', 'история публикаций'],
         },
-        { id: 'stories-drafts', label: 'Черновики', href: `${stories}?status=draft`, permission: 'posts.view' },
+        {
+          id: 'stories-drafts',
+          label: 'Черновики',
+          href: `${stories}?status=draft`,
+          permission: 'posts.view',
+          synonyms: ['черновики историй'],
+        },
         { id: 'stories-failed', label: 'Ошибки публикации', href: `${stories}?status=failed`, permission: 'posts.view' },
+        {
+          id: 'story-templates',
+          label: 'Шаблоны',
+          href: soon(workspaceId, 'story-templates'),
+          permission: 'posts.view',
+          synonyms: ['шаблон истории'],
+        },
       ],
     },
     {

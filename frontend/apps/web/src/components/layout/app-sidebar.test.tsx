@@ -115,6 +115,8 @@ describe('AppSidebar', () => {
     expect(screen.queryByTestId('nav-quick-actions')).not.toBeInTheDocument();
     expect(screen.queryByText('Поиск')).not.toBeInTheDocument();
     expect(screen.getByTestId('nav-item-posts')).toBeInTheDocument();
+    expect(screen.queryByTestId('nav-item-create-story')).not.toBeInTheDocument();
+    expect(screen.getByTestId('nav-item-stories')).toBeInTheDocument();
     expect(screen.getByTestId('nav-item-contests')).toBeInTheDocument();
     expect(screen.getByTestId('nav-item-channels')).toBeInTheDocument();
     expect(screen.getByTestId('nav-item-covers')).toBeInTheDocument();
@@ -233,7 +235,33 @@ describe('AppSidebar', () => {
     const flyout = screen.getByTestId('nav-menu-Истории');
     expect(flyout).toBeInTheDocument();
     expect(screen.getByTestId('app-sidebar').contains(flyout)).toBe(false);
+    expect(screen.getByTestId('nav-child-stories-create')).toBeInTheDocument();
+    expect(screen.getByTestId('nav-child-story-now')).toBeInTheDocument();
+    expect(screen.getByTestId('nav-child-story-schedule')).toBeInTheDocument();
     expect(screen.getByTestId('nav-child-stories-all')).toBeInTheDocument();
+    expect(screen.getByTestId('nav-child-stories-scheduled')).toBeInTheDocument();
+    expect(screen.getByTestId('nav-child-stories-published')).toBeInTheDocument();
+    expect(screen.getByTestId('nav-child-stories-drafts')).toBeInTheDocument();
+    expect(screen.getByTestId('nav-child-stories-failed')).toBeInTheDocument();
+    expect(screen.queryByTestId('nav-child-story-drafts')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('nav-child-story-history')).not.toBeInTheDocument();
+  });
+
+  it('highlights only the current stories submenu item for the active status query', () => {
+    pathname = '/app/ws/stories';
+    const { unmount } = renderWithProviders(<AppSidebar workspaceId="ws" />);
+    expect(screen.getByTestId('nav-child-stories-all')).toHaveClass('bg-primary/10');
+    expect(screen.getByTestId('nav-child-stories-create')).not.toHaveClass('bg-primary/10');
+    expect(screen.getByTestId('nav-child-stories-scheduled')).not.toHaveClass('bg-primary/10');
+    expect(screen.getByTestId('nav-child-stories-published')).not.toHaveClass('bg-primary/10');
+    expect(screen.getByTestId('nav-child-stories-drafts')).not.toHaveClass('bg-primary/10');
+    unmount();
+
+    search = 'status=published';
+    renderWithProviders(<AppSidebar workspaceId="ws" />);
+    expect(screen.getByTestId('nav-child-stories-published')).toHaveClass('bg-primary/10');
+    expect(screen.getByTestId('nav-child-stories-all')).not.toHaveClass('bg-primary/10');
+    expect(screen.getByTestId('nav-child-stories-drafts')).not.toHaveClass('bg-primary/10');
   });
 
   it('places the workspace switcher in the sidebar footer and keeps a compact icon when collapsed', async () => {

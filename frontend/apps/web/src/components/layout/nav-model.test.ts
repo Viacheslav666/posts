@@ -179,12 +179,43 @@ describe('activeChildId', () => {
     expectOnly('posts', { pathname: '/app/ws/posts/new' }, 'posts-create');
   });
 
+  it('keeps story creation inside the Stories section', () => {
+    const visible = filterNav(buildNav(WORKSPACE), access([...VIEWER, 'posts.create', 'posts.schedule']));
+    expect(visible.map((item) => item.id)).not.toContain('create-story');
+    const stories = visible.find((item) => item.id === 'stories');
+    expect(stories?.children?.map((child) => child.id)).toEqual([
+      'stories-create',
+      'story-now',
+      'story-schedule',
+      'stories-all',
+      'stories-scheduled',
+      'stories-published',
+      'stories-drafts',
+      'stories-failed',
+    ]);
+    expect(stories?.children?.map((child) => child.label)).toEqual([
+      'Создать историю',
+      'История сейчас',
+      'Запланировать историю',
+      'Все истории',
+      'Запланированные',
+      'Опубликованные',
+      'Черновики',
+      'Ошибки публикации',
+    ]);
+    expect(searchNav(visible, 'создать историю').some((hit) => hit.id === 'stories' || hit.id === 'stories-create')).toBe(
+      true,
+    );
+    expect(searchNav(visible, 'история публикаций').some((hit) => hit.id === 'stories-published')).toBe(true);
+  });
+
   it('highlights only the matching stories status', () => {
     expectOnly('stories', { pathname: '/app/ws/stories' }, 'stories-all');
     expectOnly('stories', { pathname: '/app/ws/stories', search: 'status=scheduled' }, 'stories-scheduled');
     expectOnly('stories', { pathname: '/app/ws/stories', search: 'status=published' }, 'stories-published');
-    expectOnly('create-story', { pathname: '/app/ws/stories', search: 'status=draft' }, 'story-drafts');
-    expectOnly('create-story', { pathname: '/app/ws/stories/new' }, 'story-now');
+    expectOnly('stories', { pathname: '/app/ws/stories', search: 'status=draft' }, 'stories-drafts');
+    expectOnly('stories', { pathname: '/app/ws/stories', search: 'status=failed' }, 'stories-failed');
+    expectOnly('stories', { pathname: '/app/ws/stories/new' }, 'stories-create');
   });
 
   it('highlights one child in groups, contests, analytics and autopub', () => {

@@ -68,7 +68,6 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   calendar: CalendarDays,
   inbox: Inbox,
   messenger: MessagesSquare,
-  'create-story': Sparkles,
   posts: Megaphone,
   stories: Sparkles,
   communities: Users,
