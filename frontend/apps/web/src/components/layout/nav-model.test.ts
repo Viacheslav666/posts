@@ -93,6 +93,11 @@ describe('filterNav', () => {
     const automations = visible.find((item) => item.id === 'automations');
     const childIds = automations?.children?.map((child) => child.id) ?? [];
     expect(childIds).toContain('automations-grabber');
+    expect(visible.map((item) => item.id)).toContain('autopub');
+    expect(visible.find((item) => item.id === 'autopub')?.children?.map((child) => child.id)).toEqual([
+      'autopub-modules',
+      'autopub-communities',
+    ]);
     expect(childIds).not.toContain('automations-suggest');
     expect(childIds).not.toContain('automations-funnels');
   });

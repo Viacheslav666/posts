@@ -17,6 +17,7 @@ export type NavIcon =
   | 'analytics'
   | 'automations'
   | 'grabber'
+  | 'autopub'
   | 'suggest'
   | 'antispam'
   | 'crosspost'
@@ -121,6 +122,8 @@ export function buildNav(workspaceId: string): NavItem[] {
   const posts = path(workspaceId, '/posts');
   const stories = path(workspaceId, '/stories');
   const grabber = path(workspaceId, '/automations/grabber');
+  const autopubModules = path(workspaceId, '/autopub/modules');
+  const autopubCommunities = path(workspaceId, '/autopub/communities');
   const antispam = path(workspaceId, '/automations/antispam');
   const crosspost = path(workspaceId, '/automations/crosspost');
   const ord = path(workspaceId, '/ord');
@@ -396,6 +399,32 @@ export function buildNav(workspaceId: string): NavItem[] {
           href: crosspost,
           permission: 'automations.view',
           flag: 'crosspost',
+        },
+      ],
+    },
+    {
+      id: 'autopub',
+      label: 'Автопубликации',
+      href: autopubModules,
+      priority: 'p1',
+      icon: 'autopub',
+      permission: 'automations.view',
+      testId: 'nav-autopub',
+      synonyms: ['автопубликации', 'autopub', 'модули'],
+      children: [
+        {
+          id: 'autopub-modules',
+          label: 'Модули',
+          href: autopubModules,
+          permission: 'automations.view',
+          synonyms: ['модули автопубликаций'],
+        },
+        {
+          id: 'autopub-communities',
+          label: 'Добавленные сообщества',
+          href: autopubCommunities,
+          permission: 'automations.view',
+          synonyms: ['подключённые сообщества'],
         },
       ],
     },

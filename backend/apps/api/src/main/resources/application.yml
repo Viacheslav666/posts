@@ -142,6 +142,10 @@ posts:
         redirect-uri: ${POSTS_OAUTH_YANDEX_REDIRECT_URI:http://localhost:3000/auth/callback/yandex}
         scopes: login:email login:info
 
+  autopub:
+    kinopoisk-api-key: ${POSTS_KINOPOISK_API_KEY:}
+    vk-base-url: ${POSTS_SOCIAL_VK_BASE_URL:${POSTS_VK_API_BASE_URL:https://api.vk.com}}
+    vk-api-version: "5.199"
   grabber:
     multi-target-enabled: ${POSTS_GRABBER_MULTI_TARGET_ENABLED:true}
     website-enabled: true

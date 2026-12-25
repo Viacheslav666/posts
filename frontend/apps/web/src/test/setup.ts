@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll } from 'vitest';
 import { clearAccessToken, clearPendingLogin, resetApiClient } from '@/shared/api-client';
 import { resetAdminStore } from '@/mocks/admin-store';
 import { resetAntispamStore } from '@/mocks/antispam-store';
+import { resetAutopubStore } from '@/mocks/autopub-store';
 import { resetBillingStore } from '@/mocks/billing-store';
 import { resetChannelStore } from '@/mocks/channel-store';
 import { resetCrosspostStore } from '@/mocks/crosspost-store';
@@ -84,6 +85,7 @@ afterEach(() => {
   resetEventSubscriptionStore();
   resetSuggestStore();
   resetAntispamStore();
+  resetAutopubStore();
   resetCrosspostStore();
   resetMediaStoreForTests();
   resetPostStore();
