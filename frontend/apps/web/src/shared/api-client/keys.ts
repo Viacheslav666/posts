@@ -221,4 +221,12 @@ export const queryKeys = {
     log: (workspaceId: string, filters?: Record<string, unknown>) =>
       [...queryKeys.antispam.all(workspaceId), 'log', filters ?? {}] as const,
   },
+
+  bots: {
+    all: (workspaceId: string) => [...queryKeys.workspaces.detail(workspaceId), 'bots'] as const,
+    types: () => [...queryKeys.root, 'bots', 'types'] as const,
+    configs: (workspaceId: string) => [...queryKeys.bots.all(workspaceId), 'configs'] as const,
+    logs: (workspaceId: string, configId: string) =>
+      [...queryKeys.bots.all(workspaceId), 'logs', configId] as const,
+  },
 } as const;

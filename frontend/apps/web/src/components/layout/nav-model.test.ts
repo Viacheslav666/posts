@@ -67,6 +67,7 @@ describe('filterNav', () => {
     const ids = visible.map((item) => item.id);
     expect(ids).not.toContain('billing');
     expect(ids).not.toContain('scripts');
+    expect(ids).toContain('bots');
     expect(ids).not.toContain('inbox');
     expect(ids).not.toContain('messenger');
     expect(ids).not.toContain('suggest');

@@ -45,7 +45,8 @@
     "settings": "Настройки",
     "billing": "Тарифы",
     "dashboard": "Дашборд",
-    "stories": "Истории"
+    "stories": "Истории",
+    "bots": "Боты"
   },
   "workspaceSwitcher": {
     "label": "Пространство",
