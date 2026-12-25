@@ -87,19 +87,19 @@ describe('AppSidebar', () => {
     const user = userEvent.setup();
     renderWithProviders(<AppSidebar workspaceId="ws" />);
 
-    expect(screen.getByRole('menu', { name: 'Посты' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Посты' })).toBeInTheDocument();
     expect(screen.getByTestId('nav-accordion-posts')).toBeInTheDocument();
     expect(screen.getByTestId('app-sidebar').querySelector('nav')).toContainElement(
       screen.getByTestId('nav-child-posts-all'),
     );
 
     await user.click(screen.getByTestId('nav-chevron-stories'));
-    expect(screen.queryByRole('menu', { name: 'Посты' })).not.toBeInTheDocument();
-    expect(screen.getByRole('menu', { name: 'Истории' })).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Посты' })).not.toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Истории' })).toBeInTheDocument();
     expect(screen.getByTestId('nav-chevron-stories').querySelector('svg')).toHaveClass('rotate-90');
 
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('menu', { name: 'Истории' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Истории' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('nav-item-suggest')).not.toBeInTheDocument();
     expect(screen.queryByTestId('nav-item-create-post')).not.toBeInTheDocument();
     expect(screen.queryByTestId('nav-item-communities')).not.toBeInTheDocument();
@@ -154,7 +154,7 @@ describe('AppSidebar', () => {
 
     expect(screen.queryByTestId('nav-item-billing')).not.toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Создать пост' })).not.toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Черновики' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Черновики' })).toBeInTheDocument();
   });
 
   it('shows the account trigger with a name and login method', async () => {
@@ -195,14 +195,14 @@ describe('AppSidebar', () => {
     renderWithProviders(<AppSidebar workspaceId="ws" />);
 
     await user.click(screen.getByTestId('nav-item-stories'));
-    const storiesMenu = screen.getByRole('menu', { name: 'Истории' });
+    const storiesMenu = screen.getByRole('list', { name: 'Истории' });
     const storiesItem = screen.getByTestId('nav-item-stories');
     expect(storiesItem.compareDocumentPosition(storiesMenu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByTestId('app-sidebar')).toContainElement(storiesMenu);
     expect(screen.queryByTestId('nav-menu-Истории')).not.toBeInTheDocument();
 
     await user.click(screen.getByTestId('sidebar-collapse-toggle'));
-    expect(screen.queryByRole('menu', { name: 'Истории' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Истории' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('nav-chevron-stories')).not.toBeInTheDocument();
 
     await user.click(screen.getByTestId('nav-item-stories'));

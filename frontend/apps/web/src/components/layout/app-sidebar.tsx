@@ -351,7 +351,6 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
           >
             <ul
               id={menuId}
-              role="menu"
               aria-label={item.label}
               aria-hidden={!open}
               inert={!open}
@@ -359,7 +358,7 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
               data-testid={`nav-accordion-${item.id}`}
               className="ml-4 overflow-hidden border-l border-border pl-2"
               onKeyDown={(event) => {
-                const links = event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]');
+                const links = event.currentTarget.querySelectorAll<HTMLElement>('a');
                 const current = Array.from(links).indexOf(document.activeElement as HTMLElement);
                 if (event.key === 'ArrowDown') {
                   event.preventDefault();
@@ -380,7 +379,6 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
                   <li key={child.id} className={open ? 'py-0.5' : undefined}>
                     <Link
                       href={child.href}
-                      role="menuitem"
                       tabIndex={open ? 0 : -1}
                       data-testid={`nav-child-${child.id}`}
                       className={cn(
