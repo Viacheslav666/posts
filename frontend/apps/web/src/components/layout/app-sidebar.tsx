@@ -111,6 +111,7 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
   const access = useNavAccess(workspaceId);
   const items = useMemo(() => filterNav(buildNav(workspaceId), access), [access, workspaceId]);
   const accountItem = items.find((item) => item.id === 'account');
+  const dashboardItem = items.find((item) => item.id === 'dashboard');
   const overviewQuery = useQuery({
     queryKey: ['account', 'overview', workspaceId],
     queryFn: () => getAccountOverview(workspaceId),
@@ -171,8 +172,10 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
   const activeId = activeItemId(items, pathname);
   const pinned = favorites
     .map((id) => items.find((item) => item.id === id))
-    .filter((item): item is NavItem => Boolean(item));
-  const mainItems = items.filter((item) => item.placement !== 'bottom' && item.id !== 'account');
+    .filter((item): item is NavItem => item !== undefined && item.id !== 'dashboard');
+  const mainItems = items.filter(
+    (item) => item.placement !== 'bottom' && item.id !== 'account' && item.id !== 'dashboard',
+  );
   const bottomItems = items.filter((item) => item.placement === 'bottom');
   const p0 = mainItems.filter((item) => item.priority === 'p0');
   const p1 = mainItems.filter((item) => item.priority === 'p1');
@@ -346,20 +349,37 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
           </div>
           )}
         </div>
-        {accountItem ? (
-          <Link
-            href={accountItem.href}
-            data-testid="nav-item-account"
-            title="Личный кабинет"
-            className={cn(
-              'flex h-8 items-center rounded-md text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              iconOnly ? 'justify-center px-0' : 'gap-2 px-2',
-            )}
-          >
-            <UserRound className="h-4 w-4 shrink-0" aria-hidden />
-            {iconOnly ? <span className="sr-only">Личный кабинет</span> : 'Личный кабинет'}
-          </Link>
-        ) : null}
+        <div className="space-y-0.5">
+          {accountItem ? (
+            <Link
+              href={accountItem.href}
+              data-testid="nav-item-account"
+              title="Личный кабинет"
+              className={cn(
+                'flex h-8 items-center rounded-md text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                iconOnly ? 'justify-center px-0' : 'gap-2 px-2',
+              )}
+            >
+              <UserRound className="h-4 w-4 shrink-0" aria-hidden />
+              {iconOnly ? <span className="sr-only">Личный кабинет</span> : 'Личный кабинет'}
+            </Link>
+          ) : null}
+          {dashboardItem ? (
+            <Link
+              href={dashboardItem.href}
+              data-testid="nav-item-dashboard"
+              title={dashboardItem.label}
+              aria-current={activeId === 'dashboard' ? 'page' : undefined}
+              className={cn(
+                'flex h-8 items-center rounded-md text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                iconOnly ? 'justify-center px-0' : 'gap-2 px-2',
+              )}
+            >
+              <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden />
+              {iconOnly ? <span className="sr-only">{dashboardItem.label}</span> : dashboardItem.label}
+            </Link>
+          ) : null}
+        </div>
         {mode === 'sidebar' ? (
           <button
             type="button"

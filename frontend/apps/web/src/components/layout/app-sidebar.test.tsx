@@ -100,6 +100,7 @@ describe('AppSidebar', () => {
     expect(screen.queryByTestId('nav-item-create-post')).not.toBeInTheDocument();
     expect(screen.queryByTestId('nav-item-communities')).not.toBeInTheDocument();
     expect(screen.getByTestId('nav-item-dashboard')).toBeInTheDocument();
+    expect(screen.getByTestId('nav-p0')).not.toContainElement(screen.getByTestId('nav-item-dashboard'));
     expect(screen.queryByTestId('nav-search')).not.toBeInTheDocument();
     expect(screen.queryByTestId('nav-quick-actions')).not.toBeInTheDocument();
     expect(screen.queryByText('Поиск')).not.toBeInTheDocument();
@@ -125,6 +126,7 @@ describe('AppSidebar', () => {
     expect(screen.getByTestId('app-sidebar')).toHaveClass('w-16');
     expect(screen.getByTestId('nav-item-dashboard')).toHaveAttribute('title', 'Дашборд');
     expect(screen.queryByTestId('nav-pin-dashboard')).not.toBeInTheDocument();
+    expect(screen.getByTestId('nav-item-dashboard').querySelector('.sr-only')).toHaveTextContent('Дашборд');
     expect(window.localStorage.getItem('posts:sidebar-collapsed')).toBe('1');
 
     unmount();
@@ -170,6 +172,20 @@ describe('AppSidebar', () => {
     expect(screen.getByTestId('nav-item-account')).toHaveAttribute('href', '/app/ws/account');
     expect(screen.getByTestId('sidebar-subscription-status').textContent).toBeTruthy();
     expect(screen.queryByTestId('nav-item-settings')).not.toBeInTheDocument();
+  });
+
+  it('places dashboard under personal cabinet without a favorite star', () => {
+    renderWithProviders(<AppSidebar workspaceId="ws" />);
+    const account = screen.getByTestId('nav-item-account');
+    const dashboard = screen.getByTestId('nav-item-dashboard');
+    const nav = screen.getByTestId('app-sidebar').querySelector('nav');
+
+    expect(account.compareDocumentPosition(dashboard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(nav?.contains(dashboard)).toBe(false);
+    expect(dashboard).toHaveTextContent('Дашборд');
+    expect(dashboard.className).toBe(account.className);
+    expect(screen.queryByTestId('nav-pin-dashboard')).not.toBeInTheDocument();
+    expect(screen.getByTestId('nav-p0')).not.toContainElement(dashboard);
   });
 
   it('places the workspace switcher in the sidebar footer and keeps a compact icon when collapsed', async () => {
