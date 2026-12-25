@@ -7,9 +7,12 @@ import { renderWithProviders } from '@/test/render';
 import { AppSidebar } from './app-sidebar';
 
 const granted = new Set<string>();
+let pathname = '/app/ws/posts';
+let search = '';
 
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/app/ws/posts',
+  usePathname: () => pathname,
+  useSearchParams: () => new URLSearchParams(search),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
   useParams: () => ({ workspace: 'ws' }),
 }));
@@ -81,6 +84,9 @@ describe('AppSidebar', () => {
       granted.add(action);
     }
     window.localStorage.clear();
+    pathname = '/app/ws/posts';
+    search = '';
+    window.location.hash = '';
   });
 
   it('opens one accordion at a time and closes it on Escape', async () => {
@@ -116,6 +122,24 @@ describe('AppSidebar', () => {
     expect(screen.getByTestId('nav-bottom')).toContainElement(screen.getByTestId('nav-item-tools'));
     expect(screen.getByTestId('nav-bottom')).toContainElement(screen.getByTestId('nav-item-media'));
     expect(screen.getByTestId('nav-item-tools')).toHaveTextContent('Полезные инструменты');
+  });
+
+  it('highlights only the current posts submenu item for the active status query', () => {
+    const { unmount } = renderWithProviders(<AppSidebar workspaceId="ws" />);
+    expect(screen.getByTestId('nav-child-posts-all')).toHaveClass('bg-primary/10');
+    expect(screen.getByTestId('nav-child-posts-scheduled')).not.toHaveClass('bg-primary/10');
+    expect(screen.getByTestId('nav-child-posts-published')).not.toHaveClass('bg-primary/10');
+    expect(screen.getByTestId('nav-child-posts-drafts')).not.toHaveClass('bg-primary/10');
+    expect(screen.getByTestId('nav-child-posts-failed')).not.toHaveClass('bg-primary/10');
+    unmount();
+
+    search = 'status=scheduled';
+    renderWithProviders(<AppSidebar workspaceId="ws" />);
+    expect(screen.getByTestId('nav-child-posts-scheduled')).toHaveClass('bg-primary/10');
+    expect(screen.getByTestId('nav-child-posts-all')).not.toHaveClass('bg-primary/10');
+    expect(screen.getByTestId('nav-child-posts-published')).not.toHaveClass('bg-primary/10');
+    expect(screen.getByTestId('nav-child-posts-drafts')).not.toHaveClass('bg-primary/10');
+    expect(screen.getByTestId('nav-child-posts-failed')).not.toHaveClass('bg-primary/10');
   });
 
   it('collapses the sidebar to icons and restores it from localStorage', async () => {

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { placeMenu, type NavNode } from './nav-model';
+import { activeChildId, placeMenu, type NavNode } from './nav-model';
 
 type NavSubmenuProps = {
   items: NavNode[];
@@ -13,6 +13,8 @@ type NavSubmenuProps = {
   menuId: string;
   anchor: HTMLElement;
   pathname: string;
+  search?: string;
+  hash?: string;
   onClose: () => void;
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
@@ -24,6 +26,8 @@ export function NavSubmenu({
   menuId,
   anchor,
   pathname,
+  search = '',
+  hash = '',
   onClose,
   onMouseEnter,
   onMouseLeave,
@@ -91,8 +95,7 @@ export function NavSubmenu({
       }}
     >
       {items.map((item, itemIndex) => {
-        const pathOnly = item.href.split(/[?#]/)[0] ?? item.href;
-        const current = pathname === pathOnly;
+        const current = activeChildId(items, { pathname, search, hash }) === item.id;
         return (
           <Link
             key={item.id}
@@ -102,6 +105,7 @@ export function NavSubmenu({
             href={item.href}
             role="menuitem"
             tabIndex={itemIndex === index ? 0 : -1}
+            aria-current={current ? 'page' : undefined}
             data-testid={`nav-child-${item.id}`}
             className={cn(
               'block rounded-sm px-2 py-1.5 text-sm text-popover-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',

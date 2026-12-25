@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { PermissionAction } from '@/shared/lib/permissions';
 
 import {
+  activeChildId,
   buildNav,
   filterNav,
   formatBadge,
@@ -10,6 +11,7 @@ import {
   searchNav,
   toggleOpenId,
   type NavAccess,
+  type NavItem,
 } from './nav-model';
 
 const WORKSPACE = 'ws';
@@ -145,5 +147,81 @@ describe('menu behaviour helpers', () => {
     expect(formatBadge(undefined)).toBeNull();
     expect(formatBadge(4)).toBe('4');
     expect(formatBadge(120)).toBe('99+');
+  });
+});
+
+describe('activeChildId', () => {
+  const items = filterNav(
+    buildNav(WORKSPACE),
+    access([...VIEWER, 'posts.create', 'posts.schedule', 'channels.manage', 'members.invite', 'members.update', 'billing.view', 'ord.reports.run', 'automations.manage', 'media.manage']),
+  );
+
+  function childrenOf(id: string) {
+    const item = items.find((entry: NavItem) => entry.id === id);
+    expect(item?.children?.length).toBeGreaterThan(0);
+    return item?.children ?? [];
+  }
+
+  function expectOnly(sectionId: string, location: { pathname: string; search?: string; hash?: string }, childId: string) {
+    const children = childrenOf(sectionId);
+    expect(activeChildId(children, location)).toBe(childId);
+    const highlighted = children.filter((child) => activeChildId(children, location) === child.id);
+    expect(highlighted).toHaveLength(1);
+  }
+
+  it('highlights only the matching posts status and keeps All posts for an empty status', () => {
+    expectOnly('posts', { pathname: '/app/ws/posts' }, 'posts-all');
+    expectOnly('posts', { pathname: '/app/ws/posts', search: 'status=' }, 'posts-all');
+    expectOnly('posts', { pathname: '/app/ws/posts', search: 'status=scheduled' }, 'posts-scheduled');
+    expectOnly('posts', { pathname: '/app/ws/posts', search: '?status=published&network=vk' }, 'posts-published');
+    expectOnly('posts', { pathname: '/app/ws/posts', search: 'status=draft' }, 'posts-drafts');
+    expectOnly('posts', { pathname: '/app/ws/posts', search: 'status=failed' }, 'posts-failed');
+    expectOnly('posts', { pathname: '/app/ws/posts/new' }, 'posts-create');
+  });
+
+  it('highlights only the matching stories status', () => {
+    expectOnly('stories', { pathname: '/app/ws/stories' }, 'stories-all');
+    expectOnly('stories', { pathname: '/app/ws/stories', search: 'status=scheduled' }, 'stories-scheduled');
+    expectOnly('stories', { pathname: '/app/ws/stories', search: 'status=published' }, 'stories-published');
+    expectOnly('create-story', { pathname: '/app/ws/stories', search: 'status=draft' }, 'story-drafts');
+    expectOnly('create-story', { pathname: '/app/ws/stories/new' }, 'story-now');
+  });
+
+  it('highlights one child in groups, contests, analytics and autopub', () => {
+    expectOnly('channels', { pathname: '/app/ws/channels' }, 'channels-list');
+    expectOnly('channels', { pathname: '/app/ws/channels/connect' }, 'channels-connect');
+    expectOnly('contests', { pathname: '/app/ws/contests' }, 'contests-catalog');
+    expectOnly('contests', { pathname: '/app/ws/contests', search: 'tab=catalog' }, 'contests-catalog');
+    expectOnly('contests', { pathname: '/app/ws/contests', search: 'tab=mine' }, 'contests-mine');
+    expectOnly('analytics', { pathname: '/app/ws/analytics' }, 'analytics-summary');
+    expectOnly('autopub', { pathname: '/app/ws/autopub/modules' }, 'autopub-modules');
+    expectOnly('autopub', { pathname: '/app/ws/autopub/communities' }, 'autopub-communities');
+  });
+
+  it('highlights one child in automations, grabber, antispam, bots, ord, media, team, account and billing', () => {
+    expectOnly('automations', { pathname: '/app/ws/automations' }, 'automations-scenarios');
+    expectOnly('automations', { pathname: '/app/ws/automations/grabber' }, 'automations-grabber');
+    expectOnly('grabber', { pathname: '/app/ws/automations/grabber' }, 'grabber-sources');
+    expectOnly('grabber', { pathname: '/app/ws/automations/grabber', search: 'tab=queue' }, 'grabber-jobs');
+    expectOnly('grabber', { pathname: '/app/ws/automations/grabber/archive' }, 'grabber-archive');
+    expectOnly('antispam', { pathname: '/app/ws/automations/antispam' }, 'antispam-events');
+    expectOnly('crosspost', { pathname: '/app/ws/automations/crosspost' }, 'crosspost-rules');
+    expectOnly('bots', { pathname: '/app/ws/bots' }, 'bots-types');
+    expectOnly('bots', { pathname: '/app/ws/bots', search: 'tab=connected' }, 'bots-connected');
+    expectOnly('ord', { pathname: '/app/ws/ord' }, 'ord-marking');
+    expectOnly('ord', { pathname: '/app/ws/ord', search: 'tab=connection' }, 'ord-marking');
+    expectOnly('ord', { pathname: '/app/ws/ord', search: 'tab=reports' }, 'ord-reports');
+    expectOnly('media', { pathname: '/app/ws/media' }, 'media-files');
+    expectOnly('team', { pathname: '/app/ws/team' }, 'team-members');
+    expectOnly('team', { pathname: '/app/ws/team', search: 'tab=members' }, 'team-members');
+    expectOnly('team', { pathname: '/app/ws/team', search: 'tab=invitations' }, 'team-invites');
+    expectOnly('account', { pathname: '/app/ws/account' }, 'account-payments');
+    expectOnly('account', { pathname: '/app/ws/account', search: 'tab=plans' }, 'account-plans');
+    expectOnly('account', { pathname: '/app/ws/account', search: 'tab=settings' }, 'account-settings');
+    expectOnly('billing', { pathname: '/app/ws/billing' }, 'billing-plan');
+    expectOnly('billing', { pathname: '/app/ws/billing', hash: '#billing-payments' }, 'billing-payments');
+    expectOnly('billing', { pathname: '/app/ws/billing', hash: '#billing-documents' }, 'billing-docs');
+    expectOnly('tools', { pathname: '/app/ws/tools/resolve-id' }, 'tools-resolve');
+    expectOnly('projects', { pathname: '/app/ws/projects' }, 'projects-list');
   });
 });

@@ -33,7 +33,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -49,6 +49,7 @@ import { NavSubmenu } from './nav-submenu';
 import { useNavAccess } from './use-nav-access';
 import { useNavBadges } from './use-nav-badges';
 import {
+  activeChildId,
   activeItemId,
   buildNav,
   filterNav,
@@ -107,6 +108,9 @@ type OpenMenu = {
 export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSidebarProps) {
   const t = useTranslations('common');
   const pathname = usePathname() ?? '';
+  const searchParams = useSearchParams();
+  const search = searchParams?.toString() ?? '';
+  const [hash, setHash] = useState('');
   const { data: me } = useMe();
   const access = useNavAccess(workspaceId);
   const items = useMemo(() => filterNav(buildNav(workspaceId), access), [access, workspaceId]);
@@ -179,6 +183,13 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
   useEffect(() => {
     return () => clearHoverClose();
   }, []);
+
+  useEffect(() => {
+    const update = () => setHash(window.location.hash);
+    update();
+    window.addEventListener('hashchange', update);
+    return () => window.removeEventListener('hashchange', update);
+  }, [pathname, search]);
 
   useEffect(() => {
     if (iconOnly) {
@@ -373,13 +384,13 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
               }}
             >
               {item.children.map((child) => {
-                const pathOnly = child.href.split(/[?#]/)[0] ?? child.href;
-                const current = pathname === pathOnly;
+                const current = activeChildId(item.children, { pathname, search, hash }) === child.id;
                 return (
                   <li key={child.id} className={open ? 'py-0.5' : undefined}>
                     <Link
                       href={child.href}
                       tabIndex={open ? 0 : -1}
+                      aria-current={current ? 'page' : undefined}
                       data-testid={`nav-child-${child.id}`}
                       className={cn(
                         'block rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
@@ -533,6 +544,8 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
           menuId={`nav-menu-${openItem.id}`}
           anchor={openMenu.anchor}
           pathname={pathname}
+          search={search}
+          hash={hash}
           onClose={closeMenu}
           onMouseEnter={clearHoverClose}
           onMouseLeave={scheduleFlyoutClose}
