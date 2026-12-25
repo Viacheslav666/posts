@@ -15,6 +15,8 @@ describe('UI package', () => {
   });
 
   it('builds status badge classes', () => {
-    expect(badgeVariants({ variant: 'published' })).toContain('status-published');
+    expect(badgeVariants({ variant: 'published' })).toContain('status-published-fg');
+    expect(badgeVariants({ variant: 'scheduled' })).toContain('status-scheduled-fg');
+    expect(badgeVariants({ variant: 'failed' })).toContain('status-failed-fg');
   });
 });

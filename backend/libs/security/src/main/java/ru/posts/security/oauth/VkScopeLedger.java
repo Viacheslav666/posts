@@ -47,6 +47,61 @@ public final class VkScopeLedger {
             boolean photosLost) {}
 
     /**
+     * Refresh responses from VK ID {@code SDK_COMPATIBLE} often return only {@code vkid.personal_info}
+     * or omit {@code wall}/{@code groups} without an explicit revocation. That list is unconfirmed:
+     * keep the previously stored grant and do not pause publishing. Connect-time grants still use
+     * {@link #apply}.
+     */
+    public static Outcome applyRefresh(SocialAccountEntity account, String[] returnedScopes, Instant now) {
+        if (returnedScopes == null) {
+            return apply(account, null, now);
+        }
+        String[] previous = previousGrant(account);
+        String[] current = distinct(returnedScopes);
+        if (isUnconfirmedRefreshGrant(previous, current)) {
+            account.setScopes(previous);
+            account.setLastKnownScopes(previous);
+            account.setScopesConfirmed(false);
+            if (!REAUTH_REQUIRED.equals(account.getConnectionState())
+                    && !TEMPORARILY_BLOCKED.equals(account.getConnectionState())) {
+                if (account.isPublishingPaused() && !contains(previous, WALL)) {
+                    account.setConnectionState(MISSING_REQUIRED_SCOPES);
+                } else {
+                    account.setConnectionState(SCOPES_UNCONFIRMED);
+                    if (contains(previous, WALL) || previous.length == 0) {
+                        account.setPublishingPaused(false);
+                    }
+                }
+            }
+            return outcome("B", account, new String[0], false, false);
+        }
+        return apply(account, returnedScopes, now);
+    }
+
+    static boolean isUnconfirmedRefreshGrant(String[] previous, String[] returned) {
+        String[] current = distinct(returned);
+        if (onlyPersonalInfo(current)) {
+            return previous != null && previous.length > 0 && !onlyPersonalInfo(previous);
+        }
+        boolean omittedWall = contains(previous, WALL) && !contains(current, WALL);
+        boolean omittedGroups = contains(previous, "groups") && !contains(current, "groups");
+        return omittedWall || omittedGroups;
+    }
+
+    private static boolean onlyPersonalInfo(String[] scopes) {
+        String[] current = distinct(scopes);
+        if (current.length == 0) {
+            return false;
+        }
+        for (String scope : current) {
+            if (!"vkid.personal_info".equalsIgnoreCase(scope)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * {@code returnedScopes == null} means the provider omitted {@code scope}. An empty array is an
      * explicit empty grant.
      */

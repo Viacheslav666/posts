@@ -15,6 +15,7 @@ export const Scheduled: Story = {
     time: '10:30',
     title: 'Анонс релиза',
     networks: ['vk', 'tg'],
+    groups: ['Новости бренда', 'Анонсы'],
     status: 'scheduled',
   },
 };
@@ -41,9 +42,9 @@ export const Selected: Story = {
 export const Grid: Story = {
   render: () => (
     <div className="grid max-w-sm gap-2">
-      <CalendarEventCard time="10:00" title="Черновик" status="draft" networks={['vk']} />
-      <CalendarEventCard time="12:30" title="В очереди" status="scheduled" networks={['tg', 'ok']} />
-      <CalendarEventCard time="18:00" title="Опубликован" status="published" networks={['vk']} />
+      <CalendarEventCard time="10:00" title="Черновик" status="draft" networks={['vk']} groups={['Черновики VK']} />
+      <CalendarEventCard time="12:30" title="В очереди" status="scheduled" networks={['tg', 'ok']} groups={['Канал TG', 'Бренд OK']} />
+      <CalendarEventCard time="18:00" title="Опубликован" status="published" networks={['vk']} groups={['Новости']} />
     </div>
   ),
 };

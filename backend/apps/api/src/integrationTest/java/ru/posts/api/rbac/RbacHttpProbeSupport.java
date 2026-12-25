@@ -354,6 +354,8 @@ final class RbacHttpProbeSupport {
         path = path.replace("{userId}", values.get("{memberUserId}"));
         path = path.replace("{invitationId}", values.get("{invitationId}"));
         path = path.replace("{channelId}", values.get("{channelId}"));
+        path = path.replace("{connectionId}", values.getOrDefault("{connectionId}", randomUuid()));
+        path = path.replace("{peerId}", "42");
         path = path.replace("{setId}", values.get("{channelSetId}"));
         path = path.replace("{botId}", values.getOrDefault("{botId}", randomUuid()));
         path = path.replace("{postId}", values.get("{postId}"));
@@ -419,6 +421,7 @@ final class RbacHttpProbeSupport {
             values.put("{memberUserId}", randomUuid());
             values.put("{invitationId}", randomUuid());
             values.put("{channelId}", randomUuid());
+            values.put("{connectionId}", randomUuid());
             values.put("{channelSetId}", randomUuid());
             values.put(
                     "{mediaId}",
@@ -448,6 +451,7 @@ final class RbacHttpProbeSupport {
             values.put(
                     "{channelId}",
                     ids.channelId() == null ? randomUuid() : ids.channelId().toString());
+            values.put("{connectionId}", randomUuid());
             values.put(
                     "{channelSetId}",
                     ids.channelSetId() == null
@@ -767,6 +771,14 @@ final class RbacHttpProbeSupport {
                 node.put("address", "Москва, ул. Тверская, 1");
                 yield node.toString();
             }
+            case "ordInnMemoryUpsert" -> {
+                var node = objectMapper.createObjectNode();
+                node.put("inn", "7707083893");
+                node.put("advertiserName", "RBAC Probe Advertiser");
+                node.put("orgType", "juridical");
+                node.putArray("kktuCodes").add("1.1.1");
+                yield node.toString();
+            }
             case "ordContractorsUpdate" -> {
                 var node = objectMapper.createObjectNode();
                 node.put("name", "RBAC Probe Contractor Updated");
@@ -929,6 +941,21 @@ final class RbacHttpProbeSupport {
                 node.put("unban", false);
                 yield node.toString();
             }
+            case "communityMessagesCommunitiesConnect" -> "{\"accessToken\":\"rbac-probe-community-token\"}";
+            case "communityMessagesOauthStart" -> {
+                var node = objectMapper.createObjectNode();
+                node.put("redirectUri", "http://localhost:3000/app/" + workspaceId + "/messages/callback");
+                node.put("vkGroupId", 501);
+                yield node.toString();
+            }
+            case "communityMessagesOauthCallback" -> {
+                var node = objectMapper.createObjectNode();
+                node.put("state", "rbac-probe-state");
+                node.put("accessToken", "rbac-probe-community-token");
+                yield node.toString();
+            }
+            case "communityMessagesSend" -> "{\"text\":\"RBAC probe reply\"}";
+            case "communityMessagesMarkRead" -> "{}";
             default -> "{}";
         };
     }

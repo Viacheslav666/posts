@@ -24,10 +24,15 @@ public class ConnectApiController {
 
     private final ConnectFixtureStore store;
     private final EmulatorConnectProperties connectProperties;
+    private final ru.posts.emulator.vk.CommunityMessagesStore communityMessagesStore;
 
-    public ConnectApiController(ConnectFixtureStore store, EmulatorConnectProperties connectProperties) {
+    public ConnectApiController(
+            ConnectFixtureStore store,
+            EmulatorConnectProperties connectProperties,
+            ru.posts.emulator.vk.CommunityMessagesStore communityMessagesStore) {
         this.store = store;
         this.connectProperties = connectProperties;
+        this.communityMessagesStore = communityMessagesStore;
     }
 
     @GetMapping({"/oauth/vk/authorize", "/oauth/ok/authorize"})
@@ -95,6 +100,10 @@ public class ConnectApiController {
     @GetMapping({"/method/groups.getById", "/vk/method/groups.getById"})
     public Map<String, Object> groupsGetById(@RequestParam MultiValueMap<String, String> params) {
         String token = first(params, "access_token");
+        ru.posts.emulator.vk.CommunityMessagesStore.Community community = communityMessagesStore.findByToken(token);
+        if (community != null) {
+            return Map.of("response", List.of(community.groupPayload()));
+        }
         Map<String, Object> fixture = findByAccessToken(token);
         if (fixture == null) {
             return Map.of("error", Map.of("error_code", 5, "error_msg", "User authorization failed"));
