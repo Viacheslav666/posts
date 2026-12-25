@@ -140,6 +140,8 @@ import {
 } from './channel-store';
 import { antispamHandlers } from './antispam-store';
 import { contestHandlers } from './contest-store';
+import { coversHandlers } from './covers-store';
+import { botsHandlers } from './bots-store';
 import { autopubHandlers } from './autopub-store';
 import { communityMessagesHandlers } from './community-messages-store';
 import { crosspostHandlers } from './crosspost-store';
@@ -3499,6 +3501,8 @@ export const handlers = [
   ...antispamHandlers,
   ...contestHandlers,
   ...crosspostHandlers,
+  ...coversHandlers,
+  ...botsHandlers,
   ...autopubHandlers,
   ...vkToolsHandlers,
   ...communityMessagesHandlers,

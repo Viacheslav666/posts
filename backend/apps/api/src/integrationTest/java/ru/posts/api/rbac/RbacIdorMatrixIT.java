@@ -128,6 +128,12 @@ class RbacIdorMatrixIT {
     private ru.posts.persistence.repository.VkContestRepository contestRepository;
 
     @Autowired
+    private ru.posts.persistence.repository.VkCoverConfigRepository vkCoverConfigRepository;
+
+    @Autowired
+    private ru.posts.persistence.repository.VkBotConfigRepository vkBotConfigRepository;
+
+    @Autowired
     private ru.posts.persistence.repository.AutopubRuleRepository autopubRuleRepository;
 
     private RbacHttpProbeSupport probes;
@@ -161,6 +167,8 @@ class RbacIdorMatrixIT {
                     antispamWordListRepository,
                     antispamLogJdbc,
                     contestRepository,
+                    vkCoverConfigRepository,
+                    vkBotConfigRepository,
                     autopubRuleRepository);
         }
         if (ids == null) {
@@ -196,9 +204,14 @@ class RbacIdorMatrixIT {
                 || endpoint.path().contains("{logId}")
                 || endpoint.path().contains("{settingsId}")
                 || endpoint.path().contains("{jobId}")
+                || endpoint.path().startsWith("/api/v1/covers/{")
                 // Tenant in JSON body (not path/query).
                 || "ordEridCheck".equals(endpoint.operationId())
                 || "ordReportsRun".equals(endpoint.operationId())
+                || "botsConfigsCreate".equals(endpoint.operationId())
+                || "botsConfigsPatch".equals(endpoint.operationId())
+                || "botsConfigsDelete".equals(endpoint.operationId())
+                || "botsConfigsLogs".equals(endpoint.operationId())
                 || "autopubRulesCreate".equals(endpoint.operationId())
                 || "autopubRulesList".equals(endpoint.operationId());
     }

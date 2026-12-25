@@ -8,12 +8,12 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 278 |
-| В матрице RBAC | 215 |
-| Вне RBAC (auth/me/public) | 63 |
+| OpenAPI operationId | 292 |
+| В матрице RBAC | 228 |
+| Вне RBAC (auth/me/public) | 64 |
 | Роли | 5 |
-| Ячейки роль×эндпоинт | 1075 |
-| Реализованы (hint) | 214 |
+| Ячейки роль×эндпоинт | 1140 |
+| Реализованы (hint) | 227 |
 | Stub / 501 (hint) | 1 — HTTP skip до реализации |
 
 ## Матрица (ожидание HTTP)
@@ -59,6 +59,12 @@
 | `billingListTransactions` | `billing.view` | yes | A | D | D | D | D |
 | `billingStartTrial` | `billing.manage` | yes | A | D | D | D | D |
 | `billingGetWallet` | `billing.view` | yes | A | D | D | D | D |
+| `botsConfigsList` | `automations.view` | yes | A | A | A | A | A |
+| `botsConfigsCreate` | `automations.manage` | yes | A | A | A | D | D |
+| `botsConfigsDelete` | `automations.manage` | yes | A | A | A | D | D |
+| `botsConfigsPatch` | `automations.manage` | yes | A | A | A | D | D |
+| `botsConfigsLogs` | `automations.view` | yes | A | A | A | A | A |
+| `botsTypesList` | `automations.view` | yes | A | A | A | A | A |
 | `calendarList` | `calendar.view` | yes | A | A | A | A | A |
 | `calendarMove` | `calendar.move` | yes | A | A | A | D | D |
 | `channelSetsList` | `channel_sets.view` | yes | A | A | A | A | A |
@@ -96,6 +102,13 @@
 | `contestsDelete` | `automations.manage` | yes | A | A | A | D | D |
 | `contestsPatch` | `automations.manage` | yes | A | A | A | D | D |
 | `contestsAttempts` | `automations.view` | yes | A | A | A | A | A |
+| `coversList` | `automations.view` | yes | A | A | A | A | A |
+| `coversCreate` | `automations.manage` | yes | A | A | A | D | D |
+| `coversTemplates` | `automations.view` | yes | A | A | A | A | A |
+| `coversDelete` | `automations.manage` | yes | A | A | A | D | D |
+| `coversPatch` | `automations.manage` | yes | A | A | A | D | D |
+| `coversPreview` | `automations.view` | yes | A | A | A | A | A |
+| `coversPublish` | `automations.manage` | yes | A | A | A | D | D |
 | `crosspostItemsRetry` | `automations.moderate` | yes | A | A | A | D | D |
 | `crosspostRulesGet` | `automations.view` | yes | A | A | A | A | A |
 | `crosspostRulesPatch` | `automations.manage` | yes | A | A | A | D | D |

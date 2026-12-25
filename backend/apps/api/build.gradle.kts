@@ -26,6 +26,7 @@ dependencies {
     implementation(project(":libs:social-inbound"))
     implementation(project(":libs:antispam"))
     implementation(project(":libs:contests"))
+    implementation(project(":libs:vk-cover"))
     implementation(project(":libs:social-api"))
     implementation(project(":libs:social-vk"))
     implementation(project(":libs:social-ok"))

@@ -83,6 +83,8 @@ posts:
     secret-key: ${POSTS_S3_SECRET_KEY:postsposts}
     path-style-access: true
     presign-ttl: 15m
+  bots:
+    ai-api-key: ${POSTS_BOTS_AI_API_KEY:}
   crypto:
     kek: ${POSTS_DEV_KEK:local-dev-posts-kek}
   notifications:

@@ -80,6 +80,12 @@ export const queryKeys = {
       [...queryKeys.publications.detail(workspaceId, publicationId), 'attempts'] as const,
   },
 
+  covers: {
+    all: (workspaceId: string) => [...queryKeys.workspaces.detail(workspaceId), 'covers'] as const,
+    list: (workspaceId: string) => [...queryKeys.covers.all(workspaceId), 'list'] as const,
+    templates: (workspaceId: string) => [...queryKeys.covers.all(workspaceId), 'templates'] as const,
+  },
+
   media: {
     all: (workspaceId: string) => [...queryKeys.workspaces.detail(workspaceId), 'media'] as const,
     list: (workspaceId: string, filters?: Record<string, unknown>) =>
@@ -240,6 +246,14 @@ export const queryKeys = {
       [...queryKeys.antispam.all(workspaceId), 'wordLists', filters ?? {}] as const,
     log: (workspaceId: string, filters?: Record<string, unknown>) =>
       [...queryKeys.antispam.all(workspaceId), 'log', filters ?? {}] as const,
+  },
+
+  bots: {
+    all: (workspaceId: string) => [...queryKeys.workspaces.detail(workspaceId), 'bots'] as const,
+    types: () => [...queryKeys.root, 'bots', 'types'] as const,
+    configs: (workspaceId: string) => [...queryKeys.bots.all(workspaceId), 'configs'] as const,
+    logs: (workspaceId: string, configId: string) =>
+      [...queryKeys.bots.all(workspaceId), 'logs', configId] as const,
   },
 
   tools: {

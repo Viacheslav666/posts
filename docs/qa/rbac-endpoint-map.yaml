@@ -491,6 +491,51 @@ endpoints:
   action: billing.view
   query:
     workspaceId: '{workspaceId}'
+- operationId: botsConfigsList
+  method: GET
+  path: /api/v1/bots/configs
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  query:
+    workspaceId: '{workspaceId}'
+- operationId: botsConfigsCreate
+  method: POST
+  path: /api/v1/bots/configs
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+- operationId: botsConfigsDelete
+  method: DELETE
+  path: /api/v1/bots/configs/{id}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{botConfigId}'
+  destructive: true
+- operationId: botsConfigsPatch
+  method: PATCH
+  path: /api/v1/bots/configs/{id}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{botConfigId}'
+- operationId: botsConfigsLogs
+  method: GET
+  path: /api/v1/bots/configs/{id}/logs
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  pathParams:
+    id: '{botConfigId}'
+- operationId: botsTypesList
+  method: GET
+  path: /api/v1/bots/types
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
 - operationId: calendarList
   method: GET
   path: /api/v1/calendar
@@ -788,6 +833,61 @@ endpoints:
   action: automations.view
   pathParams:
     id: '{contestId}'
+- operationId: coversList
+  method: GET
+  path: /api/v1/covers
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  query:
+    workspaceId: '{workspaceId}'
+- operationId: coversCreate
+  method: POST
+  path: /api/v1/covers
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+- operationId: coversTemplates
+  method: GET
+  path: /api/v1/covers/templates
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  query:
+    workspaceId: '{workspaceId}'
+- operationId: coversDelete
+  method: DELETE
+  path: /api/v1/covers/{id}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{coverId}'
+  destructive: true
+- operationId: coversPatch
+  method: PATCH
+  path: /api/v1/covers/{id}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{coverId}'
+- operationId: coversPreview
+  method: POST
+  path: /api/v1/covers/{id}/preview
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  pathParams:
+    id: '{coverId}'
+- operationId: coversPublish
+  method: POST
+  path: /api/v1/covers/{id}/publish
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{coverId}'
 - operationId: crosspostItemsRetry
   method: POST
   path: /api/v1/crosspost/items/{itemId}/retry
@@ -1555,6 +1655,11 @@ endpoints:
   action: automations.manage
   pathParams:
     settingsId: '{settingsId}'
+- operationId: webhooksVkBots
+  method: POST
+  path: /api/v1/webhooks/vk-bots/{channelId}
+  implementedHint: true
+  rbac: none
 - operationId: webhooksVkContests
   method: POST
   path: /api/v1/webhooks/vk-contests/{channelId}

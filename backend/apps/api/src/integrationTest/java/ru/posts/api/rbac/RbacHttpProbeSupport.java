@@ -47,7 +47,9 @@ import ru.posts.persistence.entity.PublicationEntity;
 import ru.posts.persistence.entity.SuggestBulkJobEntity;
 import ru.posts.persistence.entity.SuggestItemEntity;
 import ru.posts.persistence.entity.SuggestSettingsEntity;
+import ru.posts.persistence.entity.VkBotConfigEntity;
 import ru.posts.persistence.entity.VkContestEntity;
+import ru.posts.persistence.entity.VkCoverConfigEntity;
 import ru.posts.persistence.entity.WorkspaceEntity;
 import ru.posts.persistence.jdbc.AntispamLogJdbc;
 import ru.posts.persistence.repository.AntispamRuleRepository;
@@ -69,7 +71,9 @@ import ru.posts.persistence.repository.PublicationRepository;
 import ru.posts.persistence.repository.SuggestBulkJobRepository;
 import ru.posts.persistence.repository.SuggestItemRepository;
 import ru.posts.persistence.repository.SuggestSettingsRepository;
+import ru.posts.persistence.repository.VkBotConfigRepository;
 import ru.posts.persistence.repository.VkContestRepository;
+import ru.posts.persistence.repository.VkCoverConfigRepository;
 import ru.posts.persistence.repository.WorkspaceRepository;
 import ru.posts.security.rbac.RbacEffect;
 import ru.posts.security.rbac.RbacMatrix;
@@ -108,11 +112,15 @@ final class RbacHttpProbeSupport {
     private final AntispamWordListRepository antispamWordListRepository;
     private final AntispamLogJdbc antispamLogJdbc;
     private final VkContestRepository contestRepository;
+    private final VkCoverConfigRepository vkCoverConfigRepository;
+    private final VkBotConfigRepository vkBotConfigRepository;
     private final AutopubRuleRepository autopubRuleRepository;
 
     private UUID suggestSettingsId;
     private UUID suggestItemId;
     private UUID suggestBulkJobId;
+    private UUID coverId;
+    private UUID botConfigId;
     private UUID autopubRuleId;
 
     RbacHttpProbeSupport(
@@ -140,6 +148,8 @@ final class RbacHttpProbeSupport {
             AntispamWordListRepository antispamWordListRepository,
             AntispamLogJdbc antispamLogJdbc,
             VkContestRepository contestRepository,
+            VkCoverConfigRepository vkCoverConfigRepository,
+            VkBotConfigRepository vkBotConfigRepository,
             AutopubRuleRepository autopubRuleRepository) {
         this.mockMvc = mockMvc;
         this.objectMapper = objectMapper;
@@ -165,6 +175,8 @@ final class RbacHttpProbeSupport {
         this.antispamWordListRepository = antispamWordListRepository;
         this.antispamLogJdbc = antispamLogJdbc;
         this.contestRepository = contestRepository;
+        this.vkCoverConfigRepository = vkCoverConfigRepository;
+        this.vkBotConfigRepository = vkBotConfigRepository;
         this.autopubRuleRepository = autopubRuleRepository;
     }
 
@@ -315,6 +327,18 @@ final class RbacHttpProbeSupport {
                         .with(csrf())
                         .header("Authorization", bearer(accessToken)));
             }
+            case "coversDelete" -> {
+                UUID disposable = insertCover(ids.workspaceId(), ids.channelId());
+                yield statusOf(delete("/api/v1/covers/" + disposable)
+                        .with(csrf())
+                        .header("Authorization", bearer(accessToken)));
+            }
+            case "botsConfigsDelete" -> {
+                UUID disposable = insertBotConfig(ids.workspaceId(), ids.channelId(), "wikipedia");
+                yield statusOf(delete("/api/v1/bots/configs/" + disposable)
+                        .with(csrf())
+                        .header("Authorization", bearer(accessToken)));
+            }
             case "autopubRulesDelete" -> {
                 UUID disposable = insertAutopubRule(ids.workspaceId(), ids.channelId(), userIdFromMe(accessToken));
                 yield statusOf(delete("/api/v1/autopub/rules/" + disposable)
@@ -381,6 +405,7 @@ final class RbacHttpProbeSupport {
         path = path.replace("{peerId}", "42");
         path = path.replace("{setId}", values.get("{channelSetId}"));
         path = path.replace("{botId}", values.getOrDefault("{botId}", randomUuid()));
+        path = path.replace("{botConfigId}", values.getOrDefault("{botConfigId}", randomUuid()));
         path = path.replace("{postId}", values.get("{postId}"));
         path = path.replace("{mediaId}", values.get("{mediaId}"));
         path = path.replace("{partNumber}", "1");
@@ -393,6 +418,9 @@ final class RbacHttpProbeSupport {
         path = path.replace("{ruleId}", values.get("{ruleId}"));
         path = path.replace("{itemId}", values.get("{itemId}"));
         path = path.replace("{type}", values.getOrDefault("{type}", "facts"));
+        if (endpoint.path().contains("/bots/")) {
+            path = path.replace("{id}", values.getOrDefault("{botConfigId}", randomUuid()));
+        }
         if (endpoint.path().contains("/autopub/")) {
             path = path.replace("{id}", values.getOrDefault("{autopubRuleId}", randomUuid()));
         }
@@ -400,6 +428,11 @@ final class RbacHttpProbeSupport {
         path = path.replace("{jobId}", values.getOrDefault("{jobId}", randomUuid()));
         path = path.replace("{listId}", values.get("{antispamListId}"));
         path = path.replace("{logId}", values.get("{antispamLogId}"));
+        if (path.contains("/covers/")) {
+            path = path.replace("{id}", values.getOrDefault("{coverId}", randomUuid()));
+        } else {
+            path = path.replace("{id}", values.getOrDefault("{invoiceId}", randomUuid()));
+        }
         // confirm is tg/max-only; use tg so authz is reached after body validation
         if ("channelsConnectConfirm".equals(endpoint.operationId())) {
             path = path.replace("{network}", "tg");
@@ -465,6 +498,9 @@ final class RbacHttpProbeSupport {
             values.put("{antispamListId}", randomUuid());
             values.put("{antispamLogId}", randomUuid());
             values.put("{contestId}", randomUuid());
+            values.put("{coverId}", randomUuid());
+            values.put("{botConfigId}", randomUuid());
+            values.put("{botId}", randomUuid());
         } else {
             values.put("{workspaceId}", ids.workspaceId().toString());
             values.put("{projectId}", ids.projectAlpha().toString());
@@ -529,8 +565,9 @@ final class RbacHttpProbeSupport {
                     ids.antispamLogId() == null
                             ? randomUuid()
                             : ids.antispamLogId().toString());
+            values.put("{botId}", randomUuid());
+            values.put("{botConfigId}", botConfigId == null ? randomUuid() : botConfigId.toString());
         }
-        values.put("{botId}", randomUuid());
         if (scope == Scope.FOREIGN) {
             values.put("{postId}", randomUuid());
             values.put("{publicationId}", randomUuid());
@@ -549,6 +586,7 @@ final class RbacHttpProbeSupport {
                 values.put("{jobId}", suggestBulkJobId == null ? randomUuid() : suggestBulkJobId.toString());
             }
         }
+        values.put("{coverId}", scope == Scope.FOREIGN || coverId == null ? randomUuid() : coverId.toString());
         values.put("{sessionId}", randomUuid());
         values.put("{type}", "facts");
         boolean ordInvoice = endpoint != null
@@ -941,6 +979,15 @@ final class RbacHttpProbeSupport {
                 idsArr.add(suggestItemId == null ? UUID.randomUUID().toString() : suggestItemId.toString());
                 yield node.toString();
             }
+            case "coversCreate" -> {
+                var node = objectMapper.createObjectNode();
+                node.put("workspaceId", workspaceId.toString());
+                node.put("channelId", channelId.toString());
+                node.put("name", "RBAC Cover " + UUID.randomUUID());
+                node.put("updateIntervalMinutes", 15);
+                yield node.toString();
+            }
+            case "coversPatch" -> "{\"name\":\"RBAC Cover Patched\"}";
             case "antispamRulesCreate" -> {
                 var node = objectMapper.createObjectNode();
                 node.put("channelId", channelId.toString());
@@ -1019,6 +1066,19 @@ final class RbacHttpProbeSupport {
                 node.put("postUrl", "https://vk.com/wall-1_2");
                 node.put("winnerCount", 1);
                 node.put("requireLike", true);
+                yield node.toString();
+            }
+            case "botsConfigsCreate" -> {
+                var node = objectMapper.createObjectNode();
+                node.put("workspaceId", workspaceId.toString());
+                node.put("channelId", channelId.toString());
+                node.put("botType", "fact_bot");
+                node.put("enabled", true);
+                yield node.toString();
+            }
+            case "botsConfigsPatch" -> {
+                var node = objectMapper.createObjectNode();
+                node.put("enabled", true);
                 yield node.toString();
             }
             case "vkToolsResolve" -> "{\"query\":\"durov\"}";
@@ -1103,10 +1163,12 @@ final class RbacHttpProbeSupport {
         this.suggestItemId = seededSuggest.itemId();
         this.suggestBulkJobId = seededSuggest.jobId();
         SeededAntispam seededAntispam = insertAntispam(workspaceId, projectAlpha, channelId, ownerUserId);
+        this.coverId = insertCover(workspaceId, channelId);
         this.autopubRuleId = insertAutopubRule(workspaceId, channelId, ownerUserId);
         UUID invoiceId = insertInvoice(workspaceId);
         UUID ordInvoiceId = insertOrdInvoice(workspaceId);
         UUID contestId = insertContest(workspaceId, channelId);
+        this.botConfigId = insertBotConfig(workspaceId, channelId, "first_comment");
 
         return new EndpointIds(
                 workspaceId,
@@ -1143,6 +1205,37 @@ final class RbacHttpProbeSupport {
                 authorToken,
                 viewerToken,
                 foreignToken);
+    }
+
+    private UUID insertCover(UUID workspaceId, UUID channelId) {
+        VkCoverConfigEntity cover = new VkCoverConfigEntity();
+        cover.setId(UuidV7.generate());
+        cover.setWorkspaceId(workspaceId);
+        cover.setChannelId(channelId);
+        cover.setName("RBAC cover");
+        cover.setEnabled(false);
+        cover.setUpdateIntervalMinutes(15);
+        cover.setWidgetsJson(java.util.Map.of("gridEnabled", false, "widgets", java.util.List.of()));
+        Instant now = Instant.now();
+        cover.setCreatedAt(now);
+        cover.setUpdatedAt(now);
+        return vkCoverConfigRepository.save(cover).getId();
+    }
+
+    private UUID insertBotConfig(UUID workspaceId, UUID channelId, String botType) {
+        Instant now = Instant.now();
+        VkBotConfigEntity entity = new VkBotConfigEntity();
+        entity.setId(UuidV7.generate());
+        entity.setWorkspaceId(workspaceId);
+        entity.setChannelId(channelId);
+        entity.setBotType(botType);
+        entity.setEnabled(true);
+        entity.setConfigJson(Map.of());
+        entity.setCallbackSecret("rbac-secret");
+        entity.setConfirmationCode("rbac-code");
+        entity.setCreatedAt(now);
+        entity.setUpdatedAt(now);
+        return vkBotConfigRepository.save(entity).getId();
     }
 
     private UUID insertInvoice(UUID workspaceId) {

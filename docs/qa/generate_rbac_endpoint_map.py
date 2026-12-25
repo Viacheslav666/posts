@@ -53,6 +53,13 @@ ACTION: dict[str, str | None] = {
     "webhooksYookassa": None,
     "hooksTelegramNotify": None,
     "webhooksVkContests": None,
+    "webhooksVkBots": None,
+    "botsTypesList": "automations.view",
+    "botsConfigsList": "automations.view",
+    "botsConfigsCreate": "automations.manage",
+    "botsConfigsPatch": "automations.manage",
+    "botsConfigsDelete": "automations.manage",
+    "botsConfigsLogs": "automations.view",
     "billingListPlans": None,
     "workspacesGet": "workspace.view",
     "workspacesUpdate": "workspace.update",
@@ -221,6 +228,13 @@ ACTION: dict[str, str | None] = {
     "ingestRulesCloneConfig": "automations.manage",
     "ingestPreview": "automations.view",
     # BE-35 antispam
+    "coversList": "automations.view",
+    "coversCreate": "automations.manage",
+    "coversTemplates": "automations.view",
+    "coversPatch": "automations.manage",
+    "coversDelete": "automations.manage",
+    "coversPreview": "automations.view",
+    "coversPublish": "automations.manage",
     "antispamRulesList": "automations.view",
     "antispamRulesCreate": "automations.manage",
     "antispamRulesGet": "automations.view",
@@ -402,6 +416,13 @@ IMPLEMENTED = {
     "webhooksYookassa",
     "hooksTelegramNotify",
     "webhooksVkContests",
+    "webhooksVkBots",
+    "botsTypesList",
+    "botsConfigsList",
+    "botsConfigsCreate",
+    "botsConfigsPatch",
+    "botsConfigsDelete",
+    "botsConfigsLogs",
     "billingListPlans",
     "billingGetSubscription",
     "billingCheckout",
@@ -485,6 +506,13 @@ IMPLEMENTED = {
     "ingestItemsExport",
     "ingestRulesCloneConfig",
     "ingestPreview",
+    "coversList",
+    "coversCreate",
+    "coversTemplates",
+    "coversPatch",
+    "coversDelete",
+    "coversPreview",
+    "coversPublish",
     "antispamRulesList",
     "antispamRulesCreate",
     "antispamRulesGet",
@@ -600,6 +628,8 @@ DESTRUCTIVE = {
     "billingDeletePaymentMethod",
     "antispamWordListsDelete",
     "contestsDelete",
+    "coversDelete",
+    "botsConfigsDelete",
     "autopubRulesDelete",
 }
 
@@ -621,6 +651,7 @@ WORKSPACE_QUERY_OPS = {
     "billingGetPaymentMethod",
     "billingDeletePaymentMethod",
     "billingGetWallet",
+    "botsConfigsList",
     "billingListPayments",
     "billingListTransactions",
     "billingRequestInvoice",
@@ -651,6 +682,8 @@ WORKSPACE_QUERY_OPS = {
     "storiesBatch",
     "contestsList",
     "contestsCatalog",
+    "coversList",
+    "coversTemplates",
     "autopubRulesList",
 }
 
@@ -731,6 +764,12 @@ def placeholders(path: str) -> dict[str, str]:
     # Antispam rule IDs must not collide with grabber/crosspost {ruleId} fixtures.
     if "/antispam/" in path and "ruleId" in ph:
         ph["ruleId"] = "{antispamRuleId}"
+    # Cover builder paths use generic {id}; probe resolves via {coverId}, not invoice fixtures.
+    if path.startswith("/api/v1/covers/") and "id" in ph:
+        ph["id"] = "{coverId}"
+    # Bot config paths use generic {id}; probe resolves via {botConfigId}.
+    if "/bots/" in path and "id" in ph:
+        ph["id"] = "{botConfigId}"
     # Autopub rule IDs use generic {id}; probe resolves via {autopubRuleId}.
     if "/autopub/" in path and "id" in ph:
         ph["id"] = "{autopubRuleId}"
