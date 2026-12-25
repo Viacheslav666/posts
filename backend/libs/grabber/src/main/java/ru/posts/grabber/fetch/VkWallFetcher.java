@@ -24,6 +24,8 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import ru.posts.grabber.media.GrabbedAttachments;
 import ru.posts.ratelimit.SocialRateLimiter;
+import ru.posts.ratelimit.VkRateLimitCooldown;
+import ru.posts.ratelimit.config.VkRateLimitCooldownProperties;
 
 /** Reads VK wall posts for grabber sources (wall.get). */
 @Component
@@ -36,6 +38,7 @@ public class VkWallFetcher {
     private final int retryAttempts;
     private final long retryBackoffMs;
     private final SocialRateLimiter rateLimiter;
+    private final VkRateLimitCooldownProperties cooldownProperties;
 
     public VkWallFetcher(
             ObjectMapper objectMapper, String baseUrl, String apiVersion, int retryAttempts, long retryBackoffMs) {
@@ -49,14 +52,16 @@ public class VkWallFetcher {
             @Value("${posts.grabber.vk.api-version:5.199}") String apiVersion,
             @Value("${posts.grabber.vk.retry-attempts:3}") int retryAttempts,
             @Value("${posts.grabber.vk.retry-backoff-ms:500}") long retryBackoffMs,
-            ObjectProvider<SocialRateLimiter> rateLimiter) {
+            ObjectProvider<SocialRateLimiter> rateLimiter,
+            ObjectProvider<VkRateLimitCooldownProperties> cooldownProperties) {
         this(
                 objectMapper,
                 baseUrl,
                 apiVersion,
                 retryAttempts,
                 retryBackoffMs,
-                rateLimiter == null ? null : rateLimiter.getIfAvailable());
+                rateLimiter == null ? null : rateLimiter.getIfAvailable(),
+                cooldownProperties == null ? null : cooldownProperties.getIfAvailable());
     }
 
     public VkWallFetcher(
@@ -66,11 +71,23 @@ public class VkWallFetcher {
             int retryAttempts,
             long retryBackoffMs,
             SocialRateLimiter rateLimiter) {
+        this(objectMapper, baseUrl, apiVersion, retryAttempts, retryBackoffMs, rateLimiter, null);
+    }
+
+    public VkWallFetcher(
+            ObjectMapper objectMapper,
+            String baseUrl,
+            String apiVersion,
+            int retryAttempts,
+            long retryBackoffMs,
+            SocialRateLimiter rateLimiter,
+            VkRateLimitCooldownProperties cooldownProperties) {
         this.objectMapper = objectMapper;
         this.apiVersion = apiVersion;
         this.retryAttempts = Math.max(1, retryAttempts);
         this.retryBackoffMs = Math.max(0, retryBackoffMs);
         this.rateLimiter = rateLimiter;
+        this.cooldownProperties = cooldownProperties == null ? new VkRateLimitCooldownProperties() : cooldownProperties;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(3));
         factory.setReadTimeout(Duration.ofSeconds(15));
@@ -172,10 +189,16 @@ public class VkWallFetcher {
     }
 
     public WallPage fetchPageWithRetry(String sourceId, String accessToken, int count, int offset) {
+        if (VkRateLimitCooldown.tokenCoolingDown(rateLimiter, accessToken)) {
+            return WallPage.error(29, "VK token cooldown");
+        }
         WallPage last = WallPage.network("no attempt");
         int attempts = retryAttempts;
         for (int attempt = 1; attempt <= attempts; attempt++) {
             last = fetchPage(sourceId, accessToken, count, offset);
+            if (VkRateLimitCooldown.shouldStopRetrying(last.errorCode())) {
+                return last;
+            }
             if (!last.transientFailure() || attempt == attempts) {
                 return last;
             }
@@ -221,7 +244,8 @@ public class VkWallFetcher {
      * names are rejected.
      */
     public String resolveCommunityOwnerId(String screenName, String accessToken) {
-        if (!GrabberVkRateLimit.acquire(rateLimiter, accessToken)) {
+        if (VkRateLimitCooldown.tokenCoolingDown(rateLimiter, accessToken)
+                || !GrabberVkRateLimit.acquire(rateLimiter, accessToken)) {
             throw new IllegalArgumentException("Не удалось проверить источник VK");
         }
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
@@ -273,6 +297,11 @@ public class VkWallFetcher {
         if (body.has("error")) {
             int code = body.path("error").path("error_code").asInt(0);
             String msg = redact(body.path("error").path("error_msg").asText(""), accessToken);
+            if (VkRateLimitCooldown.isHardCooldown(code)) {
+                Duration pause = VkRateLimitCooldown.pauseFor(code, 1, cooldownProperties);
+                VkRateLimitCooldown.applyTokenCooldown(
+                        rateLimiter, accessToken, GrabberVkRateLimit.accountKey(accessToken), pause);
+            }
             return WallPage.error(code, msg);
         }
         JsonNode response = body.get("response");

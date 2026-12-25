@@ -87,6 +87,7 @@ public class IngestServiceImpl implements IngestService {
     private final GrabberRunQueueJdbc runQueue;
     private final SsrfProperties ssrfProperties;
     private final GrabberProperties grabberProperties;
+    private final ru.posts.grabber.fetch.GrabberVkRateLimitPauseService rateLimitPause;
 
     public IngestServiceImpl(
             AutomationRuleRepository ruleRepository,
@@ -105,7 +106,8 @@ public class IngestServiceImpl implements IngestService {
             GrabberTokenProvider tokenProvider,
             GrabberRunQueueJdbc runQueue,
             SsrfProperties ssrfProperties,
-            GrabberProperties grabberProperties) {
+            GrabberProperties grabberProperties,
+            ru.posts.grabber.fetch.GrabberVkRateLimitPauseService rateLimitPause) {
         this.ruleRepository = ruleRepository;
         this.runRepository = runRepository;
         this.runSourceRepository = runSourceRepository;
@@ -123,6 +125,7 @@ public class IngestServiceImpl implements IngestService {
         this.runQueue = runQueue;
         this.ssrfProperties = ssrfProperties;
         this.grabberProperties = grabberProperties;
+        this.rateLimitPause = rateLimitPause;
     }
 
     @Override
@@ -372,11 +375,60 @@ public class IngestServiceImpl implements IngestService {
         int interval = GrabberConfigSupport.scanIntervalMinutes(rule.getConfig());
         rule.setNextRunAt(now.plus(interval, ChronoUnit.MINUTES));
         rule.setUpdatedAt(now);
+        if (rateLimitPause != null) {
+            rateLimitPause.clearManual(
+                    rule,
+                    tokenProvider
+                            .resolveVkToken(rule.getWorkspaceId(), rule.getTargetChannelId())
+                            .orElse(null),
+                    now);
+        } else {
+            rule.clearRateLimitPause();
+            rule.setRateLimitConsecutiveHits(0);
+            rule.setRateLimitLastCode(null);
+        }
         ruleRepository.save(rule);
         auditRecorder.record(
                 rule.getWorkspaceId(),
                 userId,
                 "ingest.rule.resumed",
+                "ingest_rule",
+                rule.getId(),
+                Map.of(),
+                ctx == null ? null : ctx.ip());
+        return toRuleDto(rule);
+    }
+
+    @Override
+    public IngestDtos.GrabberRule resumeRateLimit(UUID userId, UUID ruleId, ClientRequestContext ctx) {
+        AutomationRuleEntity rule = requireRule(ruleId);
+        WorkspaceMembership membership = access.requirePermission(rule.getWorkspaceId(), userId, "automations.manage");
+        access.requireVisibleProject(membership, rule.getProjectId());
+        Instant now = Instant.now();
+        if (!rule.isRateLimitPaused(now) && rule.getRateLimitPausedUntil() == null) {
+            throw new ApiException(HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "Rule is not paused by VK rate limit");
+        }
+        if (rateLimitPause != null) {
+            rateLimitPause.clearManual(
+                    rule,
+                    tokenProvider
+                            .resolveVkToken(rule.getWorkspaceId(), rule.getTargetChannelId())
+                            .orElse(null),
+                    now);
+        } else {
+            rule.clearRateLimitPause();
+            rule.setRateLimitConsecutiveHits(0);
+            rule.setRateLimitLastCode(null);
+            rule.setUpdatedAt(now);
+        }
+        if ("active".equals(rule.getStatus())) {
+            rule.setNextRunAt(now);
+        }
+        ruleRepository.save(rule);
+        auditRecorder.record(
+                rule.getWorkspaceId(),
+                userId,
+                "ingest.rule.rate_limit_resumed",
                 "ingest_rule",
                 rule.getId(),
                 Map.of(),
@@ -426,6 +478,15 @@ public class IngestServiceImpl implements IngestService {
         access.requireVisibleProject(membership, rule.getProjectId());
         if (!"active".equals(rule.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "Only active rules can be run manually");
+        }
+        Instant pauseNow = Instant.now();
+        if (rule.isRateLimitPaused(pauseNow)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    ProblemCodes.INGEST_RATE_LIMITED,
+                    rule.getRateLimitPauseReason() == null
+                            ? "Граббер приостановлен из-за лимита VK API"
+                            : rule.getRateLimitPauseReason());
         }
         Instant since = Instant.now().minus(5, ChronoUnit.MINUTES);
         if (runRepository.countByRuleIdAndTriggerAndStartedAtAfter(ruleId, "manual", since) > 0) {
@@ -970,7 +1031,21 @@ public class IngestServiceImpl implements IngestService {
                 rule.getCreatedAt(),
                 rule.getUpdatedAt(),
                 rule.getVersion(),
-                copied);
+                copied,
+                activePauseUntil(rule),
+                activePauseReason(rule));
+    }
+
+    private static Instant activePauseUntil(AutomationRuleEntity rule) {
+        Instant until = rule.getRateLimitPausedUntil();
+        if (until == null || !until.isAfter(Instant.now())) {
+            return null;
+        }
+        return until;
+    }
+
+    private static String activePauseReason(AutomationRuleEntity rule) {
+        return activePauseUntil(rule) == null ? null : rule.getRateLimitPauseReason();
     }
 
     @SuppressWarnings("unchecked")

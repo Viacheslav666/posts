@@ -160,6 +160,7 @@ import {
   previewSource,
   rejectItem,
   resumeRule,
+  resumeRuleRateLimit,
   startRun,
   type GrabberMutationError,
 } from './grabber-store';
@@ -2407,6 +2408,16 @@ export const handlers = [
     const deniedManage = requirePermission(request, 'automations.manage');
     if (deniedManage) return deniedManage;
     const result = resumeRule(String(params.ruleId));
+    if (isGrabberError(result)) return grabberError(result);
+    return HttpResponse.json(result);
+  }),
+
+  http.post('/api/v1/ingest/rules/:ruleId/rate-limit-resume', ({ request, params }) => {
+    const denied = requireBearer(request);
+    if (denied) return denied;
+    const deniedManage = requirePermission(request, 'automations.manage');
+    if (deniedManage) return deniedManage;
+    const result = resumeRuleRateLimit(String(params.ruleId));
     if (isGrabberError(result)) return grabberError(result);
     return HttpResponse.json(result);
   }),

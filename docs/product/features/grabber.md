@@ -415,6 +415,7 @@ posts-ingest
 | `POST` | `/api/v1/ingest/rules/{ruleId}/activate` | Активировать (проверка attribution + responsibility) | `automations.manage` |
 | `POST` | `/api/v1/ingest/rules/{ruleId}/pause` | Пауза | `automations.manage` |
 | `POST` | `/api/v1/ingest/rules/{ruleId}/resume` | Снять паузу / auto_paused | `automations.manage` |
+| `POST` | `/api/v1/ingest/rules/{ruleId}/rate-limit-resume` | Снять паузу лимита VK API | `automations.manage` |
 | `POST` | `/api/v1/ingest/rules/{ruleId}/archive` | Архив | `automations.manage` |
 | `POST` | `/api/v1/ingest/rules/{ruleId}/runs` | Ручной запуск (`Idempotency-Key`) | `automations.manage` |
 | `GET` | `/api/v1/ingest/rules/{ruleId}/runs` | История runs (cursor) | `automations.view` |

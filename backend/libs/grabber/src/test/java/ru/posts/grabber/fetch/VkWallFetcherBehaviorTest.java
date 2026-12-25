@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import java.time.Duration;
+import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -141,6 +142,49 @@ class VkWallFetcherBehaviorTest {
                 .willReturn(json("{\"response\":{\"type\":\"group\",\"object_id\":9001}}")));
 
         assertThat(fetcher.resolveCommunityOwnerId("team", "secret-token")).isEqualTo("-9001");
+    }
+
+    @Test
+    void rateLimitReachedIsNotRetried() {
+        vk.stubFor(post(urlPathEqualTo("/method/wall.get"))
+                .willReturn(json("{\"error\":{\"error_code\":29,\"error_msg\":\"Rate limit reached\"}}")));
+
+        VkWallFetcher.WallPage page = fetcher.fetchPageWithRetry("-123", "secret-token", 20, 0);
+
+        assertThat(page.errorCode()).isEqualTo(29);
+        vk.verify(exactly(1), postRequestedFor(urlPathEqualTo("/method/wall.get")));
+    }
+
+    @Test
+    void floodControlIsNotRetried() {
+        vk.stubFor(post(urlPathEqualTo("/method/wall.get"))
+                .willReturn(json("{\"error\":{\"error_code\":9,\"error_msg\":\"Flood control\"}}")));
+
+        VkWallFetcher.WallPage page = fetcher.fetchPageWithRetry("-123", "secret-token", 20, 0);
+
+        assertThat(page.errorCode()).isEqualTo(9);
+        vk.verify(exactly(1), postRequestedFor(urlPathEqualTo("/method/wall.get")));
+    }
+
+    @Test
+    void tokenCooldownDoesNotCallVk() {
+        SocialRateLimiter limiter = new SocialRateLimiter() {
+            @Override
+            public RateLimitDecision tryAcquire(String network, String socialAccountId, String externalChatId) {
+                return RateLimitDecision.allow();
+            }
+
+            @Override
+            public Instant penaltyUntil(String network, String socialAccountId) {
+                return Instant.now().plus(Duration.ofHours(1));
+            }
+        };
+        VkWallFetcher limited = new VkWallFetcher(new ObjectMapper(), vk.baseUrl(), "5.199", 3, 0, limiter);
+
+        VkWallFetcher.WallPage page = limited.fetchPageWithRetry("-123", "secret-token", 20, 0);
+
+        assertThat(page.errorCode()).isEqualTo(29);
+        vk.verify(0, postRequestedFor(urlPathEqualTo("/method/wall.get")));
     }
 
     @Test

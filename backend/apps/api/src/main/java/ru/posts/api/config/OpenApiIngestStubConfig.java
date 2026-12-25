@@ -62,6 +62,11 @@ public class OpenApiIngestStubConfig {
             }
 
             @Override
+            public IngestDtos.GrabberRule resumeRateLimit(UUID userId, UUID ruleId, ClientRequestContext ctx) {
+                throw new NotImplementedException("openapi");
+            }
+
+            @Override
             public IngestDtos.GrabberRule archive(UUID userId, UUID ruleId, ClientRequestContext ctx) {
                 throw new NotImplementedException("openapi");
             }

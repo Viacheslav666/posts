@@ -102,13 +102,33 @@ public class Bucket4jSocialRateLimiter implements SocialRateLimiter {
         if (externalChatId != null && !externalChatId.isBlank()) {
             penalties.put("rl:" + network + ":chat:" + externalChatId, until);
         }
-        // VK flood control also slows the global key briefly
-        if ("vk".equals(network) && effective.compareTo(Duration.ofMinutes(5)) >= 0) {
-            penalties.put("rl:" + network + ":global", until);
-        }
         meterRegistry
                 .counter("posts_ratelimit_throttled_total", "network", network, "level", "aimd_penalty")
                 .increment();
+    }
+
+    @Override
+    public Instant penaltyUntil(String network, String socialAccountId) {
+        if (socialAccountId == null || socialAccountId.isBlank()) {
+            return null;
+        }
+        Instant until = penalties.get("rl:" + network + ":token:" + socialAccountId);
+        if (until == null || !until.isAfter(Instant.now())) {
+            return null;
+        }
+        return until;
+    }
+
+    @Override
+    public void clearPenalty(String network, String socialAccountId) {
+        if (socialAccountId == null || socialAccountId.isBlank()) {
+            return;
+        }
+        String key = "rl:" + network + ":token:" + socialAccountId;
+        Instant until = penalties.get(key);
+        if (until != null) {
+            penalties.remove(key, until);
+        }
     }
 
     private RateLimitDecision checkPenalty(String network, String socialAccountId, String externalChatId, Instant now) {

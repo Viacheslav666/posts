@@ -7554,6 +7554,69 @@ paths:
       summary: Pause ingest rule
       tags:
       - Ingest
+  /api/v1/ingest/rules/{ruleId}/rate-limit-resume:
+    post:
+      operationId: ingestRulesRateLimitResume
+      parameters:
+      - in: path
+        name: ruleId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GrabberRule"
+          description: Cooldown cleared
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Clear VK API rate-limit cooldown
+      tags:
+      - Ingest
   /api/v1/ingest/rules/{ruleId}/resume:
     post:
       operationId: ingestRulesResume
@@ -18943,6 +19006,13 @@ components:
         projectId:
           type: string
           format: uuid
+        rateLimitPauseReason:
+          type: string
+          description: "Russian pause reason, including the cooldown deadline"
+        rateLimitPausedUntil:
+          type: string
+          format: date-time
+          description: "When set and in the future, scheduled VK scans skip this rule"
         status:
           type: string
           enum:

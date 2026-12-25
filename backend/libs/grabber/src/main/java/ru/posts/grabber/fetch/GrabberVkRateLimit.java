@@ -7,6 +7,7 @@ import java.util.HexFormat;
 import java.util.concurrent.ThreadLocalRandom;
 import ru.posts.ratelimit.RateLimitDecision;
 import ru.posts.ratelimit.SocialRateLimiter;
+import ru.posts.ratelimit.VkRateLimitCooldown;
 
 /** Shared VK rate-limit and backoff helpers for grabber wall reads and media uploads. */
 public final class GrabberVkRateLimit {
@@ -34,6 +35,9 @@ public final class GrabberVkRateLimit {
     public static boolean acquire(SocialRateLimiter rateLimiter, String accessToken) {
         if (rateLimiter == null) {
             return true;
+        }
+        if (VkRateLimitCooldown.tokenCoolingDown(rateLimiter, accessToken)) {
+            return false;
         }
         String key = accountKey(accessToken);
         for (int i = 0; i < 4; i++) {
