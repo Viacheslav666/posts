@@ -335,19 +335,101 @@ public class VkToolsServiceImpl implements VkToolsService {
     }
 
     List<ScanItem> scanWall(ChannelEntity channel, VkToolsTokenResolver.Token token, Map<String, Object> filters) {
-        return scanPages(
-                channel,
-                token,
-                filters,
-                "wall.get",
-                Map.of("owner_id", ownerId(channel), "filter", "owner"),
-                (item, f) -> VkToolsFilters.matchesWall(item, f),
-                item -> new ScanItem(
-                        item.path("id").asText(),
-                        trimTitle(item.path("text")
-                                .asText("Пост " + item.path("id").asText())),
-                        Instant.ofEpochSecond(item.path("date").asLong(0)),
-                        Map.of("post_id", item.path("id").asText(), "owner_id", ownerId(channel))));
+        String source = VkToolsFilters.text(filters, "source");
+        if ("links".equals(source)) {
+            return scanWallLinks(channel, token, filters);
+        }
+        return scanWallWindow(channel, token, filters);
+    }
+
+    private List<ScanItem> scanWallWindow(
+            ChannelEntity channel, VkToolsTokenResolver.Token token, Map<String, Object> filters) {
+        List<ScanItem> matched = new ArrayList<>();
+        int offset = Math.max(
+                0, VkToolsFilters.integer(filters, "offset") == null ? 0 : VkToolsFilters.integer(filters, "offset"));
+        Integer requested = VkToolsFilters.integer(filters, "limit");
+        int window = requested == null ? 100 : Math.max(requested, 0);
+        window = Math.min(window, properties.getMaxScanItems());
+        int remaining = window;
+        int pageSize = Math.max(1, properties.getPageSize());
+        String owner = ownerId(channel);
+        String wallFilter = VkToolsFilters.wallApiFilter(VkToolsFilters.text(filters, "authorFilter"));
+        while (remaining > 0) {
+            int count = Math.min(pageSize, remaining);
+            JsonNode response = vk.call(
+                    token.accessToken(),
+                    token.rateKey(),
+                    "wall.get",
+                    Map.of(
+                            "owner_id",
+                            owner,
+                            "filter",
+                            wallFilter,
+                            "offset",
+                            Integer.toString(offset),
+                            "count",
+                            Integer.toString(count)));
+            JsonNode items = itemsNode(response);
+            if (!items.isArray() || items.isEmpty()) {
+                break;
+            }
+            for (JsonNode item : items) {
+                remaining--;
+                offset++;
+                if (VkToolsFilters.matchesWall(item, filters)) {
+                    matched.add(wallScanItem(item, owner, false));
+                }
+                if (remaining <= 0) {
+                    break;
+                }
+            }
+            if (items.size() < count) {
+                break;
+            }
+        }
+        return matched;
+    }
+
+    private List<ScanItem> scanWallLinks(
+            ChannelEntity channel, VkToolsTokenResolver.Token token, Map<String, Object> filters) {
+        List<VkWallLinkParser.WallPostRef> refs = VkWallLinkParser.parseAll(VkToolsFilters.strings(filters, "links"));
+        if (refs.isEmpty()) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    ProblemCodes.VALIDATION_FAILED,
+                    "Укажите ссылки на посты вида vk.com/wall...");
+        }
+        List<ScanItem> matched = new ArrayList<>();
+        int batchSize = 100;
+        for (int i = 0; i < refs.size(); i += batchSize) {
+            List<VkWallLinkParser.WallPostRef> batch = refs.subList(i, Math.min(refs.size(), i + batchSize));
+            String posts = batch.stream()
+                    .map(VkWallLinkParser.WallPostRef::key)
+                    .reduce((a, b) -> a + "," + b)
+                    .orElse("");
+            JsonNode response = vk.call(token.accessToken(), token.rateKey(), "wall.getById", Map.of("posts", posts));
+            JsonNode items = itemsNode(response);
+            if (!items.isArray()) {
+                continue;
+            }
+            for (JsonNode item : items) {
+                if (VkToolsFilters.matchesWall(item, filters)) {
+                    String owner = item.path("owner_id").asText(ownerId(channel));
+                    matched.add(wallScanItem(item, owner, true));
+                }
+            }
+        }
+        return matched;
+    }
+
+    private static ScanItem wallScanItem(JsonNode item, String owner, boolean uniqueByOwner) {
+        String postId = item.path("id").asText();
+        String id = uniqueByOwner ? owner + "_" + postId : postId;
+        return new ScanItem(
+                id,
+                trimTitle(item.path("text").asText("Пост " + postId)),
+                Instant.ofEpochSecond(item.path("date").asLong(0)),
+                Map.of("post_id", postId, "owner_id", owner));
     }
 
     List<ScanItem> scanPhotos(ChannelEntity channel, VkToolsTokenResolver.Token token, Map<String, Object> filters) {
@@ -637,26 +719,33 @@ public class VkToolsServiceImpl implements VkToolsService {
                     token.accessToken(),
                     token.rateKey(),
                     "groups.getById",
-                    Map.of("group_id", Long.toString(Math.abs(signedId)), "fields", "photo_100,screen_name")));
+                    Map.of(
+                            "group_id",
+                            Long.toString(Math.abs(signedId)),
+                            "fields",
+                            "photo_100,photo_200,screen_name,type")));
             if (group == null) {
                 throw new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Группа не найдена");
             }
-            String screen = textOr(group, "screen_name", "club" + Math.abs(signedId));
+            String type = normalizeGroupType(textOr(group, "type", "group"));
+            long id = Math.abs(signedId);
+            String screen = textOr(group, "screen_name", originalScreenName(type, id));
             return new VkToolsDtos.ResolveResponse(
                     query,
-                    "group",
-                    Math.abs(signedId),
+                    type,
+                    id,
                     signedId,
                     textOr(group, "name", "Группа"),
                     screen,
-                    textOr(group, "photo_100", null),
-                    "https://vk.com/" + screen);
+                    firstNonBlank(textOr(group, "photo_200", null), textOr(group, "photo_100", null)),
+                    "https://vk.ru/" + screen,
+                    "https://vk.ru/" + originalScreenName(type, id));
         }
         JsonNode users = vk.call(
                 token.accessToken(),
                 token.rateKey(),
                 "users.get",
-                Map.of("user_ids", Long.toString(signedId), "fields", "photo_100,screen_name"));
+                Map.of("user_ids", Long.toString(signedId), "fields", "photo_100,photo_200,screen_name"));
         JsonNode user = users.isArray() && !users.isEmpty() ? users.get(0) : users;
         if (user == null || user.isMissingNode() || !user.has("id")) {
             throw new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Пользователь не найден");
@@ -672,8 +761,9 @@ public class VkToolsServiceImpl implements VkToolsService {
                 signedId,
                 name.isBlank() ? "Пользователь" : name,
                 screen,
-                textOr(user, "photo_100", null),
-                "https://vk.com/" + screen);
+                firstNonBlank(textOr(user, "photo_200", null), textOr(user, "photo_100", null)),
+                "https://vk.ru/" + screen,
+                "https://vk.ru/id" + signedId);
     }
 
     private VkToolsDtos.PreviewResponse previewItems(List<ScanItem> items) {
@@ -710,7 +800,51 @@ public class VkToolsServiceImpl implements VkToolsService {
         if (filters.albumId() != null) {
             map.put("albumId", filters.albumId());
         }
+        if (filters.source() != null) {
+            map.put("source", filters.source());
+        }
+        if (filters.links() != null && !filters.links().isEmpty()) {
+            map.put("links", filters.links());
+        }
+        if (filters.offset() != null) {
+            map.put("offset", filters.offset());
+        }
+        if (filters.authorFilter() != null) {
+            map.put("authorFilter", filters.authorFilter());
+        }
+        if (filters.attachmentTypes() != null && !filters.attachmentTypes().isEmpty()) {
+            map.put("attachmentTypes", filters.attachmentTypes());
+        }
+        putIfPresent(map, "likesFrom", filters.likesFrom());
+        putIfPresent(map, "likesTo", filters.likesTo());
+        putIfPresent(map, "commentsFrom", filters.commentsFrom());
+        putIfPresent(map, "commentsTo", filters.commentsTo());
+        putIfPresent(map, "viewsFrom", filters.viewsFrom());
+        putIfPresent(map, "viewsTo", filters.viewsTo());
+        putIfPresent(map, "repostsFrom", filters.repostsFrom());
+        putIfPresent(map, "repostsTo", filters.repostsTo());
+        putIfPresent(map, "likesViewsFrom", filters.likesViewsFrom());
+        putIfPresent(map, "likesViewsTo", filters.likesViewsTo());
+        putIfPresent(map, "commentsViewsFrom", filters.commentsViewsFrom());
+        putIfPresent(map, "commentsViewsTo", filters.commentsViewsTo());
+        putIfPresent(map, "repostsViewsFrom", filters.repostsViewsFrom());
+        putIfPresent(map, "repostsViewsTo", filters.repostsViewsTo());
+        if (filters.allowWords() != null && !filters.allowWords().isEmpty()) {
+            map.put("allowWords", filters.allowWords());
+        }
+        if (filters.denyWords() != null && !filters.denyWords().isEmpty()) {
+            map.put("denyWords", filters.denyWords());
+        }
+        if (filters.checkRepostText() != null) {
+            map.put("checkRepostText", filters.checkRepostText());
+        }
         return map;
+    }
+
+    private static void putIfPresent(Map<String, Object> map, String key, Object value) {
+        if (value != null) {
+            map.put(key, value);
+        }
     }
 
     VkToolsDtos.Job toDto(VkToolJobEntity job) {
@@ -803,6 +937,29 @@ public class VkToolsServiceImpl implements VkToolsService {
     private static boolean isGroupType(String type) {
         String value = type == null ? "" : type.toLowerCase(Locale.ROOT);
         return value.equals("group") || value.equals("page") || value.equals("event");
+    }
+
+    private static String normalizeGroupType(String type) {
+        String value = type == null ? "group" : type.toLowerCase(Locale.ROOT);
+        if ("page".equals(value) || "event".equals(value) || "group".equals(value)) {
+            return value;
+        }
+        return "group";
+    }
+
+    private static String originalScreenName(String type, long id) {
+        return switch (type) {
+            case "page" -> "public" + id;
+            case "event" -> "event" + id;
+            default -> "club" + id;
+        };
+    }
+
+    private static String firstNonBlank(String first, String second) {
+        if (first != null && !first.isBlank()) {
+            return first;
+        }
+        return second;
     }
 
     static ApiException wrapVk(VkToolsVkException ex) {

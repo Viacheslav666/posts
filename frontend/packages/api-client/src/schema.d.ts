@@ -8230,6 +8230,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
             name?: string;
+            originalUrl?: string;
             /** Format: int64 */
             ownerId?: number;
             query?: string;
@@ -8239,15 +8240,52 @@ export interface components {
         };
         VkToolsScanFilters: {
             albumId?: string;
+            allowWords?: string[];
+            attachmentTypes?: string[];
+            authorFilter?: string;
+            checkRepostText?: boolean;
+            /** Format: int32 */
+            commentsFrom?: number;
+            /** Format: int32 */
+            commentsTo?: number;
+            /** Format: double */
+            commentsViewsFrom?: number;
+            /** Format: double */
+            commentsViewsTo?: number;
+            denyWords?: string[];
             /** Format: date-time */
             from?: string;
             keyword?: string;
             /** Format: int32 */
+            likesFrom?: number;
+            /** Format: int32 */
+            likesTo?: number;
+            /** Format: double */
+            likesViewsFrom?: number;
+            /** Format: double */
+            likesViewsTo?: number;
+            /** Format: int32 */
             limit?: number;
+            links?: string[];
+            /** Format: int32 */
+            offset?: number;
             onlyReposts?: boolean;
             onlyWithLinks?: boolean;
+            /** Format: int32 */
+            repostsFrom?: number;
+            /** Format: int32 */
+            repostsTo?: number;
+            /** Format: double */
+            repostsViewsFrom?: number;
+            /** Format: double */
+            repostsViewsTo?: number;
+            source?: string;
             /** Format: date-time */
             to?: string;
+            /** Format: int32 */
+            viewsFrom?: number;
+            /** Format: int32 */
+            viewsTo?: number;
         };
         Wallet: {
             /**
