@@ -150,7 +150,75 @@ class BillingYooKassaIT {
 
         yookassa.verify(postRequestedFor(urlPathEqualTo("/payments"))
                 .withRequestBody(notContaining("save_payment_method"))
-                .withRequestBody(containing(workspaceId.toString())));
+                .withRequestBody(containing(workspaceId.toString()))
+                .withRequestBody(containing("/billing/return?paymentId=" + paymentId))
+                .withRequestBody(containing("workspaceId=" + workspaceId)));
+    }
+
+    @Test
+    @DisplayName("GET payment returns the checkout row for the owner workspace")
+    void getPaymentById() throws Exception {
+        String providerPaymentId = "test-yoo-payment-get-0001";
+        stubCreatePayment(providerPaymentId, "500.00");
+        String token = registerVerifyLogin("bill-get-pay-" + UUID.randomUUID() + "@example.com", "Owner");
+        UUID workspaceId = firstWorkspaceId(token);
+
+        JsonNode body = readJson(mockMvc.perform(post("/api/v1/billing/checkout")
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .header("Idempotency-Key", "checkout-get-" + UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("workspaceId", workspaceId.toString(), "amountKopecks", 50_000))))
+                .andExpect(status().isOk())
+                .andReturn());
+        UUID paymentId = UUID.fromString(body.path("paymentId").asText());
+
+        mockMvc.perform(get("/api/v1/billing/payments/" + paymentId)
+                        .param("workspaceId", workspaceId.toString())
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(paymentId.toString()))
+                .andExpect(jsonPath("$.status").value("pending"));
+    }
+
+    @Test
+    @DisplayName("check payment credits wallet when YooKassa reports succeeded")
+    void checkPaymentCreditsWallet() throws Exception {
+        String providerPaymentId = "test-yoo-payment-check-0001";
+        stubCreatePayment(providerPaymentId, "500.00");
+        stubGetPayment(providerPaymentId, "succeeded", true, "pm-check-1");
+
+        String token = registerVerifyLogin("bill-check-" + UUID.randomUUID() + "@example.com", "Owner");
+        UUID workspaceId = firstWorkspaceId(token);
+        JsonNode body = readJson(mockMvc.perform(post("/api/v1/billing/checkout")
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .header("Idempotency-Key", "idem-" + providerPaymentId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("workspaceId", workspaceId.toString(), "amountKopecks", 50_000))))
+                .andExpect(status().isOk())
+                .andReturn());
+        UUID paymentId = UUID.fromString(body.path("paymentId").asText());
+
+        mockMvc.perform(post("/api/v1/billing/payments/" + paymentId + "/check")
+                        .param("workspaceId", workspaceId.toString())
+                        .with(csrf())
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("succeeded"));
+
+        assertThat(walletLedgerService.getOrCreate(workspaceId).balanceKopecks())
+                .isEqualTo(50_000L);
+        mockMvc.perform(post("/api/v1/billing/payments/" + paymentId + "/check")
+                        .param("workspaceId", workspaceId.toString())
+                        .with(csrf())
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("succeeded"));
+        assertThat(walletLedgerService.getOrCreate(workspaceId).balanceKopecks())
+                .isEqualTo(50_000L);
     }
 
     @Test

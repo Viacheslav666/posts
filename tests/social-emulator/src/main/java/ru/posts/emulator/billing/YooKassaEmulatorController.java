@@ -92,10 +92,10 @@ public class YooKassaEmulatorController {
         url.append(base.contains("?") ? '&' : '?');
         url.append("mock=emulator");
         url.append("&providerPaymentId=").append(urlEncode(providerPaymentId));
-        if (paymentId != null && !paymentId.isBlank()) {
+        if (paymentId != null && !paymentId.isBlank() && !base.contains("paymentId=")) {
             url.append("&paymentId=").append(urlEncode(paymentId));
         }
-        if (workspaceId != null && !workspaceId.isBlank()) {
+        if (workspaceId != null && !workspaceId.isBlank() && !base.contains("workspaceId=")) {
             url.append("&workspaceId=").append(urlEncode(workspaceId));
         }
         return url.toString();

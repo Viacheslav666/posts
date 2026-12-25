@@ -3,6 +3,7 @@ import type {
   CheckoutResponse,
   Invoice,
   InvoicePage,
+  PaymentListItem,
   PaymentMethod,
   PaymentPage,
   Plan,
@@ -86,6 +87,30 @@ export async function listPayments(input: {
           cursor: input.cursor,
           limit: input.limit ?? 20,
         },
+      },
+    }),
+  );
+}
+
+export async function getPayment(input: { paymentId: string; workspaceId: string }): Promise<PaymentListItem> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.GET('/api/v1/billing/payments/{id}', {
+      params: {
+        path: { id: input.paymentId },
+        query: { workspaceId: input.workspaceId },
+      },
+    }),
+  );
+}
+
+export async function checkPayment(input: { paymentId: string; workspaceId: string }): Promise<PaymentListItem> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/billing/payments/{id}/check', {
+      params: {
+        path: { id: input.paymentId },
+        query: { workspaceId: input.workspaceId },
       },
     }),
   );

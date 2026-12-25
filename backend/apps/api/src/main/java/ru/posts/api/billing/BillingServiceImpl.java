@@ -88,6 +88,7 @@ public class BillingServiceImpl implements BillingService {
     private final InvoicePdfRenderer invoicePdfRenderer;
     private final YooKassaClient yooKassaClient;
     private final YooKassaProperties yooKassaProperties;
+    private final BillingPaymentProcessor paymentProcessor;
     private final TransactionTemplate writeTx;
     private final ImpersonationGuard impersonationGuard;
     private final ServiceAdminService serviceAdminService;
@@ -113,6 +114,7 @@ public class BillingServiceImpl implements BillingService {
             InvoicePdfRenderer invoicePdfRenderer,
             YooKassaClient yooKassaClient,
             YooKassaProperties yooKassaProperties,
+            BillingPaymentProcessor paymentProcessor,
             PlatformTransactionManager transactionManager,
             ImpersonationGuard impersonationGuard,
             ServiceAdminService serviceAdminService) {
@@ -136,6 +138,7 @@ public class BillingServiceImpl implements BillingService {
         this.invoicePdfRenderer = invoicePdfRenderer;
         this.yooKassaClient = yooKassaClient;
         this.yooKassaProperties = yooKassaProperties;
+        this.paymentProcessor = paymentProcessor;
         this.writeTx = new TransactionTemplate(transactionManager);
         this.impersonationGuard = impersonationGuard;
         this.serviceAdminService = serviceAdminService;
@@ -278,7 +281,9 @@ public class BillingServiceImpl implements BillingService {
         PaymentResponse yooPayment;
         try {
             yooPayment = yooKassaClient.createPayment(
-                    new CreatePaymentRequest(yooAmount, description, metadata, receipt), yooIdempotenceKey);
+                    new CreatePaymentRequest(
+                            yooAmount, description, metadata, receipt, checkoutReturnUrl(paymentId, workspace.getId())),
+                    yooIdempotenceKey);
         } catch (YooKassaException ex) {
             throw paymentProviderError(ex);
         }
@@ -353,7 +358,9 @@ public class BillingServiceImpl implements BillingService {
         PaymentResponse yooPayment;
         try {
             yooPayment = yooKassaClient.createPayment(
-                    new CreatePaymentRequest(yooAmount, description, metadata, receipt), yooIdempotenceKey);
+                    new CreatePaymentRequest(
+                            yooAmount, description, metadata, receipt, checkoutReturnUrl(paymentId, workspace.getId())),
+                    yooIdempotenceKey);
         } catch (YooKassaException ex) {
             throw paymentProviderError(ex);
         }
@@ -423,6 +430,10 @@ public class BillingServiceImpl implements BillingService {
     }
 
     private String fallbackConfirmationUrl(UUID paymentId, UUID workspaceId) {
+        return checkoutReturnUrl(paymentId, workspaceId);
+    }
+
+    String checkoutReturnUrl(UUID paymentId, UUID workspaceId) {
         String base = yooKassaProperties.returnUrl();
         if (base == null || base.isBlank()) {
             return null;
@@ -658,6 +669,55 @@ public class BillingServiceImpl implements BillingService {
         List<BillingDtos.PaymentListItem> items =
                 slice.items().stream().map(this::toPaymentListItem).toList();
         return new CursorPage.PaymentPage(items, slice.nextCursor(), slice.hasMore());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public BillingDtos.PaymentListItem getPayment(UUID userId, UUID workspaceId, UUID paymentId) {
+        return toPaymentListItem(requirePayment(userId, workspaceId, paymentId));
+    }
+
+    @Override
+    public BillingDtos.PaymentListItem checkPayment(UUID userId, UUID workspaceId, UUID paymentId) {
+        PaymentEntity payment = requirePayment(userId, workspaceId, paymentId);
+        if (isTerminalPaymentStatus(payment.getStatus())) {
+            return toPaymentListItem(payment);
+        }
+        String providerPaymentId = payment.getProviderPaymentId();
+        if (providerPaymentId == null || providerPaymentId.isBlank()) {
+            return toPaymentListItem(payment);
+        }
+        PaymentResponse verified;
+        try {
+            verified = yooKassaClient.getPayment(providerPaymentId);
+        } catch (YooKassaException ex) {
+            throw paymentProviderError(ex);
+        }
+        if ("succeeded".equals(verified.status()) && Boolean.TRUE.equals(verified.paid())) {
+            paymentProcessor.onPaymentSucceeded(verified);
+        } else if ("canceled".equals(verified.status()) || "cancelled".equals(verified.status())) {
+            paymentProcessor.onPaymentCanceled(verified);
+        }
+        PaymentEntity updated = paymentRepository.findById(paymentId).orElse(payment);
+        return toPaymentListItem(updated);
+    }
+
+    private PaymentEntity requirePayment(UUID userId, UUID workspaceId, UUID paymentId) {
+        access.requirePermission(workspaceId, userId, "billing.view");
+        PaymentEntity payment = paymentRepository
+                .findById(paymentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Payment not found"));
+        if (!workspaceId.equals(payment.getWorkspaceId())) {
+            throw new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Payment not found");
+        }
+        return payment;
+    }
+
+    private static boolean isTerminalPaymentStatus(String status) {
+        return "succeeded".equals(status)
+                || "canceled".equals(status)
+                || "cancelled".equals(status)
+                || "refunded".equals(status);
     }
 
     @Override

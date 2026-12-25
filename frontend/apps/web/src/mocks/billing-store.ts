@@ -640,6 +640,10 @@ export function getPayment(paymentId: string): PaymentListItem | undefined {
   return state.payments.find((p) => p.id === paymentId);
 }
 
+export function paymentWorkspaceId(paymentId: string): string | undefined {
+  return paymentWorkspaceIndex[paymentId];
+}
+
 export function completeMockPayment(
   paymentId: string,
   outcome: 'succeeded' | 'canceled' | 'pending' = 'succeeded',

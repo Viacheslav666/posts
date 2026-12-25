@@ -97,6 +97,7 @@ import {
   getAutopay,
   getInvoice,
   getPayment,
+  getPlanByCode,
   getPaymentMethod,
   getWallet,
   listInvoices,
@@ -104,6 +105,7 @@ import {
   listPlans,
   listTransactions,
   mockPdfBytes,
+  paymentWorkspaceId,
   requestInvoice,
   updateAutopay,
 } from './billing-store';
@@ -510,7 +512,7 @@ export const handlers = [
         daysRemaining: wallet.daysRemaining,
         unlimited: admin,
         planCode: wallet.planCode,
-        planName: wallet.planCode,
+        planName: getPlanByCode(wallet.planCode ?? 'free')?.name ?? wallet.planCode,
         priceDayKopecks: wallet.priceDayKopecks,
         balanceKopecks: wallet.balanceKopecks,
         lastChargeKopecks: 2700,
@@ -3022,6 +3024,43 @@ export const handlers = [
     const cursor = url.searchParams.get('cursor');
     const limit = Number.parseInt(url.searchParams.get('limit') ?? '20', 10) || 20;
     return HttpResponse.json(listPayments(workspaceId, { cursor, limit }));
+  }),
+
+  http.get('/api/v1/billing/payments/:id', ({ request, params }) => {
+    const url = new URL(request.url);
+    const workspaceId = url.searchParams.get('workspaceId');
+    if (!workspaceId) {
+      return problem(400, 'validation_failed', 'workspaceId required', 'Validation failed');
+    }
+    const access = requireWorkspaceAccess(request, workspaceId);
+    if (access) return access;
+    const denied = requirePermission(request, 'billing.view');
+    if (denied) return denied;
+    const payment = getPayment(String(params.id));
+    if (!payment || paymentWorkspaceId(String(params.id)) !== workspaceId) {
+      return problem(404, 'not_found', 'Payment not found', 'Not found');
+    }
+    return HttpResponse.json(payment);
+  }),
+
+  http.post('/api/v1/billing/payments/:id/check', ({ request, params }) => {
+    const url = new URL(request.url);
+    const workspaceId = url.searchParams.get('workspaceId');
+    if (!workspaceId) {
+      return problem(400, 'validation_failed', 'workspaceId required', 'Validation failed');
+    }
+    const access = requireWorkspaceAccess(request, workspaceId);
+    if (access) return access;
+    const denied = requirePermission(request, 'billing.view');
+    if (denied) return denied;
+    const payment = getPayment(String(params.id));
+    if (!payment || paymentWorkspaceId(String(params.id)) !== workspaceId) {
+      return problem(404, 'not_found', 'Payment not found', 'Not found');
+    }
+    if (payment.status === 'pending') {
+      return HttpResponse.json(completeMockPayment(String(params.id), 'succeeded'));
+    }
+    return HttpResponse.json(payment);
   }),
 
   http.get('/api/v1/billing/invoices', ({ request }) => {
