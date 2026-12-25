@@ -780,6 +780,61 @@ endpoints:
   action: channels.view
   pathParams:
     channelId: '{channelId}'
+- operationId: coversList
+  method: GET
+  path: /api/v1/covers
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  query:
+    workspaceId: '{workspaceId}'
+- operationId: coversCreate
+  method: POST
+  path: /api/v1/covers
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+- operationId: coversTemplates
+  method: GET
+  path: /api/v1/covers/templates
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  query:
+    workspaceId: '{workspaceId}'
+- operationId: coversDelete
+  method: DELETE
+  path: /api/v1/covers/{id}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{coverId}'
+  destructive: true
+- operationId: coversPatch
+  method: PATCH
+  path: /api/v1/covers/{id}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{coverId}'
+- operationId: coversPreview
+  method: POST
+  path: /api/v1/covers/{id}/preview
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  pathParams:
+    id: '{coverId}'
+- operationId: coversPublish
+  method: POST
+  path: /api/v1/covers/{id}/publish
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{coverId}'
 - operationId: crosspostItemsRetry
   method: POST
   path: /api/v1/crosspost/items/{itemId}/retry

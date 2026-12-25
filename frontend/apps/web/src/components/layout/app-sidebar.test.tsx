@@ -99,6 +99,7 @@ describe('AppSidebar', () => {
     expect(screen.queryByText('Поиск')).not.toBeInTheDocument();
     expect(screen.getByTestId('nav-item-posts')).toBeInTheDocument();
     expect(screen.getByTestId('nav-item-channels')).toBeInTheDocument();
+    expect(screen.getByTestId('nav-item-covers')).toBeInTheDocument();
     expect(screen.getByTestId('nav-bottom')).toContainElement(screen.getByTestId('nav-item-automations'));
     expect(screen.getByTestId('nav-bottom')).toContainElement(screen.getByTestId('nav-item-tools'));
     expect(screen.getByTestId('nav-bottom')).toContainElement(screen.getByTestId('nav-item-media'));

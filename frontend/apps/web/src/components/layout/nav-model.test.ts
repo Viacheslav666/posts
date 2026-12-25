@@ -79,6 +79,7 @@ describe('filterNav', () => {
     expect(visible.find((item) => item.id === 'tools')?.placement).toBe('bottom');
     expect(visible.find((item) => item.id === 'tools')?.label).toBe('Полезные инструменты');
     expect(visible.find((item) => item.id === 'media')?.placement).toBe('bottom');
+    expect(visible.find((item) => item.id === 'covers')?.label).toBe('Конструктор обложек');
 
     const posts = visible.find((item) => item.id === 'posts');
     const childIds = posts?.children?.map((child) => child.id) ?? [];

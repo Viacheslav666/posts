@@ -8,12 +8,12 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 277 |
-| В матрице RBAC | 214 |
+| OpenAPI operationId | 284 |
+| В матрице RBAC | 221 |
 | Вне RBAC (auth/me/public) | 63 |
 | Роли | 5 |
-| Ячейки роль×эндпоинт | 1070 |
-| Реализованы (hint) | 213 |
+| Ячейки роль×эндпоинт | 1105 |
+| Реализованы (hint) | 220 |
 | Stub / 501 (hint) | 1 — HTTP skip до реализации |
 
 ## Матрица (ожидание HTTP)
@@ -95,6 +95,13 @@
 | `vkToolsVideosPreview` | `channels.view` | yes | A | A | A | A | A |
 | `vkToolsWallDelete` | `channels.manage` | yes | A | A | D | D | D |
 | `vkToolsWallPreview` | `channels.view` | yes | A | A | A | A | A |
+| `coversList` | `automations.view` | yes | A | A | A | A | A |
+| `coversCreate` | `automations.manage` | yes | A | A | A | D | D |
+| `coversTemplates` | `automations.view` | yes | A | A | A | A | A |
+| `coversDelete` | `automations.manage` | yes | A | A | A | D | D |
+| `coversPatch` | `automations.manage` | yes | A | A | A | D | D |
+| `coversPreview` | `automations.view` | yes | A | A | A | A | A |
+| `coversPublish` | `automations.manage` | yes | A | A | A | D | D |
 | `crosspostItemsRetry` | `automations.moderate` | yes | A | A | A | D | D |
 | `crosspostRulesGet` | `automations.view` | yes | A | A | A | A | A |
 | `crosspostRulesPatch` | `automations.manage` | yes | A | A | A | D | D |
