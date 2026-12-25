@@ -6,6 +6,7 @@ import {
   Ban,
   BarChart3,
   CalendarDays,
+  ChevronLeft,
   ChevronRight,
   CreditCard,
   FolderKanban,
@@ -33,6 +34,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 
 import { useQuery } from '@tanstack/react-query';
@@ -58,6 +60,7 @@ import {
   type NavIcon,
   type NavItem,
 } from './nav-model';
+import { readSidebarCollapsed, writeSidebarCollapsed } from './sidebar-collapse';
 
 const ICONS: Record<NavIcon, LucideIcon> = {
   dashboard: LayoutDashboard,
@@ -102,6 +105,7 @@ type OpenMenu = {
 };
 
 export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSidebarProps) {
+  const t = useTranslations('common');
   const pathname = usePathname() ?? '';
   const { data: me } = useMe();
   const access = useNavAccess(workspaceId);
@@ -123,10 +127,15 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
   const [openId, setOpenId] = useState<string | null>(null);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [favorites, setFavorites] = useState<string[]>([]);
+  const [collapsed, setCollapsed] = useState(false);
+  const iconOnly = mode === 'sidebar' && collapsed;
 
   useEffect(() => {
     setFavorites(readFavorites());
-  }, []);
+    if (mode === 'sidebar') {
+      setCollapsed(readSidebarCollapsed());
+    }
+  }, [mode]);
 
   useEffect(() => {
     setOpenId(null);
@@ -187,7 +196,8 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
       <div key={item.id} data-testid={item.testId}>
         <div
           className={cn(
-            'flex h-8 items-center gap-0.5 rounded-md pr-1 text-sm',
+            'flex h-8 items-center gap-0.5 rounded-md text-sm',
+            iconOnly ? 'justify-center px-0' : 'pr-1',
             active ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
           )}
         >
@@ -195,12 +205,16 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
             href={item.href}
             data-testid={`nav-item-${item.id}`}
             aria-current={active ? 'page' : undefined}
-            className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            title={item.label}
+            className={cn(
+              'flex h-8 min-w-0 items-center rounded-md font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              iconOnly ? 'w-8 justify-center px-0' : 'flex-1 gap-2 px-2',
+            )}
             onClick={closeMenu}
           >
             <Icon className="h-4 w-4 shrink-0" aria-hidden />
-            <span className="truncate">{item.label}</span>
-            {badge ? (
+            {iconOnly ? <span className="sr-only">{item.label}</span> : <span className="truncate">{item.label}</span>}
+            {!iconOnly && badge ? (
               <span
                 className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold leading-4 text-primary-foreground"
                 data-testid={`nav-badge-${item.id}`}
@@ -209,6 +223,7 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
               </span>
             ) : null}
           </Link>
+          {iconOnly ? null : (
           <button
             type="button"
             className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -219,7 +234,8 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
           >
             <Star className={cn('h-3.5 w-3.5', pinnedOn && 'fill-current text-primary')} aria-hidden />
           </button>
-          {hasChildren ? (
+          )}
+          {iconOnly ? null : hasChildren ? (
             <button
               type="button"
               data-nav-chevron
@@ -308,14 +324,18 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
   return (
     <aside
       className={cn(
-        'flex h-full w-sidebar flex-col border-r border-border bg-card/80 backdrop-blur-sm',
+        'flex h-full flex-col border-r border-border bg-card/80 backdrop-blur-sm transition-[width]',
+        iconOnly ? 'w-16' : 'w-sidebar',
         className,
       )}
       aria-label="Sidebar"
+      data-testid="app-sidebar"
+      data-collapsed={iconOnly ? 'true' : 'false'}
     >
-      <div className={cn('shrink-0 space-y-3 border-b border-border p-3', mode === 'drawer' && 'pr-10')}>
-        <div className="flex items-start gap-2">
+      <div className={cn('shrink-0 space-y-3 border-b border-border p-3', mode === 'drawer' && 'pr-10', iconOnly && 'px-2')}>
+        <div className={cn('flex items-start gap-2', iconOnly && 'justify-center')}>
           <UserAccountMenu workspaceId={workspaceId} />
+          {iconOnly ? null : (
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium text-foreground" data-testid="sidebar-user-name">
               {me?.name?.trim() || me?.email || 'Аккаунт'}
@@ -324,25 +344,55 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
               {subscriptionLabel}
             </p>
           </div>
+          )}
         </div>
         {accountItem ? (
           <Link
             href={accountItem.href}
             data-testid="nav-item-account"
-            className="flex h-8 items-center gap-2 rounded-md px-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            title="Личный кабинет"
+            className={cn(
+              'flex h-8 items-center rounded-md text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              iconOnly ? 'justify-center px-0' : 'gap-2 px-2',
+            )}
           >
             <UserRound className="h-4 w-4 shrink-0" aria-hidden />
-            Личный кабинет
+            {iconOnly ? <span className="sr-only">Личный кабинет</span> : 'Личный кабинет'}
           </Link>
         ) : null}
-        <WorkspaceSwitcher currentWorkspaceId={workspaceId} />
+        <WorkspaceSwitcher currentWorkspaceId={workspaceId} compact={iconOnly} />
+        {mode === 'sidebar' ? (
+          <button
+            type="button"
+            className={cn(
+              'flex h-8 items-center rounded-md text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              iconOnly ? 'w-full justify-center' : 'w-full gap-2 px-2',
+            )}
+            aria-label={iconOnly ? t('expandSidebar') : t('collapseSidebar')}
+            title={iconOnly ? t('expandSidebar') : t('collapseSidebar')}
+            data-testid="sidebar-collapse-toggle"
+            onClick={() => {
+              setCollapsed((current) => {
+                const next = !current;
+                writeSidebarCollapsed(next);
+                return next;
+              });
+              closeMenu();
+            }}
+          >
+            {iconOnly ? <ChevronRight className="h-4 w-4" aria-hidden /> : <ChevronLeft className="h-4 w-4" aria-hidden />}
+            {iconOnly ? null : <span>{t('collapseSidebar')}</span>}
+          </button>
+        ) : null}
       </div>
-      <nav className="flex-1 space-y-0.5 overflow-y-auto p-2" aria-label="Main">
+      <nav className={cn('flex-1 space-y-0.5 overflow-y-auto p-2', iconOnly && 'px-1')} aria-label="Main">
         {pinned.length > 0 ? (
           <div className="mb-2" data-testid="nav-pinned">
+            {iconOnly ? null : (
             <p className="px-2 py-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
               Закреплено
             </p>
+            )}
             {pinned.map((item) => {
               const Icon = ICONS[item.icon];
               return (
@@ -350,10 +400,14 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
                   key={`pin-${item.id}`}
                   href={item.href}
                   data-testid={`nav-pinned-${item.id}`}
-                  className="flex h-8 items-center gap-2 rounded-md px-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  title={item.label}
+                  className={cn(
+                    'flex h-8 items-center rounded-md text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    iconOnly ? 'justify-center px-0' : 'gap-2 px-2',
+                  )}
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden />
-                  <span className="truncate">{item.label}</span>
+                  {iconOnly ? <span className="sr-only">{item.label}</span> : <span className="truncate">{item.label}</span>}
                 </Link>
               );
             })}

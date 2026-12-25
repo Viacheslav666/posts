@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -68,6 +68,12 @@ const ALL = [
   'notifications.manage_self',
 ];
 
+async function waitForCollapsed() {
+  await waitFor(() => {
+    expect(screen.getByTestId('app-sidebar')).toHaveAttribute('data-collapsed', 'true');
+  });
+}
+
 describe('AppSidebar', () => {
   beforeEach(() => {
     granted.clear();
@@ -105,6 +111,33 @@ describe('AppSidebar', () => {
     expect(screen.getByTestId('nav-bottom')).toContainElement(screen.getByTestId('nav-item-tools'));
     expect(screen.getByTestId('nav-bottom')).toContainElement(screen.getByTestId('nav-item-media'));
     expect(screen.getByTestId('nav-item-tools')).toHaveTextContent('Полезные инструменты');
+  });
+
+  it('collapses the sidebar to icons and restores it from localStorage', async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderWithProviders(<AppSidebar workspaceId="ws" />);
+
+    expect(screen.getByTestId('app-sidebar')).toHaveAttribute('data-collapsed', 'false');
+    expect(screen.getByTestId('nav-item-dashboard')).toHaveAttribute('title', 'Дашборд');
+    await user.click(screen.getByTestId('sidebar-collapse-toggle'));
+
+    expect(screen.getByTestId('app-sidebar')).toHaveAttribute('data-collapsed', 'true');
+    expect(screen.getByTestId('app-sidebar')).toHaveClass('w-16');
+    expect(screen.getByTestId('nav-item-dashboard')).toHaveAttribute('title', 'Дашборд');
+    expect(screen.queryByTestId('nav-pin-dashboard')).not.toBeInTheDocument();
+    expect(window.localStorage.getItem('posts:sidebar-collapsed')).toBe('1');
+
+    unmount();
+    renderWithProviders(<AppSidebar workspaceId="ws" />);
+    await waitForCollapsed();
+    expect(screen.getByTestId('sidebar-collapse-toggle')).toHaveAttribute(
+      'aria-label',
+      'Развернуть меню',
+    );
+
+    await user.click(screen.getByTestId('sidebar-collapse-toggle'));
+    expect(screen.getByTestId('app-sidebar')).toHaveAttribute('data-collapsed', 'false');
+    expect(window.localStorage.getItem('posts:sidebar-collapsed')).toBe('0');
   });
 
   it('filters items and subitems the role cannot access', async () => {

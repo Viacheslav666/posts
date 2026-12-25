@@ -28,6 +28,9 @@ describe('ChannelPicker', () => {
       <ChannelPicker channels={channels} selectedIds={['ch-1', 'ch-2']} onChange={vi.fn()} />,
     );
 
+    expect(screen.getByLabelText('Сообщества')).toBeInTheDocument();
+    expect(screen.getByText('Куда публиковать')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Поиск сообществ')).toBeInTheDocument();
     expect(screen.getByText('Новости')).toBeInTheDocument();
     await user.click(screen.getByTestId('channel-picker-toggle'));
     expect(screen.queryByText('Новости')).not.toBeInTheDocument();

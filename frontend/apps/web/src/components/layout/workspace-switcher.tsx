@@ -26,9 +26,10 @@ import { useMe } from '@/shared/hooks/use-me';
 
 type WorkspaceSwitcherProps = {
   currentWorkspaceId: string;
+  compact?: boolean;
 };
 
-export function WorkspaceSwitcher({ currentWorkspaceId }: WorkspaceSwitcherProps) {
+export function WorkspaceSwitcher({ currentWorkspaceId, compact = false }: WorkspaceSwitcherProps) {
   const t = useTranslations('workspaceSwitcher');
   const router = useRouter();
   const { data, isLoading } = useMe();
@@ -48,10 +49,14 @@ export function WorkspaceSwitcher({ currentWorkspaceId }: WorkspaceSwitcherProps
   if (isLoading) {
     return (
       <div className="space-y-2" data-testid="workspace-switcher-loading">
-        <Skeleton className="h-3 w-20" />
-        <Skeleton className="h-10 w-full" />
+        {compact ? null : <Skeleton className="h-3 w-20" />}
+        <Skeleton className={compact ? 'h-8 w-8' : 'h-10 w-full'} />
       </div>
     );
+  }
+
+  if (compact) {
+    return null;
   }
 
   return (
