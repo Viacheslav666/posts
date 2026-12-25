@@ -32,7 +32,7 @@ describe('ChannelPicker', () => {
     await user.click(screen.getByTestId('channel-picker-toggle'));
     expect(screen.queryByText('Новости')).not.toBeInTheDocument();
     expect(screen.getByText('Выбрано групп: 2')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Показать все каналы' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Показать все сообщества' })).toBeInTheDocument();
 
     await user.click(screen.getByTestId('channel-picker-toggle'));
     expect(screen.getByText('Новости')).toBeInTheDocument();

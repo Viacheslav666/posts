@@ -16,7 +16,7 @@ import {
   Inbox,
   Plus,
   Radio,
-  Sparkles,
+  Users,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo } from 'react';
@@ -24,6 +24,8 @@ import { useTranslations } from 'next-intl';
 import { format } from 'date-fns';
 import { ru } from 'date-fns/locale';
 
+import { getPostsAnalytics } from '@/features/analytics/api/analytics-api';
+import { publishedPostsYearTotal } from '@/features/analytics/model/aggregate';
 import { listChannels } from '@/features/channels/api/channels-api';
 import { listIngestItems, listIngestRules } from '@/features/grabber/api/grabber-api';
 import { OnboardingChecklist } from '@/features/onboarding/components/onboarding-checklist';
@@ -32,6 +34,7 @@ import { postStatusLabelRu } from '@/features/posts/model/status-labels';
 import { listProjects } from '@/features/workspace/api/workspace-api';
 import { queryKeys } from '@/shared/api-client';
 import { useCan } from '@/shared/hooks/use-can';
+import { useMe } from '@/shared/hooks/use-me';
 import { getErrorMessage } from '@/shared/lib/errors';
 
 import {
@@ -42,6 +45,7 @@ import {
   failedWindow,
   upcomingWindow,
 } from '../model/dashboard-windows';
+import { countPosts, formatCount, summarizeCommunities } from '../model/dashboard-stats';
 
 type DashboardPageProps = {
   workspaceId: string;
@@ -50,15 +54,17 @@ type DashboardPageProps = {
 export function DashboardPage({ workspaceId }: DashboardPageProps) {
   const t = useTranslations('dashboard');
   const queryClient = useQueryClient();
+  const { data: me } = useMe();
   const canPosts = useCan('posts.view', workspaceId);
   const canChannels = useCan('channels.view', workspaceId);
   const canAutomations = useCan('automations.view', workspaceId);
+  const canAnalytics = useCan('analytics.view', workspaceId);
   const canRetry = useCan('posts.retry_publish', workspaceId);
   const canCreate = useCan('posts.create', workspaceId);
   const canManageChannels = useCan('channels.manage', workspaceId);
+  const year = new Date().getFullYear();
 
   const upcomingQuery = useQuery({
-    // Time bounds stay out of the key (computed in queryFn) so re-renders cannot thrash.
     queryKey: queryKeys.posts.list(workspaceId, { ...DASHBOARD_UPCOMING_KEY }),
     queryFn: () => {
       const { from, to } = upcomingWindow();
@@ -106,6 +112,24 @@ export function DashboardPage({ workspaceId }: DashboardPageProps) {
     enabled: canPosts,
   });
 
+  const scheduledCountQuery = useQuery({
+    queryKey: queryKeys.posts.list(workspaceId, { dashboard: 'scheduled-count' }),
+    queryFn: () => countPosts({ workspaceId, status: 'scheduled', contentKind: 'post' }),
+    enabled: canPosts,
+  });
+
+  const publishedCountQuery = useQuery({
+    queryKey: queryKeys.posts.list(workspaceId, { dashboard: 'published-count' }),
+    queryFn: () => countPosts({ workspaceId, status: 'published', contentKind: 'post' }),
+    enabled: canPosts && !canAnalytics,
+  });
+
+  const analyticsQuery = useQuery({
+    queryKey: queryKeys.analytics.posts(workspaceId, year),
+    queryFn: () => getPostsAnalytics(workspaceId, year),
+    enabled: canAnalytics,
+  });
+
   const channelsQuery = useQuery({
     queryKey: queryKeys.channels.list(workspaceId, 'dashboard'),
     queryFn: () => listChannels({ workspaceId, limit: 50 }),
@@ -140,20 +164,29 @@ export function DashboardPage({ workspaceId }: DashboardPageProps) {
     enabled: canAutomations && Boolean(firstRuleId),
   });
 
+  const channels = useMemo(() => channelsQuery.data?.items ?? [], [channelsQuery.data?.items]);
+  const communityStats = useMemo(() => summarizeCommunities(channels), [channels]);
+
   const attentionChannels = useMemo(
     () =>
-      (channelsQuery.data?.items ?? []).filter(
+      channels.filter(
         (ch) => ch.status === 'reauth_required' || ch.status === 'no_permissions',
       ),
-    [channelsQuery.data?.items],
+    [channels],
   );
 
-  // Defense in depth: if API ignored contentKind, drop stories client-side.
-  // TODO(backend): ensure postsList always honors contentKind=post for dashboard upcoming.
   const upcomingItems = useMemo(
     () => (upcomingQuery.data?.items ?? []).filter((post) => (post.contentKind ?? 'post') === 'post'),
     [upcomingQuery.data?.items],
   );
+
+  const publishedValue = canAnalytics
+    ? analyticsQuery.data
+      ? publishedPostsYearTotal(analyticsQuery.data.months)
+      : undefined
+    : publishedCountQuery.data;
+
+  const greetingName = me?.name?.trim();
 
   const retryMutation = useMutation({
     mutationFn: async (post: Post) => {
@@ -180,8 +213,11 @@ export function DashboardPage({ workspaceId }: DashboardPageProps) {
   });
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-8" data-testid="dashboard-page">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8" data-testid="dashboard-page">
       <header className="space-y-2">
+        <p className="text-sm font-medium text-primary">
+          {greetingName ? t('greeting', { name: greetingName }) : t('greetingFallback')}
+        </p>
         <h1 className="font-display text-3xl font-bold tracking-tight text-foreground">
           {t('title')}
         </h1>
@@ -192,45 +228,118 @@ export function DashboardPage({ workspaceId }: DashboardPageProps) {
 
       <section aria-label={t('quickActions.title')} data-testid="dashboard-quick-actions">
         <h2 className="mb-3 text-lg font-semibold">{t('quickActions.title')}</h2>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {canCreate ? (
-            <Button asChild size="sm">
-              <Link href={`/app/${workspaceId}/posts/new`}>
-                <Plus aria-hidden />
-                {t('quickActions.createPost')}
-              </Link>
-            </Button>
+            <QuickActionCard
+              href={`/app/${workspaceId}/posts/new`}
+              icon={<Plus className="h-5 w-5" aria-hidden />}
+              title={t('quickActions.createPost')}
+              hint={t('quickActions.createPostHint')}
+            />
+          ) : null}
+          {canAutomations ? (
+            <QuickActionCard
+              href={`/app/${workspaceId}/automations/grabber`}
+              icon={<Inbox className="h-5 w-5" aria-hidden />}
+              title={t('quickActions.grabber')}
+              hint={t('quickActions.grabberHint')}
+            />
           ) : null}
           {canManageChannels ? (
-            <Button asChild size="sm" variant="secondary">
-              <Link href={`/app/${workspaceId}/channels`}>
-                <Radio aria-hidden />
-                {t('quickActions.connectChannel')}
-              </Link>
-            </Button>
+            <QuickActionCard
+              href={`/app/${workspaceId}/channels`}
+              icon={<Radio className="h-5 w-5" aria-hidden />}
+              title={t('quickActions.connectChannel')}
+              hint={t('quickActions.connectChannelHint')}
+            />
           ) : null}
-          <Button asChild size="sm" variant="outline">
-            <Link href={`/app/${workspaceId}/calendar`}>
-              <CalendarClock aria-hidden />
-              {t('quickActions.calendar')}
-            </Link>
-          </Button>
-          {canAutomations ? (
-            <Button asChild size="sm" variant="outline">
-              <Link href={`/app/${workspaceId}/automations/grabber`}>
-                <Inbox aria-hidden />
-                {t('quickActions.grabber')}
-              </Link>
-            </Button>
-          ) : null}
-          {canCreate ? (
-            <Button asChild size="sm" variant="outline">
-              <Link href={`/app/${workspaceId}/stories/new`}>
-                <Sparkles aria-hidden />
-                {t('quickActions.story')}
-              </Link>
-            </Button>
-          ) : null}
+          <QuickActionCard
+            href={`/app/${workspaceId}/calendar`}
+            icon={<CalendarClock className="h-5 w-5" aria-hidden />}
+            title={t('quickActions.calendar')}
+            hint={t('quickActions.calendarHint')}
+          />
+        </div>
+      </section>
+
+      <section aria-label={t('stats.title')} data-testid="dashboard-stats">
+        <h2 className="mb-3 text-lg font-semibold">{t('stats.title')}</h2>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard
+            label={t('stats.communities')}
+            value={canChannels ? (channelsQuery.isLoading ? undefined : communityStats.total) : undefined}
+            hint={canChannels ? t('stats.communitiesHint') : t('stats.unavailable')}
+            loading={canChannels && channelsQuery.isLoading}
+            error={canChannels && channelsQuery.isError}
+            icon={<Users className="h-4 w-4" aria-hidden />}
+          />
+          <StatCard
+            label={t('stats.pages')}
+            value={canChannels ? (channelsQuery.isLoading ? undefined : communityStats.pages) : undefined}
+            loading={canChannels && channelsQuery.isLoading}
+            error={canChannels && channelsQuery.isError}
+          />
+          <StatCard
+            label={t('stats.groups')}
+            value={canChannels ? (channelsQuery.isLoading ? undefined : communityStats.groups) : undefined}
+            loading={canChannels && channelsQuery.isLoading}
+            error={canChannels && channelsQuery.isError}
+          />
+          <StatCard
+            label={t('stats.channels')}
+            value={
+              canChannels ? (channelsQuery.isLoading ? undefined : communityStats.channelsAndChats) : undefined
+            }
+            loading={canChannels && channelsQuery.isLoading}
+            error={canChannels && channelsQuery.isError}
+          />
+          <StatCard
+            label={t('stats.active')}
+            value={canChannels ? (channelsQuery.isLoading ? undefined : communityStats.active) : undefined}
+            loading={canChannels && channelsQuery.isLoading}
+            error={canChannels && channelsQuery.isError}
+          />
+          <StatCard
+            label={t('stats.attention')}
+            value={canChannels ? (channelsQuery.isLoading ? undefined : communityStats.attention) : undefined}
+            loading={canChannels && channelsQuery.isLoading}
+            error={canChannels && channelsQuery.isError}
+            tone={communityStats.attention > 0 ? 'warning' : 'default'}
+          />
+          <StatCard
+            label={t('stats.scheduled')}
+            value={
+              canPosts
+                ? scheduledCountQuery.data
+                  ? formatCount(scheduledCountQuery.data)
+                  : undefined
+                : undefined
+            }
+            loading={canPosts && scheduledCountQuery.isLoading}
+            error={canPosts && scheduledCountQuery.isError}
+          />
+          <StatCard
+            label={t('stats.published')}
+            value={
+              canAnalytics || canPosts
+                ? publishedValue == null
+                  ? undefined
+                  : formatCount(publishedValue)
+                : undefined
+            }
+            loading={(canAnalytics && analyticsQuery.isLoading) || (!canAnalytics && canPosts && publishedCountQuery.isLoading)}
+            error={(canAnalytics && analyticsQuery.isError) || (!canAnalytics && canPosts && publishedCountQuery.isError)}
+          />
+        </div>
+        {canChannels && !channelsQuery.isLoading && communityStats.total === 0 ? (
+          <p className="mt-3 text-sm text-muted-foreground">{t('stats.emptyCommunities')}</p>
+        ) : null}
+        <div
+          className="mt-3 rounded-xl border border-dashed border-border bg-muted/30 px-4 py-3"
+          data-testid="dashboard-audience"
+        >
+          <p className="text-sm font-medium text-foreground">{t('stats.audience')}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t('stats.audienceEmpty')}</p>
         </div>
       </section>
 
@@ -384,6 +493,74 @@ export function DashboardPage({ workspaceId }: DashboardPageProps) {
   );
 }
 
+function QuickActionCard({
+  href,
+  icon,
+  title,
+  hint,
+}: {
+  href: string;
+  icon: React.ReactNode;
+  title: string;
+  hint: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className="flex min-h-[6.5rem] flex-col justify-between rounded-xl border border-border bg-card p-4 shadow-sm transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+        {icon}
+      </span>
+      <span>
+        <span className="block text-sm font-semibold text-foreground">{title}</span>
+        <span className="mt-1 block text-xs text-muted-foreground">{hint}</span>
+      </span>
+    </Link>
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  hint,
+  loading,
+  error,
+  icon,
+  tone = 'default',
+}: {
+  label: string;
+  value?: number | string;
+  hint?: string;
+  loading?: boolean;
+  error?: boolean;
+  icon?: React.ReactNode;
+  tone?: 'default' | 'warning';
+}) {
+  return (
+    <div
+      className={`rounded-xl border bg-card p-4 shadow-sm ${
+        tone === 'warning' ? 'border-warning/40' : 'border-border'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2 text-muted-foreground">
+        <p className="text-xs font-medium uppercase tracking-wide">{label}</p>
+        {icon}
+      </div>
+      {loading ? (
+        <Skeleton className="mt-3 h-8 w-16" />
+      ) : error ? (
+        <p className="mt-3 text-sm text-destructive">Ошибка</p>
+      ) : (
+        <p className="mt-2 font-display text-3xl font-semibold tabular-nums text-foreground">
+          {value ?? '0'}
+        </p>
+      )}
+      {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
+    </div>
+  );
+}
+
 function DashboardListCard({
   title,
   testId,
@@ -412,7 +589,7 @@ function DashboardListCard({
   const t = useTranslations('dashboard');
   return (
     <section
-      className="rounded-md border border-border p-4"
+      className="rounded-xl border border-border bg-card p-4 shadow-sm"
       data-testid={testId}
       aria-label={title}
     >

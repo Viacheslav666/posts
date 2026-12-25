@@ -13,6 +13,7 @@ const canMap: Partial<Record<PermissionAction, boolean>> = {
   'channels.view': true,
   'channels.manage': true,
   'automations.view': true,
+  'analytics.view': true,
 };
 
 vi.mock('@/shared/hooks/use-can', () => ({
@@ -70,6 +71,18 @@ describe('DashboardPage', () => {
           ],
         };
       }
+      if (params.status === 'published') {
+        return {
+          items: [
+            {
+              id: 'published-1',
+              title: 'Уже вышло',
+              status: 'published',
+              contentKind: 'post',
+            },
+          ],
+        };
+      }
       return {
         items: [
           {
@@ -99,8 +112,13 @@ describe('DashboardPage', () => {
       expect(screen.getByTestId('dashboard-page')).toBeInTheDocument();
     });
     expect(screen.getByTestId('dashboard-quick-actions')).toBeInTheDocument();
+    expect(screen.getByTestId('dashboard-stats')).toBeInTheDocument();
     expect(screen.getByTestId('dashboard-upcoming')).toBeInTheDocument();
     expect(screen.getByTestId('dashboard-failed')).toBeInTheDocument();
+    expect(screen.getByText('Подключить сообщество')).toBeInTheDocument();
+    expect(screen.getByText('Граббер / Автопостинг')).toBeInTheDocument();
+    expect(screen.getByText('Планировщик')).toBeInTheDocument();
+    expect(screen.queryByText('Подключить канал')).not.toBeInTheDocument();
   });
 
   it('loads upcoming posts without perpetual skeletons and without freezing time', async () => {
