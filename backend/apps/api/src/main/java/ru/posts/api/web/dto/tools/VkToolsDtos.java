@@ -24,7 +24,8 @@ public final class VkToolsDtos {
             String name,
             String screenName,
             String avatarUrl,
-            String url) {}
+            String url,
+            String originalUrl) {}
 
     @Schema(name = "VkToolsScanFilters")
     public record ScanFilters(
@@ -34,7 +35,29 @@ public final class VkToolsDtos {
             Boolean onlyWithLinks,
             String keyword,
             Integer limit,
-            String albumId) {}
+            String albumId,
+            String source,
+            List<String> links,
+            Integer offset,
+            String authorFilter,
+            List<String> attachmentTypes,
+            Integer likesFrom,
+            Integer likesTo,
+            Integer commentsFrom,
+            Integer commentsTo,
+            Integer viewsFrom,
+            Integer viewsTo,
+            Integer repostsFrom,
+            Integer repostsTo,
+            Double likesViewsFrom,
+            Double likesViewsTo,
+            Double commentsViewsFrom,
+            Double commentsViewsTo,
+            Double repostsViewsFrom,
+            Double repostsViewsTo,
+            List<String> allowWords,
+            List<String> denyWords,
+            Boolean checkRepostText) {}
 
     @Schema(name = "VkToolsPreviewResponse")
     public record PreviewResponse(int matchedCount, int scannedCount, List<PreviewItem> sample) {}

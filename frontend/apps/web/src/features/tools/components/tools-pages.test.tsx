@@ -7,9 +7,9 @@ import { PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
 import { setAccessToken } from '@/shared/api-client';
 import { renderWithProviders } from '@/test/render';
 
-import { DeleteToolPage } from './delete-tool-page';
 import { ResolveIdPage } from './resolve-id-page';
 import { ToolsHubPage } from './tools-hub-page';
+import { WallDeletePage } from './wall-delete-page';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
@@ -37,20 +37,40 @@ describe('VK tools pages', () => {
     await user.type(await screen.findByTestId('tools-resolve-input'), 'https://vk.com/durov');
     await user.click(screen.getByTestId('tools-resolve-submit'));
     expect(await screen.findByTestId('tools-resolve-result')).toBeInTheDocument();
-    expect(screen.getByTestId('tools-resolve-id')).toHaveTextContent('ID:');
+    expect(screen.getByTestId('tools-resolve-id')).toHaveTextContent('1');
+    expect(screen.getByTestId('tools-resolve-owner-id')).toHaveTextContent('1');
+    expect(screen.getByTestId('tools-resolve-original-url')).toHaveTextContent('https://vk.ru/id1');
+    expect(screen.getByTestId('tools-resolve-display-url')).toHaveTextContent('https://vk.ru/');
+    expect(screen.getByText('Тип: пользователь')).toBeInTheDocument();
   });
 
-  it('requires preview and confirmation before wall delete', async () => {
+  it('copies a resolved id and shows copied feedback', async () => {
     const user = userEvent.setup();
-    renderWithProviders(<DeleteToolPage workspaceId={PERSONAL_WORKSPACE_ID} kind="wall" />);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    renderWithProviders(<ResolveIdPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    await user.type(await screen.findByTestId('tools-resolve-input'), 'https://vk.com/durov');
+    await user.click(screen.getByTestId('tools-resolve-submit'));
+    await screen.findByTestId('tools-resolve-result');
+    await user.click(screen.getByTestId('tools-resolve-id-copy'));
+    expect(writeText).toHaveBeenCalledWith('1');
+    expect(await screen.findByText('Скопировано')).toBeInTheDocument();
+  });
+
+  it('searches communities and requires preview plus confirmation before wall delete', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<WallDeletePage workspaceId={PERSONAL_WORKSPACE_ID} />);
     await waitFor(() => {
       expect(screen.getByTestId('tools-channel-select')).toBeInTheDocument();
     });
+    await user.type(screen.getByTestId('tools-channel-search'), 'новости');
+    expect(screen.getByText('Posts — новости')).toBeInTheDocument();
+    expect(screen.getByTestId('tools-wall-warning')).toHaveTextContent('восстановить невозможно');
     expect(screen.getByTestId('tools-start-delete')).toBeDisabled();
     await user.click(screen.getByTestId('tools-preview'));
     expect(await screen.findByTestId('tools-preview-result')).toHaveTextContent('Найдено: 3');
     await user.click(screen.getByTestId('tools-start-delete'));
-    expect(screen.getByText('Будет удалено объектов: 3. Действие необратимо.')).toBeInTheDocument();
+    expect(screen.getByText('Будет удалено постов: 3. Удалённые записи восстановить невозможно.')).toBeInTheDocument();
     await user.click(screen.getByTestId('tools-confirm-delete'));
     expect(await screen.findByTestId('tools-job-card')).toBeInTheDocument();
   });

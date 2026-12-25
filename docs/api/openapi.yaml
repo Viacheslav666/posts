@@ -27539,6 +27539,8 @@ components:
           format: int64
         name:
           type: string
+        originalUrl:
+          type: string
         ownerId:
           type: integer
           format: int64
@@ -27555,21 +27557,88 @@ components:
       properties:
         albumId:
           type: string
+        allowWords:
+          type: array
+          items:
+            type: string
+        attachmentTypes:
+          type: array
+          items:
+            type: string
+        authorFilter:
+          type: string
+        checkRepostText:
+          type: boolean
+        commentsFrom:
+          type: integer
+          format: int32
+        commentsTo:
+          type: integer
+          format: int32
+        commentsViewsFrom:
+          type: number
+          format: double
+        commentsViewsTo:
+          type: number
+          format: double
+        denyWords:
+          type: array
+          items:
+            type: string
         from:
           type: string
           format: date-time
         keyword:
           type: string
+        likesFrom:
+          type: integer
+          format: int32
+        likesTo:
+          type: integer
+          format: int32
+        likesViewsFrom:
+          type: number
+          format: double
+        likesViewsTo:
+          type: number
+          format: double
         limit:
+          type: integer
+          format: int32
+        links:
+          type: array
+          items:
+            type: string
+        offset:
           type: integer
           format: int32
         onlyReposts:
           type: boolean
         onlyWithLinks:
           type: boolean
+        repostsFrom:
+          type: integer
+          format: int32
+        repostsTo:
+          type: integer
+          format: int32
+        repostsViewsFrom:
+          type: number
+          format: double
+        repostsViewsTo:
+          type: number
+          format: double
+        source:
+          type: string
         to:
           type: string
           format: date-time
+        viewsFrom:
+          type: integer
+          format: int32
+        viewsTo:
+          type: integer
+          format: int32
     Wallet:
       type: object
       properties:
