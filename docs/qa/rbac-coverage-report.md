@@ -8,12 +8,12 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 269 |
-| В матрице RBAC | 206 |
+| OpenAPI operationId | 277 |
+| В матрице RBAC | 214 |
 | Вне RBAC (auth/me/public) | 63 |
 | Роли | 5 |
-| Ячейки роль×эндпоинт | 1030 |
-| Реализованы (hint) | 205 |
+| Ячейки роль×эндпоинт | 1070 |
+| Реализованы (hint) | 213 |
 | Stub / 501 (hint) | 1 — HTTP skip до реализации |
 
 ## Матрица (ожидание HTTP)
@@ -35,6 +35,13 @@
 | `antispamRulesStats` | `automations.view` | yes | A | A | A | A | A |
 | `antispamWordListsDelete` | `automations.manage` | yes | A | A | A | D | D |
 | `antispamWordListsPatch` | `automations.manage` | yes | A | A | A | D | D |
+| `autopubModulesList` | `automations.view` | yes | A | A | A | A | A |
+| `autopubModulesPreview` | `automations.view` | yes | A | A | A | A | A |
+| `autopubRulesList` | `automations.view` | yes | A | A | A | A | A |
+| `autopubRulesCreate` | `automations.manage` | yes | A | A | A | D | D |
+| `autopubRulesDelete` | `automations.manage` | yes | A | A | A | D | D |
+| `autopubRulesPatch` | `automations.manage` | yes | A | A | A | D | D |
+| `autopubRulesRun` | `automations.manage` | yes | A | A | A | D | D |
 | `billingGetAutopay` | `billing.view` | yes | A | D | D | D | D |
 | `billingUpdateAutopay` | `billing.manage` | yes | A | D | D | D | D |
 | `billingCheckout` | `billing.manage` | yes | A | D | D | D | D |
@@ -109,6 +116,7 @@
 | `ingestItemsList` | `automations.view` | yes | A | A | A | A | A |
 | `ingestItemsExport` | `automations.view` | yes | A | A | A | A | A |
 | `ingestRulesPause` | `automations.manage` | yes | A | A | A | D | D |
+| `ingestRulesRateLimitResume` | `automations.manage` | yes | A | A | A | D | D |
 | `ingestRulesResume` | `automations.manage` | yes | A | A | A | D | D |
 | `ingestRunsList` | `automations.view` | yes | A | A | A | A | A |
 | `ingestRulesRun` | `automations.manage` | yes | A | A | A | D | D |

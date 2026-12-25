@@ -195,6 +195,17 @@ public class IngestController {
                 SecurityAuthSupport.requirePrincipal().userId(), ruleId, ClientRequestContexts.from(httpRequest));
     }
 
+    @PostMapping("/api/v1/ingest/rules/{ruleId}/rate-limit-resume")
+    @Operation(operationId = "ingestRulesRateLimitResume", summary = "Clear VK API rate-limit cooldown")
+    @ApiResponse(
+            responseCode = "200",
+            description = "Cooldown cleared",
+            content = @Content(schema = @Schema(implementation = IngestDtos.GrabberRule.class)))
+    public IngestDtos.GrabberRule resumeRateLimit(@PathVariable UUID ruleId, HttpServletRequest httpRequest) {
+        return ingestService.resumeRateLimit(
+                SecurityAuthSupport.requirePrincipal().userId(), ruleId, ClientRequestContexts.from(httpRequest));
+    }
+
     @PostMapping("/api/v1/ingest/rules/{ruleId}/archive")
     @Operation(operationId = "ingestRulesArchive", summary = "Archive ingest rule")
     @ApiResponse(

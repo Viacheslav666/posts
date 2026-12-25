@@ -25,7 +25,11 @@ public class GrabberDispatchService {
     public int dispatchDueRules() {
         Instant now = Instant.now();
         Instant leaseUntil = now.plus(15, ChronoUnit.MINUTES);
+        int resumed = queue.clearExpiredRateLimitPauses(now);
         int sent = queue.dispatchDue(Math.min(100, properties.batchSize()), now, leaseUntil);
+        if (resumed > 0) {
+            log.debug("Cleared {} expired grabber VK rate-limit pauses", resumed);
+        }
         int republished = queue.republishStuck(now, now.minusSeconds(30));
         if (sent > 0 || republished > 0) {
             log.debug("Queued {} grabber runs, republished {}", sent, republished);

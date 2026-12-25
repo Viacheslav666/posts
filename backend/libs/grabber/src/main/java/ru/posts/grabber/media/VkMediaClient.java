@@ -28,6 +28,8 @@ import ru.posts.grabber.ssrf.SsrfGuard;
 import ru.posts.grabber.ssrf.SsrfProperties;
 import ru.posts.grabber.ssrf.UrlRedactor;
 import ru.posts.ratelimit.SocialRateLimiter;
+import ru.posts.ratelimit.VkRateLimitCooldown;
+import ru.posts.ratelimit.config.VkRateLimitCooldownProperties;
 
 /**
  * VK API calls used by the grabber media pipeline: source media download (SSRF-guarded), wall photo
@@ -188,9 +190,14 @@ public class VkMediaClient {
         }
         if (body.has("error")) {
             JsonNode error = body.path("error");
+            int code = error.path("error_code").asInt();
+            if (VkRateLimitCooldown.isHardCooldown(code)) {
+                Duration pause = VkRateLimitCooldown.pauseFor(code, 1, new VkRateLimitCooldownProperties());
+                VkRateLimitCooldown.applyTokenCooldown(rateLimiter, token, GrabberVkRateLimit.accountKey(token), pause);
+            }
             throw new MediaException(
                     "vk_error",
-                    "VK " + method + " error " + error.path("error_code").asInt() + ": "
+                    "VK " + method + " error " + code + ": "
                             + error.path("error_msg").asText(""));
         }
         return body;

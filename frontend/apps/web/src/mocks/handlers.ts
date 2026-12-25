@@ -140,6 +140,7 @@ import {
 } from './channel-store';
 import { antispamHandlers } from './antispam-store';
 import { botsHandlers } from './bots-store';
+import { autopubHandlers } from './autopub-store';
 import { communityMessagesHandlers } from './community-messages-store';
 import { crosspostHandlers } from './crosspost-store';
 import { vkToolsHandlers } from './vk-tools-store';
@@ -163,6 +164,7 @@ import {
   previewSource,
   rejectItem,
   resumeRule,
+  resumeRuleRateLimit,
   startRun,
   type GrabberMutationError,
 } from './grabber-store';
@@ -2467,6 +2469,16 @@ export const handlers = [
     return HttpResponse.json(result);
   }),
 
+  http.post('/api/v1/ingest/rules/:ruleId/rate-limit-resume', ({ request, params }) => {
+    const denied = requireBearer(request);
+    if (denied) return denied;
+    const deniedManage = requirePermission(request, 'automations.manage');
+    if (deniedManage) return deniedManage;
+    const result = resumeRuleRateLimit(String(params.ruleId));
+    if (isGrabberError(result)) return grabberError(result);
+    return HttpResponse.json(result);
+  }),
+
   http.post('/api/v1/ingest/rules/:ruleId/archive', ({ request, params }) => {
     const denied = requireBearer(request);
     if (denied) return denied;
@@ -3487,6 +3499,7 @@ export const handlers = [
   ...antispamHandlers,
   ...crosspostHandlers,
   ...botsHandlers,
+  ...autopubHandlers,
   ...vkToolsHandlers,
   ...communityMessagesHandlers,
 ];

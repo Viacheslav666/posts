@@ -117,7 +117,8 @@ class IngestServiceImplPatchVersionTest {
                 tokenProvider,
                 runQueue,
                 new SsrfProperties(),
-                new GrabberProperties());
+                new GrabberProperties(),
+                new ru.posts.grabber.fetch.GrabberVkRateLimitPauseService());
 
         userId = UUID.randomUUID();
         workspaceId = UUID.randomUUID();

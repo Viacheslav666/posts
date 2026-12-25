@@ -25,6 +25,7 @@ import ru.posts.grabber.config.SourceIdNormalizer;
 import ru.posts.grabber.dispatch.GrabberAttemptGuard;
 import ru.posts.grabber.dispatch.GrabberAttemptLostException;
 import ru.posts.grabber.fetch.GrabberSourceStatus;
+import ru.posts.grabber.fetch.GrabberVkRateLimitPauseService;
 import ru.posts.grabber.fetch.RssFetcher;
 import ru.posts.grabber.fetch.SourceCandidate;
 import ru.posts.grabber.fetch.SourceNames;
@@ -82,6 +83,7 @@ public class GrabberRunProcessor {
     private final GrabberRunSourceRepository runSourceRepository;
     private final GrabberProperties grabberProperties;
     private final GrabberAttemptGuard attemptGuard;
+    private final GrabberVkRateLimitPauseService rateLimitPause;
     private final ThreadLocal<Integer> ownedAttempt = new ThreadLocal<>();
 
     public GrabberRunProcessor(
@@ -101,7 +103,8 @@ public class GrabberRunProcessor {
             GrabberSourceCheckpointRepository checkpointRepository,
             GrabberRunSourceRepository runSourceRepository,
             GrabberProperties grabberProperties,
-            GrabberAttemptGuard attemptGuard) {
+            GrabberAttemptGuard attemptGuard,
+            GrabberVkRateLimitPauseService rateLimitPause) {
         this.ruleRepository = ruleRepository;
         this.runRepository = runRepository;
         this.itemRepository = itemRepository;
@@ -119,6 +122,7 @@ public class GrabberRunProcessor {
         this.runSourceRepository = runSourceRepository;
         this.grabberProperties = grabberProperties;
         this.attemptGuard = attemptGuard;
+        this.rateLimitPause = rateLimitPause == null ? new GrabberVkRateLimitPauseService() : rateLimitPause;
     }
 
     public GrabberRunEntity process(UUID ruleId, UUID runId, String trigger, String traceId) {
@@ -167,6 +171,21 @@ public class GrabberRunProcessor {
                 failRun(rule, run, "rule_inactive", "Правило на паузе или в архиве", now, false);
                 return run;
             }
+            if (rateLimitPause.clearIfExpired(rule, now)) {
+                saveRule(rule);
+            }
+            if (rateLimitPause.isPaused(rule, now)) {
+                failRun(
+                        rule,
+                        run,
+                        "vk_rate_limit_paused",
+                        rule.getRateLimitPauseReason() == null
+                                ? "Граббер приостановлен из-за лимита VK API"
+                                : rule.getRateLimitPauseReason(),
+                        now,
+                        false);
+                return run;
+            }
             ChannelEntity channel = channelRepository
                     .findByIdAndDeletedAtIsNull(rule.getTargetChannelId())
                     .orElse(null);
@@ -186,6 +205,18 @@ public class GrabberRunProcessor {
             if (scan.tokenMissing()) {
                 persistSourceRows(scan.sources(), now);
                 failRun(rule, run, "grabber_token_missing", GrabberSourceStatus.TOKEN_MISSING_REASON, now, false);
+                return run;
+            }
+            if (scan.rateLimitPaused()) {
+                persistSourceRows(scan.sources(), now);
+                String reason = rule.getRateLimitPauseReason();
+                failRun(
+                        rule,
+                        run,
+                        "vk_rate_limit_paused",
+                        reason == null ? "Граббер приостановлен из-за лимита VK API" : reason,
+                        now,
+                        false);
                 return run;
             }
             if (scan.allFailed()) {
@@ -407,6 +438,7 @@ public class GrabberRunProcessor {
                 }
                 rule.setLastRunAt(now);
                 rule.setConsecutiveFailures(0);
+                rateLimitPause.noteSuccess(rule);
                 int interval = GrabberConfigSupport.scanIntervalMinutes(rule.getConfig());
                 rule.setNextRunAt(now.plus(interval, ChronoUnit.MINUTES));
                 rule.setUpdatedAt(now);
@@ -552,6 +584,25 @@ public class GrabberRunProcessor {
             return new VkScan(List.of(), rows, List.of(), true);
         }
         String accessToken = token.get();
+        if (rateLimitPause.syncFromTokenCooldown(rule, accessToken, now)) {
+            saveRule(rule);
+            List<GrabberRunSourceEntity> rows = new ArrayList<>();
+            List<String> keys = sourceIds.isEmpty() ? List.of("") : sourceIds;
+            for (String sourceId : keys) {
+                rows.add(sourceRow(
+                        rule,
+                        run,
+                        sourceId,
+                        null,
+                        GrabberSourceStatus.RATE_LIMITED,
+                        rule.getRateLimitPauseReason(),
+                        rule.getRateLimitLastCode(),
+                        null,
+                        0,
+                        now));
+            }
+            return new VkScan(List.of(), rows, List.of(), false, true);
+        }
         GrabberProperties.Scan limits = grabberProperties.getScan();
         VkSourceSync.Settings settings = new VkSourceSync.Settings(
                 limits.getPageSize(), limits.getMaxPages(), limits.getMaxPosts(), limits.getOverlap());
@@ -559,10 +610,32 @@ public class GrabberRunProcessor {
         List<SourceCandidate> posts = new ArrayList<>();
         List<GrabberRunSourceEntity> sources = new ArrayList<>();
         List<GrabberSourceCheckpointEntity> checkpoints = new ArrayList<>();
+        boolean rateLimitPaused = false;
         for (String sourceId : sourceIds) {
+            if (rateLimitPaused) {
+                sources.add(sourceRow(
+                        rule,
+                        run,
+                        sourceId,
+                        null,
+                        GrabberSourceStatus.NOT_CHECKED,
+                        "Проверка остановлена: VK API ограничил частоту запросов",
+                        null,
+                        null,
+                        0,
+                        now));
+                continue;
+            }
             scanVkSource(rule, run, sourceId, accessToken, settings, importHistory, now, posts, sources, checkpoints);
+            GrabberRunSourceEntity last = sources.isEmpty() ? null : sources.getLast();
+            if (last != null
+                    && GrabberSourceStatus.RATE_LIMITED.equals(last.getStatus())
+                    && rateLimitPause.applyIfNeeded(rule, accessToken, last.getVkErrorCode(), now)) {
+                rateLimitPaused = true;
+                saveRule(rule);
+            }
         }
-        return new VkScan(posts, sources, checkpoints, false);
+        return new VkScan(posts, sources, checkpoints, false, rateLimitPaused);
     }
 
     private void scanVkSource(
@@ -919,7 +992,16 @@ public class GrabberRunProcessor {
             List<SourceCandidate> posts,
             List<GrabberRunSourceEntity> sources,
             List<GrabberSourceCheckpointEntity> checkpoints,
-            boolean tokenMissing) {
+            boolean tokenMissing,
+            boolean rateLimitPaused) {
+
+        private VkScan(
+                List<SourceCandidate> posts,
+                List<GrabberRunSourceEntity> sources,
+                List<GrabberSourceCheckpointEntity> checkpoints,
+                boolean tokenMissing) {
+            this(posts, sources, checkpoints, tokenMissing, false);
+        }
 
         private boolean allFailed() {
             return sources != null
@@ -1104,7 +1186,12 @@ public class GrabberRunProcessor {
         } catch (Exception ignored) {
             // keep default
         }
-        rule.setNextRunAt(now.plus(interval, ChronoUnit.MINUTES));
+        if (rule.getRateLimitPausedUntil() != null
+                && rule.getRateLimitPausedUntil().isAfter(now)) {
+            rule.setNextRunAt(rule.getRateLimitPausedUntil());
+        } else {
+            rule.setNextRunAt(now.plus(interval, ChronoUnit.MINUTES));
+        }
         rule.setUpdatedAt(now);
         saveRule(rule);
 

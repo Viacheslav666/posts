@@ -296,6 +296,59 @@ endpoints:
   path: /api/v1/auth/register
   implementedHint: true
   rbac: none
+- operationId: autopubModulesList
+  method: GET
+  path: /api/v1/autopub/modules
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+- operationId: autopubModulesPreview
+  method: POST
+  path: /api/v1/autopub/modules/{type}/preview
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  pathParams:
+    type: facts
+- operationId: autopubRulesList
+  method: GET
+  path: /api/v1/autopub/rules
+  implementedHint: true
+  rbac: matrix
+  action: automations.view
+  query:
+    workspaceId: '{workspaceId}'
+- operationId: autopubRulesCreate
+  method: POST
+  path: /api/v1/autopub/rules
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+- operationId: autopubRulesDelete
+  method: DELETE
+  path: /api/v1/autopub/rules/{id}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{autopubRuleId}'
+  destructive: true
+- operationId: autopubRulesPatch
+  method: PATCH
+  path: /api/v1/autopub/rules/{id}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{autopubRuleId}'
+- operationId: autopubRulesRun
+  method: POST
+  path: /api/v1/autopub/rules/{id}/run
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    id: '{autopubRuleId}'
 - operationId: billingGetAutopay
   method: GET
   path: /api/v1/billing/autopay
@@ -895,6 +948,14 @@ endpoints:
 - operationId: ingestRulesPause
   method: POST
   path: /api/v1/ingest/rules/{ruleId}/pause
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    ruleId: '{ruleId}'
+- operationId: ingestRulesRateLimitResume
+  method: POST
+  path: /api/v1/ingest/rules/{ruleId}/rate-limit-resume
   implementedHint: true
   rbac: matrix
   action: automations.manage
