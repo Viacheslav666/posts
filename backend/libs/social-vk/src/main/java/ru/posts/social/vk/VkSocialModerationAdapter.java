@@ -663,9 +663,15 @@ public class VkSocialModerationAdapter implements SocialModerationPort {
         if (clazz == ErrorClass.PERMISSION) {
             reason = code == 15 ? policyReason : "channel_access";
         }
-        Duration retryAfter =
-                clazz == ErrorClass.RATE_LIMITED ? (code == 6 ? Duration.ofSeconds(5) : Duration.ofHours(1)) : null;
+        Duration retryAfter = null;
+        if (clazz == ErrorClass.RATE_LIMITED) {
+            Duration pause = ru.posts.ratelimit.VkRateLimitCooldown.pauseFor(code, 1, null);
+            retryAfter = pause == null || pause.isZero() ? Duration.ofSeconds(5) : pause;
+        }
         VkFailureLog.warn(log, method, code, subcode, msg, VkSocialAdapter.requestParamKeys(error));
+        if (throttle instanceof VkApiCallThrottle vkThrottle) {
+            vkThrottle.penalizeIfHardCooldown(ctx, code);
+        }
         throw new SocialApiException(
                 clazz, msg, null, retryAfter, null, Integer.toString(code), method, subcode, reason);
     }

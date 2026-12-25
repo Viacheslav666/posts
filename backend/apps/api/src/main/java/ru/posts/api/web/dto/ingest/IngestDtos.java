@@ -213,7 +213,17 @@ public final class IngestDtos {
             Instant createdAt,
             Instant updatedAt,
             int version,
-            long copiedTotal) {}
+            long copiedTotal,
+            @Schema(
+                            description = "When set and in the future, scheduled VK scans skip this rule",
+                            nullable = true,
+                            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+                    Instant rateLimitPausedUntil,
+            @Schema(
+                            description = "Russian pause reason, including the cooldown deadline",
+                            nullable = true,
+                            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+                    String rateLimitPauseReason) {}
 
     @Schema(name = "GrabberSourceResult")
     public record GrabberSourceResult(

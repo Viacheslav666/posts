@@ -13,9 +13,12 @@ import {
   archiveIngestRule,
   pauseIngestRule,
   resumeIngestRule,
+  resumeIngestRuleRateLimit,
   startIngestRun,
 } from '../api/grabber-api';
+import { isRateLimitPaused } from '../model/rate-limit-pause';
 import { DeleteGrabberButton } from './delete-grabber-button';
+import { RateLimitPauseBanner } from './rate-limit-pause-banner';
 import { RuleStatusBadge } from './rule-status-badge';
 
 type RuleCardProps = {
@@ -34,11 +37,13 @@ export function RuleCard({ rule, workspaceId, channel, canManage }: RuleCardProp
     await queryClient.invalidateQueries({ queryKey: queryKeys.ingest.all(workspaceId) });
   };
 
+  const pausedByRateLimit = isRateLimitPaused(rule.rateLimitPausedUntil);
   const actionMutation = useMutation({
-    mutationFn: async (action: 'pause' | 'resume' | 'archive' | 'run') => {
+    mutationFn: async (action: 'pause' | 'resume' | 'archive' | 'run' | 'rateLimitResume') => {
       const id = rule.id!;
       if (action === 'pause') return pauseIngestRule(id);
       if (action === 'resume') return resumeIngestRule(id);
+      if (action === 'rateLimitResume') return resumeIngestRuleRateLimit(id);
       if (action === 'archive') return archiveIngestRule(id);
       return startIngestRun(id);
     },
@@ -52,7 +57,9 @@ export function RuleCard({ rule, workspaceId, channel, canManage }: RuleCardProp
               ? t('pauseSuccess')
               : action === 'resume'
                 ? t('resumeSuccess')
-                : t('archiveSuccess'),
+                : action === 'rateLimitResume'
+                  ? t('resumeNowSuccess')
+                  : t('archiveSuccess'),
       });
     },
     onError: (error) => {
@@ -101,13 +108,19 @@ export function RuleCard({ rule, workspaceId, channel, canManage }: RuleCardProp
           {t('mode')}: {rule.config?.publishMode ?? 'moderate'} · {t('copied')}:{' '}
           {rule.copiedTotal ?? 0}
         </p>
+        <RateLimitPauseBanner
+          rule={rule}
+          canManage={canManage}
+          pending={actionMutation.isPending}
+          onResumeNow={() => actionMutation.mutate('rateLimitResume')}
+        />
       </div>
       {canManage ? (
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
             variant="outline"
-            disabled={actionMutation.isPending || rule.status !== 'active'}
+            disabled={actionMutation.isPending || rule.status !== 'active' || pausedByRateLimit}
             onClick={() => actionMutation.mutate('run')}
             data-testid={`grabber-run-${rule.id}`}
           >

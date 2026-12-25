@@ -916,6 +916,14 @@ endpoints:
   action: automations.manage
   pathParams:
     ruleId: '{ruleId}'
+- operationId: ingestRulesRateLimitResume
+  method: POST
+  path: /api/v1/ingest/rules/{ruleId}/rate-limit-resume
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    ruleId: '{ruleId}'
 - operationId: ingestRunsList
   method: GET
   path: /api/v1/ingest/rules/{ruleId}/runs

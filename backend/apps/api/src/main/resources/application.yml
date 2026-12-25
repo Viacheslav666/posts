@@ -66,8 +66,10 @@ posts:
     partition-ahead-days: 7
     hook-body-max-bytes: 1048576
   # Social Bucket4j/Redis limiter is for publisher (BE-4). API uses in-memory LoginRateLimiter only.
+  # Redis penalties stay available so a manual grabber resume can clear a shared VK token cooldown.
   ratelimit:
     enabled: false
+    redis-uri: redis://${POSTS_REDIS_HOST:localhost}:${POSTS_REDIS_PORT:6379}
   idempotency:
     ttl: 24h
     in-flight-wait: 5s
