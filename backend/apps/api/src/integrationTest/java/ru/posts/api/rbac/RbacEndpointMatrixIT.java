@@ -128,6 +128,9 @@ class RbacEndpointMatrixIT {
     private ru.posts.persistence.jdbc.AntispamLogJdbc antispamLogJdbc;
 
     @Autowired
+    private ru.posts.persistence.repository.VkBotConfigRepository vkBotConfigRepository;
+
+    @Autowired
     private ru.posts.persistence.repository.AutopubRuleRepository autopubRuleRepository;
 
     private RbacHttpProbeSupport probes;
@@ -160,6 +163,7 @@ class RbacEndpointMatrixIT {
                     antispamRuleRepository,
                     antispamWordListRepository,
                     antispamLogJdbc,
+                    vkBotConfigRepository,
                     autopubRuleRepository);
         }
         if (ids == null) {

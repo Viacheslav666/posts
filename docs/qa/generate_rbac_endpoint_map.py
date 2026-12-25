@@ -52,6 +52,13 @@ ACTION: dict[str, str | None] = {
     "hooksMax": None,
     "webhooksYookassa": None,
     "hooksTelegramNotify": None,
+    "webhooksVkBots": None,
+    "botsTypesList": "automations.view",
+    "botsConfigsList": "automations.view",
+    "botsConfigsCreate": "automations.manage",
+    "botsConfigsPatch": "automations.manage",
+    "botsConfigsDelete": "automations.manage",
+    "botsConfigsLogs": "automations.view",
     "billingListPlans": None,
     "workspacesGet": "workspace.view",
     "workspacesUpdate": "workspace.update",
@@ -206,6 +213,7 @@ ACTION: dict[str, str | None] = {
     "ingestRulesActivate": "automations.manage",
     "ingestRulesPause": "automations.manage",
     "ingestRulesResume": "automations.manage",
+    "ingestRulesRateLimitResume": "automations.manage",
     "ingestRulesArchive": "automations.manage",
     "ingestRulesRun": "automations.manage",
     "ingestRunsList": "automations.view",
@@ -391,6 +399,13 @@ IMPLEMENTED = {
     "hooksMax",
     "webhooksYookassa",
     "hooksTelegramNotify",
+    "webhooksVkBots",
+    "botsTypesList",
+    "botsConfigsList",
+    "botsConfigsCreate",
+    "botsConfigsPatch",
+    "botsConfigsDelete",
+    "botsConfigsLogs",
     "billingListPlans",
     "billingGetSubscription",
     "billingCheckout",
@@ -461,6 +476,7 @@ IMPLEMENTED = {
     "ingestRulesActivate",
     "ingestRulesPause",
     "ingestRulesResume",
+    "ingestRulesRateLimitResume",
     "ingestRulesArchive",
     "ingestRulesRun",
     "ingestRunsList",
@@ -580,6 +596,7 @@ DESTRUCTIVE = {
     "ordInvoicesDelete",
     "billingDeletePaymentMethod",
     "antispamWordListsDelete",
+    "botsConfigsDelete",
     "autopubRulesDelete",
 }
 
@@ -601,6 +618,7 @@ WORKSPACE_QUERY_OPS = {
     "billingGetPaymentMethod",
     "billingDeletePaymentMethod",
     "billingGetWallet",
+    "botsConfigsList",
     "billingListPayments",
     "billingListTransactions",
     "billingRequestInvoice",
@@ -706,6 +724,9 @@ def placeholders(path: str) -> dict[str, str]:
     # Antispam rule IDs must not collide with grabber/crosspost {ruleId} fixtures.
     if "/antispam/" in path and "ruleId" in ph:
         ph["ruleId"] = "{antispamRuleId}"
+    # Bot config paths use generic {id}; probe resolves via {botConfigId}.
+    if "/bots/" in path and "id" in ph:
+        ph["id"] = "{botConfigId}"
     # Autopub rule IDs use generic {id}; probe resolves via {autopubRuleId}.
     if "/autopub/" in path and "id" in ph:
         ph["id"] = "{autopubRuleId}"

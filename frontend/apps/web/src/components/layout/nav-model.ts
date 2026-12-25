@@ -23,6 +23,7 @@ export type NavIcon =
   | 'crosspost'
   | 'ord'
   | 'scripts'
+  | 'bots'
   | 'channels'
   | 'media'
   | 'projects'
@@ -473,6 +474,24 @@ export function buildNav(workspaceId: string): NavItem[] {
           id: 'crosspost-reports',
           label: 'Отчёты',
           href: soon(workspaceId, 'crosspost-reports'),
+          permission: 'automations.view',
+        },
+      ],
+    },
+    {
+      id: 'bots',
+      label: 'Боты',
+      href: path(workspaceId, '/bots'),
+      priority: 'p1',
+      icon: 'bots',
+      permission: 'automations.view',
+      synonyms: ['бот', 'vk боты', 'сообщества боты', 'чат-бот'],
+      children: [
+        { id: 'bots-types', label: 'Виды ботов', href: `${path(workspaceId, '/bots')}?tab=types`, permission: 'automations.view' },
+        {
+          id: 'bots-connected',
+          label: 'Подключённые сообщества',
+          href: `${path(workspaceId, '/bots')}?tab=connected`,
           permission: 'automations.view',
         },
       ],

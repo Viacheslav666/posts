@@ -47,6 +47,7 @@ import ru.posts.persistence.entity.PublicationEntity;
 import ru.posts.persistence.entity.SuggestBulkJobEntity;
 import ru.posts.persistence.entity.SuggestItemEntity;
 import ru.posts.persistence.entity.SuggestSettingsEntity;
+import ru.posts.persistence.entity.VkBotConfigEntity;
 import ru.posts.persistence.entity.WorkspaceEntity;
 import ru.posts.persistence.jdbc.AntispamLogJdbc;
 import ru.posts.persistence.repository.AntispamRuleRepository;
@@ -68,6 +69,7 @@ import ru.posts.persistence.repository.PublicationRepository;
 import ru.posts.persistence.repository.SuggestBulkJobRepository;
 import ru.posts.persistence.repository.SuggestItemRepository;
 import ru.posts.persistence.repository.SuggestSettingsRepository;
+import ru.posts.persistence.repository.VkBotConfigRepository;
 import ru.posts.persistence.repository.WorkspaceRepository;
 import ru.posts.security.rbac.RbacEffect;
 import ru.posts.security.rbac.RbacMatrix;
@@ -105,11 +107,13 @@ final class RbacHttpProbeSupport {
     private final AntispamRuleRepository antispamRuleRepository;
     private final AntispamWordListRepository antispamWordListRepository;
     private final AntispamLogJdbc antispamLogJdbc;
+    private final VkBotConfigRepository vkBotConfigRepository;
     private final AutopubRuleRepository autopubRuleRepository;
 
     private UUID suggestSettingsId;
     private UUID suggestItemId;
     private UUID suggestBulkJobId;
+    private UUID botConfigId;
     private UUID autopubRuleId;
 
     RbacHttpProbeSupport(
@@ -136,6 +140,7 @@ final class RbacHttpProbeSupport {
             AntispamRuleRepository antispamRuleRepository,
             AntispamWordListRepository antispamWordListRepository,
             AntispamLogJdbc antispamLogJdbc,
+            VkBotConfigRepository vkBotConfigRepository,
             AutopubRuleRepository autopubRuleRepository) {
         this.mockMvc = mockMvc;
         this.objectMapper = objectMapper;
@@ -160,6 +165,7 @@ final class RbacHttpProbeSupport {
         this.antispamRuleRepository = antispamRuleRepository;
         this.antispamWordListRepository = antispamWordListRepository;
         this.antispamLogJdbc = antispamLogJdbc;
+        this.vkBotConfigRepository = vkBotConfigRepository;
         this.autopubRuleRepository = autopubRuleRepository;
     }
 
@@ -304,6 +310,12 @@ final class RbacHttpProbeSupport {
                         .with(csrf())
                         .header("Authorization", bearer(accessToken)));
             }
+            case "botsConfigsDelete" -> {
+                UUID disposable = insertBotConfig(ids.workspaceId(), ids.channelId(), "wikipedia");
+                yield statusOf(delete("/api/v1/bots/configs/" + disposable)
+                        .with(csrf())
+                        .header("Authorization", bearer(accessToken)));
+            }
             case "autopubRulesDelete" -> {
                 UUID disposable = insertAutopubRule(ids.workspaceId(), ids.channelId(), userIdFromMe(accessToken));
                 yield statusOf(delete("/api/v1/autopub/rules/" + disposable)
@@ -370,6 +382,7 @@ final class RbacHttpProbeSupport {
         path = path.replace("{peerId}", "42");
         path = path.replace("{setId}", values.get("{channelSetId}"));
         path = path.replace("{botId}", values.getOrDefault("{botId}", randomUuid()));
+        path = path.replace("{botConfigId}", values.getOrDefault("{botConfigId}", randomUuid()));
         path = path.replace("{postId}", values.get("{postId}"));
         path = path.replace("{mediaId}", values.get("{mediaId}"));
         path = path.replace("{partNumber}", "1");
@@ -381,6 +394,9 @@ final class RbacHttpProbeSupport {
         path = path.replace("{ruleId}", values.get("{ruleId}"));
         path = path.replace("{itemId}", values.get("{itemId}"));
         path = path.replace("{type}", values.getOrDefault("{type}", "facts"));
+        if (endpoint.path().contains("/bots/")) {
+            path = path.replace("{id}", values.getOrDefault("{botConfigId}", randomUuid()));
+        }
         if (endpoint.path().contains("/autopub/")) {
             path = path.replace("{id}", values.getOrDefault("{autopubRuleId}", randomUuid()));
         }
@@ -452,6 +468,8 @@ final class RbacHttpProbeSupport {
             values.put("{antispamRuleId}", randomUuid());
             values.put("{antispamListId}", randomUuid());
             values.put("{antispamLogId}", randomUuid());
+            values.put("{botConfigId}", randomUuid());
+            values.put("{botId}", randomUuid());
         } else {
             values.put("{workspaceId}", ids.workspaceId().toString());
             values.put("{projectId}", ids.projectAlpha().toString());
@@ -516,8 +534,9 @@ final class RbacHttpProbeSupport {
                     ids.antispamLogId() == null
                             ? randomUuid()
                             : ids.antispamLogId().toString());
+            values.put("{botId}", randomUuid());
+            values.put("{botConfigId}", botConfigId == null ? randomUuid() : botConfigId.toString());
         }
-        values.put("{botId}", randomUuid());
         if (scope == Scope.FOREIGN) {
             values.put("{postId}", randomUuid());
             values.put("{publicationId}", randomUuid());
@@ -981,6 +1000,19 @@ final class RbacHttpProbeSupport {
                 node.put("unban", false);
                 yield node.toString();
             }
+            case "botsConfigsCreate" -> {
+                var node = objectMapper.createObjectNode();
+                node.put("workspaceId", workspaceId.toString());
+                node.put("channelId", channelId.toString());
+                node.put("botType", "fact_bot");
+                node.put("enabled", true);
+                yield node.toString();
+            }
+            case "botsConfigsPatch" -> {
+                var node = objectMapper.createObjectNode();
+                node.put("enabled", true);
+                yield node.toString();
+            }
             case "vkToolsResolve" -> "{\"query\":\"durov\"}";
             case "vkToolsWallPreview", "vkToolsPhotosPreview", "vkToolsVideosPreview", "vkToolsMembersPreview" -> "{}";
             case "vkToolsWallDelete",
@@ -1066,6 +1098,7 @@ final class RbacHttpProbeSupport {
         this.autopubRuleId = insertAutopubRule(workspaceId, channelId, ownerUserId);
         UUID invoiceId = insertInvoice(workspaceId);
         UUID ordInvoiceId = insertOrdInvoice(workspaceId);
+        this.botConfigId = insertBotConfig(workspaceId, channelId, "first_comment");
 
         return new EndpointIds(
                 workspaceId,
@@ -1101,6 +1134,22 @@ final class RbacHttpProbeSupport {
                 authorToken,
                 viewerToken,
                 foreignToken);
+    }
+
+    private UUID insertBotConfig(UUID workspaceId, UUID channelId, String botType) {
+        Instant now = Instant.now();
+        VkBotConfigEntity entity = new VkBotConfigEntity();
+        entity.setId(UuidV7.generate());
+        entity.setWorkspaceId(workspaceId);
+        entity.setChannelId(channelId);
+        entity.setBotType(botType);
+        entity.setEnabled(true);
+        entity.setConfigJson(Map.of());
+        entity.setCallbackSecret("rbac-secret");
+        entity.setConfirmationCode("rbac-code");
+        entity.setCreatedAt(now);
+        entity.setUpdatedAt(now);
+        return vkBotConfigRepository.save(entity).getId();
     }
 
     private UUID insertInvoice(UUID workspaceId) {

@@ -125,6 +125,9 @@ class RbacIdorMatrixIT {
     private ru.posts.persistence.jdbc.AntispamLogJdbc antispamLogJdbc;
 
     @Autowired
+    private ru.posts.persistence.repository.VkBotConfigRepository vkBotConfigRepository;
+
+    @Autowired
     private ru.posts.persistence.repository.AutopubRuleRepository autopubRuleRepository;
 
     private RbacHttpProbeSupport probes;
@@ -157,6 +160,7 @@ class RbacIdorMatrixIT {
                     antispamRuleRepository,
                     antispamWordListRepository,
                     antispamLogJdbc,
+                    vkBotConfigRepository,
                     autopubRuleRepository);
         }
         if (ids == null) {
@@ -193,6 +197,10 @@ class RbacIdorMatrixIT {
                 // Tenant in JSON body (not path/query).
                 || "ordEridCheck".equals(endpoint.operationId())
                 || "ordReportsRun".equals(endpoint.operationId())
+                || "botsConfigsCreate".equals(endpoint.operationId())
+                || "botsConfigsPatch".equals(endpoint.operationId())
+                || "botsConfigsDelete".equals(endpoint.operationId())
+                || "botsConfigsLogs".equals(endpoint.operationId())
                 || "autopubRulesCreate".equals(endpoint.operationId())
                 || "autopubRulesList".equals(endpoint.operationId());
     }
