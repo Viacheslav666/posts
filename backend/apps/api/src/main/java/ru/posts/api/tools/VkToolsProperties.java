@@ -8,6 +8,10 @@ public class VkToolsProperties {
     private long minIntervalMs = 450;
     private long jitterMs = 150;
     private int maxScanItems = 5000;
+    private int wallDeleteMax = VkToolsLimits.WALL_DELETE_MAX;
+    private int photosDeleteMax = VkToolsLimits.PHOTOS_DELETE_MAX;
+    private int videosDeleteMax = VkToolsLimits.VIDEOS_DELETE_MAX;
+    private int membersCleanupMax = VkToolsLimits.MEMBERS_CLEANUP_MAX;
     private int pageSize = 100;
     private boolean workerEnabled = true;
     private int maxBackoffAttempts = 5;
@@ -58,5 +62,37 @@ public class VkToolsProperties {
 
     public void setMaxBackoffAttempts(int maxBackoffAttempts) {
         this.maxBackoffAttempts = maxBackoffAttempts;
+    }
+
+    public int getWallDeleteMax() {
+        return wallDeleteMax;
+    }
+
+    public void setWallDeleteMax(int wallDeleteMax) {
+        this.wallDeleteMax = wallDeleteMax;
+    }
+
+    public int getPhotosDeleteMax() {
+        return photosDeleteMax;
+    }
+
+    public void setPhotosDeleteMax(int photosDeleteMax) {
+        this.photosDeleteMax = photosDeleteMax;
+    }
+
+    public int getVideosDeleteMax() {
+        return videosDeleteMax;
+    }
+
+    public void setVideosDeleteMax(int videosDeleteMax) {
+        this.videosDeleteMax = videosDeleteMax;
+    }
+
+    public int getMembersCleanupMax() {
+        return membersCleanupMax;
+    }
+
+    public void setMembersCleanupMax(int membersCleanupMax) {
+        this.membersCleanupMax = membersCleanupMax;
     }
 }

@@ -12,6 +12,7 @@ import { useMe } from '@/shared/hooks/use-me';
 import { getErrorMessage } from '@/shared/lib/errors';
 
 import { cancelVkToolJob, deleteWall, getVkToolJob, previewWall, resumeVkToolJob } from '../api/tools-api';
+import { clampLimitInput, parseLimit, VK_TOOL_LIMITS, vkLimitHint } from '../model/vk-limits';
 import { JobProgressCard } from './job-progress-card';
 import { VkChannelSelect } from './vk-channel-select';
 
@@ -127,7 +128,7 @@ export function WallDeletePage({ workspaceId }: { workspaceId: string }) {
     links: source === 'links' ? lines(links) : undefined,
     from: from ? new Date(from).toISOString() : undefined,
     to: to ? new Date(`${to}T23:59:59`).toISOString() : undefined,
-    limit: source === 'wall' ? optionalNumber(limit) ?? 100 : undefined,
+    limit: source === 'wall' ? parseLimit(limit, VK_TOOL_LIMITS.wall) ?? 100 : undefined,
     offset: source === 'wall' ? optionalNumber(offset) ?? 0 : undefined,
     authorFilter: source === 'wall' ? authorFilter : undefined,
     attachmentTypes: attachmentTypes.length ? attachmentTypes : undefined,
@@ -176,8 +177,11 @@ export function WallDeletePage({ workspaceId }: { workspaceId: string }) {
     refetchInterval: 1000,
   });
 
+  const linkCount = lines(links).length;
   const canPreview =
-    Boolean(selectedId) && (source === 'wall' || lines(links).length > 0) && !previewMutation.isPending;
+    Boolean(selectedId) &&
+    (source === 'wall' || (linkCount > 0 && linkCount <= VK_TOOL_LIMITS.links)) &&
+    !previewMutation.isPending;
 
   if (me.isLoading) {
     return <EmptyState title="Загрузка" description="Проверяем доступ к инструменту." />;
@@ -239,11 +243,14 @@ export function WallDeletePage({ workspaceId }: { workspaceId: string }) {
                   <Input
                     type="number"
                     min={1}
+                    max={VK_TOOL_LIMITS.wall}
                     value={limit}
-                    onChange={(event) => setLimit(event.target.value)}
+                    onChange={(event) => setLimit(clampLimitInput(event.target.value, VK_TOOL_LIMITS.wall))}
                     data-testid="tools-wall-limit"
                   />
-                  <span className="text-xs text-muted-foreground">По умолчанию 100</span>
+                  <span className="text-xs text-muted-foreground" data-testid="tools-wall-limit-hint">
+                    По умолчанию 100. {vkLimitHint(VK_TOOL_LIMITS.wall)}
+                  </span>
                 </label>
                 <label className="space-y-1 text-sm">
                   <span className="font-medium">Отступая от верха стены на постов</span>
@@ -284,7 +291,9 @@ export function WallDeletePage({ workspaceId }: { workspaceId: string }) {
                 placeholder={'https://vk.com/wall-123_456\nhttps://vk.ru/wall123_789'}
                 data-testid="tools-wall-links"
               />
-              <span className="text-xs text-muted-foreground">По одной ссылке вида vk.com/wall... или vk.ru/wall... на строку.</span>
+              <span className="text-xs text-muted-foreground" data-testid="tools-wall-links-hint">
+                По одной ссылке вида vk.com/wall... или vk.ru/wall... на строку. {vkLimitHint(VK_TOOL_LIMITS.links)}
+              </span>
             </label>
           )}
           <details className="rounded-lg border border-border p-3" open>

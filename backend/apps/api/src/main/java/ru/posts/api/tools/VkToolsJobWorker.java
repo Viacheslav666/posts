@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
@@ -158,25 +159,48 @@ public class VkToolsJobWorker {
     }
 
     private boolean pauseIfNeeded(VkToolJobEntity job, int processed, int deleted, int failed, VkToolsVkException ex) {
+        if (!ex.shouldStopJob()) {
+            return false;
+        }
+        job.setProcessedCount(processed);
+        job.setDeletedCount(deleted);
+        job.setFailedCount(failed);
+        int remaining = job.getMatchedCount() <= 0 ? 0 : Math.max(0, job.getMatchedCount() - processed);
+        Integer nextOffset = nextOffset(job, processed);
+        String message = VkToolsLimits.pauseMessage(ex, processed, remaining, nextOffset);
+        if (job.getMatchedCount() <= 0) {
+            message = message.replace("осталось: 0", "сканирование не завершено");
+        }
         if (ex.captchaNeeded()) {
-            job.setProcessedCount(processed);
-            job.setDeletedCount(deleted);
-            job.setFailedCount(failed);
-            finish(
-                    job,
-                    "paused_captcha",
-                    "vk_captcha_needed",
-                    "VK запросил капчу. Задача остановлена, чтобы не рисковать блокировкой аккаунта.");
+            finish(job, "paused_captcha", "vk_captcha_needed", message);
             return true;
         }
-        if (ex.tooManyRequests()) {
-            job.setProcessedCount(processed);
-            job.setDeletedCount(deleted);
-            job.setFailedCount(failed);
-            finish(job, "paused_rate_limit", "rate_limited", "VK ограничил частоту запросов. Задача приостановлена.");
+        if (ex.floodControl()) {
+            finish(job, "paused_rate_limit", "vk_flood_control", message);
             return true;
         }
-        return false;
+        if (ex.rateLimitReached()) {
+            finish(job, "paused_rate_limit", "vk_rate_limit_reached", message);
+            return true;
+        }
+        finish(job, "paused_rate_limit", "rate_limited", message);
+        return true;
+    }
+
+    static Integer nextOffset(VkToolJobEntity job, int processed) {
+        if (job == null || !"wall_delete".equals(job.getTool())) {
+            return null;
+        }
+        Map<String, Object> filters = job.getFilters();
+        if (filters != null && "links".equals(VkToolsFilters.text(filters, "source"))) {
+            return null;
+        }
+        int offset = 0;
+        Integer stored = filters == null ? null : VkToolsFilters.integer(filters, "offset");
+        if (stored != null && stored > 0) {
+            offset = stored;
+        }
+        return offset + Math.max(processed, 0);
     }
 
     private void finish(VkToolJobEntity job, String status, String errorCode, String errorMessage) {

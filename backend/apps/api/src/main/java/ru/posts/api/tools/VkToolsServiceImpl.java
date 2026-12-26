@@ -83,6 +83,7 @@ public class VkToolsServiceImpl implements VkToolsService {
     @Override
     public VkToolsDtos.PreviewResponse previewWall(UUID userId, UUID channelId, VkToolsDtos.ScanFilters filters) {
         ChannelEntity channel = requireView(userId, channelId);
+        VkToolsLimits.validate("wall_delete", filters);
         try {
             return previewItems(scanWall(channel, tokens.requireChannelToken(channel), toMap(filters)));
         } catch (VkToolsVkException ex) {
@@ -128,6 +129,7 @@ public class VkToolsServiceImpl implements VkToolsService {
     @Override
     public VkToolsDtos.PreviewResponse previewPhotos(UUID userId, UUID channelId, VkToolsDtos.ScanFilters filters) {
         ChannelEntity channel = requireView(userId, channelId);
+        VkToolsLimits.validate("photos_delete", filters);
         try {
             return previewItems(scanPhotos(channel, tokens.requireChannelToken(channel), toMap(filters)));
         } catch (VkToolsVkException ex) {
@@ -145,6 +147,7 @@ public class VkToolsServiceImpl implements VkToolsService {
     @Override
     public VkToolsDtos.PreviewResponse previewVideos(UUID userId, UUID channelId, VkToolsDtos.ScanFilters filters) {
         ChannelEntity channel = requireView(userId, channelId);
+        VkToolsLimits.validate("videos_delete", filters);
         try {
             return previewItems(scanVideos(channel, tokens.requireChannelToken(channel), toMap(filters)));
         } catch (VkToolsVkException ex) {
@@ -163,6 +166,7 @@ public class VkToolsServiceImpl implements VkToolsService {
     public VkToolsDtos.PreviewResponse previewMembers(UUID userId, UUID channelId, VkToolsDtos.ScanFilters filters) {
         ChannelEntity channel = requireView(userId, channelId);
         requireGroup(channel);
+        VkToolsLimits.validate("members_cleanup", filters);
         try {
             return previewItems(scanDeactivatedMembers(channel, tokens.requireChannelToken(channel), toMap(filters)));
         } catch (VkToolsVkException ex) {
@@ -219,8 +223,12 @@ public class VkToolsServiceImpl implements VkToolsService {
                     token.accessToken(), token.rateKey(), "video.get", Map.of("owner_id", owner, "count", "1")));
             List<String> notes = new ArrayList<>();
             notes.add("Проверка выполнена токеном подключённого аккаунта VK.");
-            if (wallCount != null && wallCount > 1000) {
-                notes.add("На стене больше 1000 записей: массовое удаление лучше запускать с лимитом.");
+            if (wallCount != null && wallCount > VkToolsLimits.WALL_DELETE_MAX) {
+                notes.add("На стене больше "
+                        + VkToolsLimits.WALL_DELETE_MAX
+                        + " записей: удаляйте частями, не больше "
+                        + VkToolsLimits.WALL_DELETE_MAX
+                        + " постов за один запуск.");
             }
             return new VkToolsDtos.AuditResponse(
                     channel.getId(),
@@ -258,6 +266,7 @@ public class VkToolsServiceImpl implements VkToolsService {
             VkToolsTokenResolver.Token token = tokens.requireWorkspaceToken(workspaceId);
             int offset = 0;
             int reportedTotal = Integer.MAX_VALUE;
+            int pageSize = VkToolsLimits.GROUPS_EXPORT_MAX;
             while (items.size() < 10_000 && offset < reportedTotal) {
                 JsonNode response = vk.call(
                         token.accessToken(),
@@ -269,7 +278,7 @@ public class VkToolsServiceImpl implements VkToolsService {
                                 "filter",
                                 "admin",
                                 "count",
-                                "1000",
+                                Integer.toString(pageSize),
                                 "offset",
                                 Integer.toString(offset)));
                 Integer count = countOf(response);
@@ -297,8 +306,8 @@ public class VkToolsServiceImpl implements VkToolsService {
                         break;
                     }
                 }
-                offset += 1000;
-                if (itemCount < 1000) {
+                offset += pageSize;
+                if (itemCount < pageSize) {
                     break;
                 }
                 if (reportedTotal <= offset) {
@@ -363,6 +372,7 @@ public class VkToolsServiceImpl implements VkToolsService {
     }
 
     List<ScanItem> scanWall(ChannelEntity channel, VkToolsTokenResolver.Token token, Map<String, Object> filters) {
+        VkToolsLimits.validate("wall_delete", filters);
         String source = VkToolsFilters.text(filters, "source");
         if ("links".equals(source)) {
             return scanWallLinks(channel, token, filters);
@@ -376,10 +386,10 @@ public class VkToolsServiceImpl implements VkToolsService {
         int offset = Math.max(
                 0, VkToolsFilters.integer(filters, "offset") == null ? 0 : VkToolsFilters.integer(filters, "offset"));
         Integer requested = VkToolsFilters.integer(filters, "limit");
-        int window = requested == null ? 100 : Math.max(requested, 0);
+        int window = VkToolsLimits.resolveCap("wall_delete", requested, 100);
         window = Math.min(window, properties.getMaxScanItems());
         int remaining = window;
-        int pageSize = Math.max(1, properties.getPageSize());
+        int pageSize = Math.min(Math.max(1, properties.getPageSize()), VkToolsLimits.WALL_GET_PAGE_MAX);
         String owner = ownerId(channel);
         String wallFilter = VkToolsFilters.wallApiFilter(VkToolsFilters.text(filters, "authorFilter"));
         while (remaining > 0) {
@@ -427,8 +437,16 @@ public class VkToolsServiceImpl implements VkToolsService {
                     ProblemCodes.VALIDATION_FAILED,
                     "Укажите ссылки на посты вида vk.com/wall...");
         }
+        if (refs.size() > VkToolsLimits.WALL_LINKS_MAX) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    ProblemCodes.VALIDATION_FAILED,
+                    "Максимум "
+                            + VkToolsLimits.WALL_LINKS_MAX
+                            + " ссылок на посты за один запуск. Защита от капчи и лимитов VK.");
+        }
         List<ScanItem> matched = new ArrayList<>();
-        int batchSize = 100;
+        int batchSize = VkToolsLimits.WALL_GET_BY_ID_BATCH_MAX;
         for (int i = 0; i < refs.size(); i += batchSize) {
             List<VkWallLinkParser.WallPostRef> batch = refs.subList(i, Math.min(refs.size(), i + batchSize));
             String posts = batch.stream()
@@ -461,6 +479,7 @@ public class VkToolsServiceImpl implements VkToolsService {
     }
 
     List<ScanItem> scanPhotos(ChannelEntity channel, VkToolsTokenResolver.Token token, Map<String, Object> filters) {
+        VkToolsLimits.validate("photos_delete", filters);
         String album = VkToolsFilters.text(filters, "albumId");
         if (album == null) {
             album = "wall";
@@ -469,8 +488,10 @@ public class VkToolsServiceImpl implements VkToolsService {
                 channel,
                 token,
                 filters,
+                "photos_delete",
                 "photos.get",
                 Map.of("owner_id", ownerId(channel), "album_id", album),
+                VkToolsLimits.PHOTOS_GET_PAGE_MAX,
                 VkToolsFilters::matchesDated,
                 item -> new ScanItem(
                         item.path("id").asText(),
@@ -480,12 +501,15 @@ public class VkToolsServiceImpl implements VkToolsService {
     }
 
     List<ScanItem> scanVideos(ChannelEntity channel, VkToolsTokenResolver.Token token, Map<String, Object> filters) {
+        VkToolsLimits.validate("videos_delete", filters);
         return scanPages(
                 channel,
                 token,
                 filters,
+                "videos_delete",
                 "video.get",
                 Map.of("owner_id", ownerId(channel)),
+                VkToolsLimits.VIDEO_GET_PAGE_MAX,
                 VkToolsFilters::matchesDated,
                 item -> new ScanItem(
                         item.path("id").asText(),
@@ -502,18 +526,26 @@ public class VkToolsServiceImpl implements VkToolsService {
 
     List<ScanItem> scanDeactivatedMembers(
             ChannelEntity channel, VkToolsTokenResolver.Token token, Map<String, Object> filters) {
+        VkToolsLimits.validate("members_cleanup", filters);
         List<ScanItem> matched = new ArrayList<>();
         int offset = 0;
         int scanned = 0;
         Integer limit = VkToolsFilters.integer(filters, "limit");
-        int cap = Math.min(properties.getMaxScanItems(), limit == null ? properties.getMaxScanItems() : limit);
+        int cap = VkToolsLimits.resolveCap("members_cleanup", limit, VkToolsLimits.MEMBERS_CLEANUP_MAX);
         String groupId = ownerId(channel).replace("-", "");
+        int pageSize = VkToolsLimits.GROUPS_GET_MEMBERS_PAGE_MAX;
         while (scanned < properties.getMaxScanItems() && matched.size() < cap) {
             JsonNode response = vk.call(
                     token.accessToken(),
                     token.rateKey(),
                     "groups.getMembers",
-                    Map.of("group_id", groupId, "offset", Integer.toString(offset), "count", "1000"));
+                    Map.of(
+                            "group_id",
+                            groupId,
+                            "offset",
+                            Integer.toString(offset),
+                            "count",
+                            Integer.toString(pageSize)));
             JsonNode ids = itemsNode(response);
             if (!ids.isArray() || ids.isEmpty()) {
                 break;
@@ -531,7 +563,7 @@ public class VkToolsServiceImpl implements VkToolsService {
             }
             scanned += ids.size();
             offset += ids.size();
-            if (ids.size() < 1000) {
+            if (ids.size() < pageSize) {
                 break;
             }
         }
@@ -583,6 +615,7 @@ public class VkToolsServiceImpl implements VkToolsService {
 
     List<ScanItem> scanForJob(VkToolJobEntity job, ChannelEntity channel, VkToolsTokenResolver.Token token) {
         Map<String, Object> filters = job.getFilters();
+        VkToolsLimits.validate(job.getTool(), filters);
         return switch (job.getTool()) {
             case "wall_delete" -> scanWall(channel, token, filters);
             case "photos_delete" -> scanPhotos(channel, token, filters);
@@ -624,17 +657,19 @@ public class VkToolsServiceImpl implements VkToolsService {
             ChannelEntity channel,
             VkToolsTokenResolver.Token token,
             Map<String, Object> filters,
+            String tool,
             String method,
             Map<String, String> baseParams,
+            int methodPageMax,
             MatchFn matcher,
             ItemMapper mapper) {
         List<ScanItem> matched = new ArrayList<>();
         int offset = 0;
         int scanned = 0;
         Integer limit = VkToolsFilters.integer(filters, "limit");
-        int cap = Math.min(
-                properties.getMaxScanItems(), limit == null ? properties.getMaxScanItems() : Math.max(limit, 0));
-        int pageSize = Math.max(1, properties.getPageSize());
+        int cap = VkToolsLimits.resolveCap(tool, limit, VkToolsLimits.maxItems(tool));
+        cap = Math.min(cap, properties.getMaxScanItems());
+        int pageSize = Math.min(Math.max(1, properties.getPageSize()), methodPageMax);
         while (scanned < properties.getMaxScanItems() && matched.size() < cap) {
             Map<String, String> params = new LinkedHashMap<>(baseParams);
             params.put("count", Integer.toString(pageSize));
@@ -693,6 +728,17 @@ public class VkToolsServiceImpl implements VkToolsService {
         }
         if (preview.matchedCount() <= 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Нет объектов для удаления");
+        }
+        VkToolsLimits.validate(tool, request.filters());
+        if (preview.matchedCount() > VkToolsLimits.maxItems(tool)) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    ProblemCodes.VALIDATION_FAILED,
+                    "Максимум "
+                            + VkToolsLimits.maxItems(tool)
+                            + " "
+                            + VkToolsLimits.itemNoun(tool)
+                            + " за один запуск. Защита от капчи и лимитов VK.");
         }
         jobRepository
                 .findFirstByChannelIdAndToolAndStatusIn(channel.getId(), tool, OPEN_STATUSES)
@@ -1002,6 +1048,18 @@ public class VkToolsServiceImpl implements VkToolsService {
                     HttpStatus.TOO_MANY_REQUESTS,
                     ProblemCodes.RATE_LIMITED,
                     "VK ограничил частоту запросов. Подождите и повторите.");
+        }
+        if (ex.floodControl()) {
+            return new ApiException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "vk_flood_control",
+                    "Сработал flood-лимит VK. Сделайте паузу и продолжите позже.");
+        }
+        if (ex.rateLimitReached()) {
+            return new ApiException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "vk_rate_limit_reached",
+                    "Достигнут количественный лимит метода VK. Сделайте паузу и продолжите позже.");
         }
         return new ApiException(
                 HttpStatus.BAD_GATEWAY, ProblemCodes.INGEST_SOURCE_UNREACHABLE, "VK API: " + ex.getMessage());

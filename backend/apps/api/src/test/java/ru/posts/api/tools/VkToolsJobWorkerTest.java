@@ -133,6 +133,50 @@ class VkToolsJobWorkerTest {
         verify(service, never()).deleteItem(any(), any(), any());
     }
 
+    @Test
+    void floodControlStopsTheLoopAndKeepsPartialProgress() {
+        AtomicInteger deletes = new AtomicInteger();
+        doAnswer(invocation -> {
+                    int n = deletes.incrementAndGet();
+                    if (n == 2) {
+                        throw new VkToolsVkException(VkToolsVkException.FLOOD_CONTROL, "wall.delete", "flood");
+                    }
+                    return null;
+                })
+                .when(service)
+                .deleteItem(eq("wall_delete"), eq(token), any());
+
+        worker.run(job.getId());
+
+        assertThat(job.getStatus()).isEqualTo("paused_rate_limit");
+        assertThat(job.getErrorCode()).isEqualTo("vk_flood_control");
+        assertThat(job.getProcessedCount()).isEqualTo(1);
+        assertThat(job.getDeletedCount()).isEqualTo(1);
+        assertThat(job.getErrorMessage()).contains("Обработано: 1");
+        assertThat(job.getErrorMessage()).contains("осталось: 3");
+        assertThat(job.getErrorMessage()).contains("отступом 1");
+        verify(service, times(2)).deleteItem(eq("wall_delete"), eq(token), any());
+        verify(service, never()).deleteItem(eq("wall_delete"), eq(token), eq(items.get(2)));
+        verify(service, never()).deleteItem(eq("wall_delete"), eq(token), eq(items.get(3)));
+    }
+
+    @Test
+    void methodQuotaStopsWithoutHammeringVk() {
+        doAnswer(invocation -> {
+                    throw new VkToolsVkException(VkToolsVkException.RATE_LIMIT_REACHED, "wall.delete", "quota");
+                })
+                .when(service)
+                .deleteItem(eq("wall_delete"), eq(token), any());
+
+        worker.run(job.getId());
+
+        assertThat(job.getStatus()).isEqualTo("paused_rate_limit");
+        assertThat(job.getErrorCode()).isEqualTo("vk_rate_limit_reached");
+        assertThat(job.getProcessedCount()).isZero();
+        assertThat(job.getErrorMessage()).contains("количественный лимит");
+        verify(service, times(1)).deleteItem(eq("wall_delete"), eq(token), any());
+    }
+
     private static VkToolsServiceImpl.ScanItem item(String id) {
         return new VkToolsServiceImpl.ScanItem(id, "Пост " + id, Instant.parse("2026-12-01T10:00:00Z"), Map.of());
     }
