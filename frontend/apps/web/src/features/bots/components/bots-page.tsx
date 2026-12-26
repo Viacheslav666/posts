@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 
+import { CommunityPicker } from '@/components/channels/community-picker';
 import { listChannels } from '@/features/channels/api/channels-api';
 import { queryKeys } from '@/shared/api-client';
 import { useCan } from '@/shared/hooks/use-can';
@@ -194,22 +195,15 @@ function BotTypesPanel({
       </div>
       <div className="h-fit space-y-3 rounded-lg border border-border bg-card p-4">
         <p className="text-sm font-medium">Подключить к сообществу</p>
-        <label className="block text-sm">
-          Сообщество VK
-          <select
-            className="mt-1 w-full rounded-md border border-border bg-background px-2 py-2"
-            data-testid="bots-channel-select"
+        <div className="block text-sm">
+          <p className="mb-1">Сообщество VK</p>
+          <CommunityPicker
+            communities={channels}
             value={channelId}
-            onChange={(event) => setChannelId(event.target.value)}
-          >
-            <option value="">Выберите сообщество</option>
-            {channels.map((channel) => (
-              <option key={channel.id} value={channel.id}>
-                {channel.title}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={setChannelId}
+            testId="bots-channel-select"
+          />
+        </div>
         {selectedType?.id === 'first_comment' ? (
           <label className="block text-sm">
             Текст первого комментария

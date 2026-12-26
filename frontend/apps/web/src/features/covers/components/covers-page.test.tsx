@@ -33,6 +33,15 @@ describe('CoversPage', () => {
     expect(screen.getByText('Готовые шаблоны')).toBeInTheDocument();
   });
 
+  it('searches communities in the cover editor', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<CoversPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    await screen.findByTestId('covers-community-picker');
+    await user.type(screen.getByTestId('covers-community-picker-search'), 'stories');
+    expect(screen.getByText('VK без stories')).toBeInTheDocument();
+    expect(screen.queryByText('Posts — новости')).not.toBeInTheDocument();
+  });
+
   it('toggles the grid and cover status', async () => {
     const user = userEvent.setup();
     renderWithProviders(<CoversPage workspaceId={PERSONAL_WORKSPACE_ID} />);

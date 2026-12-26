@@ -164,4 +164,14 @@ public final class BillingDtos {
             String confirmationUrl,
             String receiptId,
             String method) {}
+
+    @Schema(name = "PaymentCheckResponse")
+    public record PaymentCheckResponse(
+            UUID paymentId,
+            UUID workspaceId,
+            String status,
+            String providerStatus,
+            boolean credited,
+            long amountKopecks,
+            long balanceKopecks) {}
 }

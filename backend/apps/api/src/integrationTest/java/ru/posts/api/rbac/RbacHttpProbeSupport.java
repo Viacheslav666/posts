@@ -423,6 +423,7 @@ final class RbacHttpProbeSupport {
         path = path.replace("{contractorId}", randomUuid());
         path = path.replace("{contractId}", randomUuid());
         path = path.replace("{invoiceId}", values.get("{invoiceId}"));
+        path = path.replace("{paymentId}", values.getOrDefault("{paymentId}", randomUuid()));
         path = path.replace("{contestId}", values.getOrDefault("{contestId}", randomUuid()));
         path = path.replace("{ruleId}", values.get("{ruleId}"));
         path = path.replace("{itemId}", values.get("{itemId}"));
@@ -602,6 +603,7 @@ final class RbacHttpProbeSupport {
                 && (endpoint.path().contains("/ord/invoices/") || "ordInvoicesDelete".equals(endpoint.operationId()));
         UUID invoice = ordInvoice ? ids.ordInvoiceId() : ids.invoiceId();
         values.put("{invoiceId}", scope == Scope.FOREIGN || invoice == null ? randomUuid() : invoice.toString());
+        values.put("{paymentId}", randomUuid());
         values.put(
                 "{contestId}",
                 scope == Scope.FOREIGN || ids.contestId() == null

@@ -46,8 +46,10 @@ import { useMe } from '@/shared/hooks/use-me';
 import { WorkspaceSwitcher } from './workspace-switcher';
 import { UserAccountMenu } from './user-account-menu';
 import { NavSubmenu } from './nav-submenu';
+import { SidebarResizeHandle } from './sidebar-resize-handle';
 import { useNavAccess } from './use-nav-access';
 import { useNavBadges } from './use-nav-badges';
+import { useSidebarWidth } from './use-sidebar-width';
 import {
   activeChildId,
   activeItemId,
@@ -138,6 +140,7 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
   const iconOnly = mode === 'sidebar' && collapsed;
   const accordion = !iconOnly;
   const activeId = activeItemId(items, pathname);
+  const sidebarWidth = useSidebarWidth(mode === 'sidebar' && !iconOnly);
 
   const clearHoverClose = () => {
     if (hoverCloseTimer.current != null) {
@@ -271,8 +274,8 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
       >
         <div
           className={cn(
-            'flex h-8 items-center gap-0.5 rounded-md text-sm',
-            iconOnly ? 'justify-center px-0' : 'pr-1',
+            'flex gap-0.5 rounded-md text-sm',
+            iconOnly ? 'h-8 items-center justify-center px-0' : 'min-h-8 items-start py-0.5 pr-1',
             active ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
           )}
         >
@@ -283,8 +286,8 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
             aria-expanded={hasChildren ? open : undefined}
             title={item.label}
             className={cn(
-              'flex h-8 min-w-0 items-center rounded-md font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              iconOnly ? 'w-8 justify-center px-0' : 'flex-1 gap-2 px-2',
+              'flex min-w-0 rounded-md font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              iconOnly ? 'h-8 w-8 items-center justify-center px-0' : 'min-h-8 flex-1 items-start gap-2 px-2 py-1',
             )}
             onClick={(event) => {
               if (!hasChildren) {
@@ -305,11 +308,15 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
               toggleAccordion(item.id);
             }}
           >
-            <Icon className="h-4 w-4 shrink-0" aria-hidden />
-            {iconOnly ? <span className="sr-only">{item.label}</span> : <span className="truncate">{item.label}</span>}
+            <Icon className={cn('h-4 w-4 shrink-0', !iconOnly && 'mt-0.5')} aria-hidden />
+            {iconOnly ? (
+              <span className="sr-only">{item.label}</span>
+            ) : (
+              <span className="min-w-0 whitespace-normal break-words leading-snug">{item.label}</span>
+            )}
             {!iconOnly && badge ? (
               <span
-                className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold leading-4 text-primary-foreground"
+                className="ml-auto inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold leading-4 text-primary-foreground"
                 data-testid={`nav-badge-${item.id}`}
               >
                 {badge}
@@ -317,23 +324,23 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
             ) : null}
           </Link>
           {iconOnly ? null : (
-          <button
-            type="button"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-pressed={pinnedOn}
-            aria-label={pinnedOn ? `Открепить: ${item.label}` : `Закрепить: ${item.label}`}
-            data-testid={`nav-pin-${item.id}`}
-            onClick={() => setFavorites(toggleFavorite(item.id))}
-          >
-            <Star className={cn('h-3.5 w-3.5', pinnedOn && 'fill-current text-primary')} aria-hidden />
-          </button>
+            <button
+              type="button"
+              className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-pressed={pinnedOn}
+              aria-label={pinnedOn ? `Открепить: ${item.label}` : `Закрепить: ${item.label}`}
+              data-testid={`nav-pin-${item.id}`}
+              onClick={() => setFavorites(toggleFavorite(item.id))}
+            >
+              <Star className={cn('h-3.5 w-3.5', pinnedOn && 'fill-current text-primary')} aria-hidden />
+            </button>
           )}
           {iconOnly ? null : hasChildren ? (
             <button
               type="button"
               data-nav-chevron
               data-testid={`nav-chevron-${item.id}`}
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-expanded={open}
               aria-controls={menuId}
               aria-label={`Подпункты: ${item.label}`}
@@ -349,7 +356,7 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
               <ChevronRight className={cn('h-4 w-4 transition-transform', open && 'rotate-90')} aria-hidden />
             </button>
           ) : (
-            <span className="inline-flex h-7 w-7 shrink-0" aria-hidden />
+            <span className="mt-0.5 inline-flex h-7 w-7 shrink-0" aria-hidden />
           )}
         </div>
         {accordion && hasChildren && item.children ? (
@@ -392,7 +399,7 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
                       aria-current={current ? 'page' : undefined}
                       data-testid={`nav-child-${child.id}`}
                       className={cn(
-                        'block rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        'block whitespace-normal break-words rounded-md px-2 py-1.5 text-sm leading-snug text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                         current && 'bg-primary/10 text-primary',
                       )}
                     >
@@ -416,8 +423,9 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
   return (
     <aside
       className={cn(
-        'flex h-full flex-col border-r border-border bg-card/80 backdrop-blur-sm transition-[width]',
-        iconOnly ? 'w-16' : 'w-sidebar',
+        'relative flex h-full flex-col border-r border-border bg-card/80 backdrop-blur-sm',
+        mode === 'drawer' ? 'w-full' : iconOnly ? 'w-16' : 'w-sidebar',
+        mode === 'sidebar' && !iconOnly && !sidebarWidth.resizing && 'transition-[width] duration-150 ease-out',
         className,
       )}
       aria-label="Sidebar"
@@ -425,18 +433,8 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
       data-collapsed={iconOnly ? 'true' : 'false'}
     >
       <div className={cn('shrink-0 space-y-3 border-b border-border p-3', mode === 'drawer' && 'pr-10', iconOnly && 'px-2')}>
-        <div className={cn('flex items-start gap-2', iconOnly && 'justify-center')}>
-          <UserAccountMenu workspaceId={workspaceId} />
-          {iconOnly ? null : (
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-foreground" data-testid="sidebar-user-name">
-              {me?.name?.trim() || me?.email || 'Аккаунт'}
-            </p>
-            <p className="truncate text-xs text-muted-foreground" data-testid="sidebar-subscription-status">
-              {subscriptionLabel}
-            </p>
-          </div>
-          )}
+        <div className={cn(iconOnly && 'flex justify-center')}>
+          <UserAccountMenu workspaceId={workspaceId} subscriptionLabel={subscriptionLabel} compact={iconOnly} />
         </div>
         <div className="space-y-0.5">
           {accountItem ? (
@@ -445,12 +443,12 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
               data-testid="nav-item-account"
               title="Личный кабинет"
               className={cn(
-                'flex h-8 items-center rounded-md text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                iconOnly ? 'justify-center px-0' : 'gap-2 px-2',
+                'flex rounded-md text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                iconOnly ? 'h-8 items-center justify-center px-0' : 'min-h-8 items-start gap-2 px-2 py-1 leading-snug',
               )}
             >
-              <UserRound className="h-4 w-4 shrink-0" aria-hidden />
-              {iconOnly ? <span className="sr-only">Личный кабинет</span> : 'Личный кабинет'}
+              <UserRound className={cn('h-4 w-4 shrink-0', !iconOnly && 'mt-0.5')} aria-hidden />
+              {iconOnly ? <span className="sr-only">Личный кабинет</span> : <span className="min-w-0 whitespace-normal break-words">Личный кабинет</span>}
             </Link>
           ) : null}
           {dashboardItem ? (
@@ -460,12 +458,16 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
               title={dashboardItem.label}
               aria-current={activeId === 'dashboard' ? 'page' : undefined}
               className={cn(
-                'flex h-8 items-center rounded-md text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                iconOnly ? 'justify-center px-0' : 'gap-2 px-2',
+                'flex rounded-md text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                iconOnly ? 'h-8 items-center justify-center px-0' : 'min-h-8 items-start gap-2 px-2 py-1 leading-snug',
               )}
             >
-              <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden />
-              {iconOnly ? <span className="sr-only">{dashboardItem.label}</span> : dashboardItem.label}
+              <LayoutDashboard className={cn('h-4 w-4 shrink-0', !iconOnly && 'mt-0.5')} aria-hidden />
+              {iconOnly ? (
+                <span className="sr-only">{dashboardItem.label}</span>
+              ) : (
+                <span className="min-w-0 whitespace-normal break-words">{dashboardItem.label}</span>
+              )}
             </Link>
           ) : null}
         </div>
@@ -497,9 +499,9 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
         {pinned.length > 0 ? (
           <div className="mb-2" data-testid="nav-pinned">
             {iconOnly ? null : (
-            <p className="px-2 py-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              Закреплено
-            </p>
+              <p className="px-2 py-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                Закреплено
+              </p>
             )}
             {pinned.map((item) => {
               const Icon = ICONS[item.icon];
@@ -510,12 +512,16 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
                   data-testid={`nav-pinned-${item.id}`}
                   title={item.label}
                   className={cn(
-                    'flex h-8 items-center rounded-md text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    iconOnly ? 'justify-center px-0' : 'gap-2 px-2',
+                    'flex rounded-md text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    iconOnly ? 'h-8 items-center justify-center px-0' : 'min-h-8 items-start gap-2 px-2 py-1',
                   )}
                 >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden />
-                  {iconOnly ? <span className="sr-only">{item.label}</span> : <span className="truncate">{item.label}</span>}
+                  <Icon className={cn('h-4 w-4 shrink-0', !iconOnly && 'mt-0.5')} aria-hidden />
+                  {iconOnly ? (
+                    <span className="sr-only">{item.label}</span>
+                  ) : (
+                    <span className="min-w-0 whitespace-normal break-words leading-snug">{item.label}</span>
+                  )}
                 </Link>
               );
             })}
@@ -548,6 +554,22 @@ export function AppSidebar({ workspaceId, className, mode = 'sidebar' }: AppSide
           onClose={closeMenu}
           onMouseEnter={clearHoverClose}
           onMouseLeave={scheduleFlyoutClose}
+        />
+      ) : null}
+      {mode === 'sidebar' && !iconOnly ? (
+        <SidebarResizeHandle
+          width={sidebarWidth.width}
+          resizing={sidebarWidth.resizing}
+          onResizeStart={() => sidebarWidth.setResizing(true)}
+          onResize={sidebarWidth.setLiveWidth}
+          onResizeEnd={(next) => {
+            sidebarWidth.commitWidth(next);
+            sidebarWidth.setResizing(false);
+          }}
+          onReset={() => {
+            sidebarWidth.reset();
+            sidebarWidth.setResizing(false);
+          }}
         />
       ) : null}
     </aside>

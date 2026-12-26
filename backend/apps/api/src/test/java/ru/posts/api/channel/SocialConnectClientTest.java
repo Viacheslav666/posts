@@ -364,6 +364,123 @@ class SocialConnectClientTest {
                 .isInstanceOf(ApiException.class);
     }
 
+    @Test
+    void listVkAdminTargetsPagesUntilAllGroupsAreLoaded() {
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/groups.get"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(request -> {
+                    String body = request.getBody().toString();
+                    assertThat(body).contains("count=1000");
+                    assertThat(body).contains("offset=0");
+                })
+                .andRespond(withSuccess(vkGroupsPage(2500, 0, 1000), MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/groups.get"))
+                .andExpect(request -> assertThat(request.getBody().toString()).contains("offset=1000"))
+                .andRespond(withSuccess(vkGroupsPage(2500, 1000, 1000), MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/groups.get"))
+                .andExpect(request -> assertThat(request.getBody().toString()).contains("offset=2000"))
+                .andRespond(withSuccess(vkGroupsPage(2500, 2000, 500), MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/users.get"))
+                .andRespond(withSuccess(
+                        "{\"response\":[{\"id\":9,\"first_name\":\"A\",\"last_name\":\"B\"}]}",
+                        MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/users.get"))
+                .andRespond(withSuccess("{\"response\":[{\"id\":9}]}", MediaType.APPLICATION_JSON));
+
+        List<SocialConnectClient.RemoteChannel> targets = client.listVkAdminTargets("user-token", "vk-user:9");
+
+        vkApiServer.verify();
+        assertThat(targets.stream()
+                        .filter(channel -> "group".equals(channel.type()))
+                        .count())
+                .isEqualTo(2500);
+        assertThat(targets.getFirst().externalId()).isEqualTo("-1");
+        assertThat(targets.get(2499).externalId()).isEqualTo("-2500");
+        assertThat(targets.getLast().type()).isEqualTo("profile");
+    }
+
+    @Test
+    void listVkAdminTargetsKeepsPagingWhenVkCapsCountAtOneThousand() {
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/groups.get"))
+                .andRespond(withSuccess(vkGroupsPage(1000, 0, 1000), MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/groups.get"))
+                .andExpect(request -> assertThat(request.getBody().toString()).contains("offset=1000"))
+                .andRespond(withSuccess(vkGroupsPage(1000, 1000, 500), MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/users.get"))
+                .andRespond(withSuccess(
+                        "{\"response\":[{\"id\":9,\"first_name\":\"A\",\"last_name\":\"B\"}]}",
+                        MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/users.get"))
+                .andRespond(withSuccess("{\"response\":[{\"id\":9}]}", MediaType.APPLICATION_JSON));
+
+        List<SocialConnectClient.RemoteChannel> targets = client.listVkAdminTargets("user-token", "vk-user:9");
+
+        vkApiServer.verify();
+        assertThat(targets.stream()
+                        .filter(channel -> "group".equals(channel.type()))
+                        .count())
+                .isEqualTo(1500);
+    }
+
+    @Test
+    void listVkAdminTargetsRetriesVkRateLimitInsteadOfStoppingAtTheFirstPage() {
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/groups.get"))
+                .andRespond(withSuccess(vkGroupsPage(1500, 0, 1000), MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/groups.get"))
+                .andRespond(withSuccess(
+                        "{\"error\":{\"error_code\":6,\"error_msg\":\"Too many requests per second\"}}",
+                        MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/groups.get"))
+                .andExpect(request -> assertThat(request.getBody().toString()).contains("offset=1000"))
+                .andRespond(withSuccess(vkGroupsPage(1500, 1000, 500), MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/users.get"))
+                .andRespond(withSuccess(
+                        "{\"response\":[{\"id\":9,\"first_name\":\"A\",\"last_name\":\"B\"}]}",
+                        MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/users.get"))
+                .andRespond(withSuccess("{\"response\":[{\"id\":9}]}", MediaType.APPLICATION_JSON));
+
+        List<SocialConnectClient.RemoteChannel> targets = client.listVkAdminTargets("user-token", "vk-user:9");
+
+        vkApiServer.verify();
+        assertThat(targets.stream()
+                        .filter(channel -> "group".equals(channel.type()))
+                        .count())
+                .isEqualTo(1500);
+    }
+
+    private static String vkGroupsPage(int total, int offset, int size) {
+        StringBuilder items = new StringBuilder();
+        for (int i = 0; i < size; i++) {
+            if (i > 0) {
+                items.append(',');
+            }
+            int id = offset + i + 1;
+            items.append("{\"id\":")
+                    .append(id)
+                    .append(",\"name\":\"G")
+                    .append(id)
+                    .append("\",\"screen_name\":\"g")
+                    .append(id)
+                    .append("\",\"is_admin\":1,\"admin_level\":3}");
+        }
+        return "{\"response\":{\"count\":" + total + ",\"items\":[" + items + "]}}";
+    }
+
     static final class SocialConnectClientForTest extends SocialConnectClient {
         SocialConnectClientForTest(ChannelProperties properties, RestClient social, RestClient vkApi) {
             this(properties, social, vkApi, ApiCallThrottle.NONE);
@@ -371,7 +488,7 @@ class SocialConnectClientTest {
 
         SocialConnectClientForTest(
                 ChannelProperties properties, RestClient social, RestClient vkApi, ApiCallThrottle throttle) {
-            super(properties, throttle);
+            super(properties, throttle, millis -> {});
             inject(social, vkApi);
         }
 

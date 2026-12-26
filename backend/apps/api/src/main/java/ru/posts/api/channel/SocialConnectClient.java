@@ -7,11 +7,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.LongConsumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -37,10 +40,20 @@ public class SocialConnectClient {
 
     private static final Logger log = LoggerFactory.getLogger(SocialConnectClient.class);
 
+    /** VK {@code groups.get} returns at most 1000 communities per request. */
+    static final int VK_GROUPS_PAGE_SIZE = 1000;
+
+    /** Protective cap while paging {@code groups.get}; tariff/storage still use {@link ChannelTechnicalLimit}. */
+    static final int VK_GROUPS_FETCH_CAP = 10_000;
+
+    static final long VK_GROUPS_PAGE_DELAY_MS = 350L;
+    static final int VK_GROUPS_MAX_ATTEMPTS = 4;
+
     private final RestClient socialClient;
     private final RestClient vkApiClient;
     private final ChannelProperties properties;
     private final ApiCallThrottle vkThrottle;
+    private final LongConsumer sleeper;
 
     public SocialConnectClient(ChannelProperties properties) {
         this(properties, ApiCallThrottle.NONE);
@@ -54,8 +67,13 @@ public class SocialConnectClient {
     }
 
     SocialConnectClient(ChannelProperties properties, ApiCallThrottle vkThrottle) {
+        this(properties, vkThrottle, SocialConnectClient::sleepQuietly);
+    }
+
+    SocialConnectClient(ChannelProperties properties, ApiCallThrottle vkThrottle, LongConsumer sleeper) {
         this.properties = properties;
         this.vkThrottle = vkThrottle == null ? ApiCallThrottle.NONE : vkThrottle;
+        this.sleeper = sleeper == null ? SocialConnectClient::sleepQuietly : sleeper;
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
         factory.setReadTimeout(Duration.ofSeconds(15));
         this.socialClient = RestClient.builder()
@@ -133,42 +151,42 @@ public class SocialConnectClient {
 
     public List<RemoteChannel> listVkAdminTargets(String accessToken, String rateLimitKey) {
         List<RemoteChannel> channels = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
         int offset = 0;
         int reportedTotal = Integer.MAX_VALUE;
-        while (channels.size() < ChannelTechnicalLimit.MAX && offset < reportedTotal) {
-            final int pageOffset = offset;
-            acquireVk(rateLimitKey, "groups.get");
-            JsonNode body = properties.vkIdMode()
-                    ? vkApiForm("/method/groups.get", vkGroupsPageParams(accessToken, pageOffset))
-                    : socialClient
-                            .get()
-                            .uri(uriBuilder -> uriBuilder
-                                    .path("/method/groups.get")
-                                    .queryParam("access_token", accessToken)
-                                    .queryParam("extended", "1")
-                                    .queryParam("filter", "admin")
-                                    .queryParam("count", "1000")
-                                    .queryParam("offset", Integer.toString(pageOffset))
-                                    .build())
-                            .retrieve()
-                            .body(JsonNode.class);
+        boolean firstPage = true;
+        while (channels.size() < VK_GROUPS_FETCH_CAP && offset < reportedTotal) {
+            if (!firstPage) {
+                sleeper.accept(VK_GROUPS_PAGE_DELAY_MS);
+            }
+            firstPage = false;
+            JsonNode body = fetchVkGroupsPage(accessToken, rateLimitKey, offset);
             int count = body == null ? 0 : body.path("response").path("count").asInt(0);
             if (count > 0) {
                 reportedTotal = count;
             }
+            JsonNode items = body == null ? null : body.path("response").path("items");
+            int itemCount = items != null && items.isArray() ? items.size() : 0;
             List<RemoteChannel> page = parseVkGroups(body);
-            if (page.isEmpty()) {
+            if (itemCount == 0 && page.isEmpty()) {
                 break;
             }
             for (RemoteChannel channel : page) {
-                if (channels.size() >= ChannelTechnicalLimit.MAX) {
+                if (channels.size() >= VK_GROUPS_FETCH_CAP) {
                     break;
+                }
+                if (channel.externalId() != null && !seen.add(channel.externalId())) {
+                    continue;
                 }
                 channels.add(channel);
             }
-            offset += page.size();
-            if (page.size() < 1000) {
+            offset += VK_GROUPS_PAGE_SIZE;
+            if (itemCount < VK_GROUPS_PAGE_SIZE) {
                 break;
+            }
+            // VK may report count=1000 even when more communities exist. Keep paging after a full page.
+            if (reportedTotal <= offset) {
+                reportedTotal = VK_GROUPS_FETCH_CAP;
             }
         }
         if (properties.vkIdMode() && channels.stream().noneMatch(c -> "profile".equals(c.type()))) {
@@ -181,6 +199,80 @@ public class SocialConnectClient {
             }
         }
         return channels;
+    }
+
+    private JsonNode fetchVkGroupsPage(String accessToken, String rateLimitKey, int offset) {
+        ApiException lastRateLimit = null;
+        for (int attempt = 1; attempt <= VK_GROUPS_MAX_ATTEMPTS; attempt++) {
+            try {
+                acquireVk(rateLimitKey, "groups.get");
+            } catch (ApiException ex) {
+                if (!ProblemCodes.RATE_LIMITED.equals(ex.getCode()) || attempt == VK_GROUPS_MAX_ATTEMPTS) {
+                    throw ex;
+                }
+                lastRateLimit = ex;
+                sleeper.accept(VK_GROUPS_PAGE_DELAY_MS * attempt);
+                continue;
+            }
+            JsonNode body = requestVkGroupsPage(accessToken, offset);
+            if (body != null && body.has("error")) {
+                int code = body.path("error").path("error_code").asInt(0);
+                if (isRetryableVkRateLimit(code) && attempt < VK_GROUPS_MAX_ATTEMPTS) {
+                    log.warn("VK groups.get rate limit code={} attempt={}, retrying", code, attempt);
+                    sleeper.accept(VK_GROUPS_PAGE_DELAY_MS * attempt);
+                    lastRateLimit = new ApiException(
+                            HttpStatus.TOO_MANY_REQUESTS,
+                            ProblemCodes.RATE_LIMITED,
+                            "Слишком много запросов к VK. Повторите через несколько секунд.");
+                    continue;
+                }
+                throw new ApiException(
+                        HttpStatus.BAD_GATEWAY,
+                        ProblemCodes.VALIDATION_FAILED,
+                        "Не удалось загрузить список сообществ VK");
+            }
+            return body;
+        }
+        throw lastRateLimit == null
+                ? new ApiException(
+                        HttpStatus.TOO_MANY_REQUESTS,
+                        ProblemCodes.RATE_LIMITED,
+                        "Слишком много запросов к VK. Повторите через несколько секунд.")
+                : lastRateLimit;
+    }
+
+    private JsonNode requestVkGroupsPage(String accessToken, int offset) {
+        if (properties.vkIdMode()) {
+            return vkApiForm("/method/groups.get", vkGroupsPageParams(accessToken, offset));
+        }
+        return socialClient
+                .get()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/method/groups.get")
+                        .queryParam("access_token", accessToken)
+                        .queryParam("extended", "1")
+                        .queryParam("filter", "admin")
+                        .queryParam("count", Integer.toString(VK_GROUPS_PAGE_SIZE))
+                        .queryParam("offset", Integer.toString(offset))
+                        .build())
+                .retrieve()
+                .body(JsonNode.class);
+    }
+
+    static boolean isRetryableVkRateLimit(int code) {
+        return code == 6 || code == 9 || code == 29;
+    }
+
+    private static void sleepQuietly(long millis) {
+        if (millis <= 0) {
+            return;
+        }
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, ProblemCodes.RATE_LIMITED, "Запрос к VK прерван");
+        }
     }
 
     public OAuthToken exchangeOk(String code, String redirectUri) {
@@ -484,7 +576,7 @@ public class SocialConnectClient {
         params.put("v", properties.vkApiVersion());
         params.put("extended", "1");
         params.put("filter", properties.vkIdMode() ? "admin,editor" : "admin");
-        params.put("count", "1000");
+        params.put("count", Integer.toString(VK_GROUPS_PAGE_SIZE));
         params.put("offset", Integer.toString(offset));
         return params;
     }

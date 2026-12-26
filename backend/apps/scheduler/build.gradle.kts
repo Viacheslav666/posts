@@ -9,6 +9,7 @@ dependencies {
     implementation(project(":libs:messaging"))
     implementation(project(":libs:security"))
     implementation(project(":libs:yookassa"))
+    implementation(project(":libs:billing"))
     implementation(project(":libs:ord-api"))
     implementation(project(":libs:ord-vk"))
     implementation(project(":libs:ord-yandex"))
