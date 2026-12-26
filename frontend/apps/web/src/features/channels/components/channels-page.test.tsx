@@ -1,6 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CHANNEL_IDS } from '@/mocks/channel-store';
 import { PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
 import { setAccessToken } from '@/shared/api-client';
 import type { PermissionAction } from '@/shared/lib/permissions';
@@ -47,8 +48,28 @@ describe('ChannelsPage', () => {
     expect(screen.getAllByText('Активен').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Переподключить').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Нет прав').length).toBeGreaterThan(0);
-    expect(screen.getByText('Личная страница')).toBeInTheDocument();
+    expect(screen.getByTestId('vk-personal-pages')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Личные страницы/ })).toBeInTheDocument();
+    expect(screen.getByText('Никита Галкин')).toBeInTheDocument();
+    expect(screen.getByText('Моя страница VK')).toBeInTheDocument();
+    expect(screen.getAllByText('Личная страница').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Группа').length).toBeGreaterThan(0);
+    expect(screen.getByText('Публикация недоступна')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Это личная страница ВКонтакте. Через VK ID публикация на её стену недоступна. Сообщества работают отдельно. Если страница не нужна, отключите её.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('VK не разрешает публикацию с этим типом подключения. Переподключите канал.'),
+    ).not.toBeInTheDocument();
+    const personalCard = screen.getByTestId(`channel-card-${CHANNEL_IDS.vkWallBlocked}`);
+    expect(personalCard).toHaveAttribute('data-channel-kind', 'personal-page');
+    expect(personalCard).not.toHaveTextContent('Нет прав');
+    expect(screen.queryByTestId(`reconnect-${CHANNEL_IDS.vkWallBlocked}`)).not.toBeInTheDocument();
+    expect(screen.getByTestId(`disconnect-${CHANNEL_IDS.vkWallBlocked}`)).toBeInTheDocument();
+    expect(screen.getByTestId(`reconnect-${CHANNEL_IDS.vkProfile}`)).toBeInTheDocument();
+    expect(screen.getByTestId(`reconnect-${CHANNEL_IDS.vkShop}`)).toBeInTheDocument();
   });
 
   it('hides connect controls without channels.manage', async () => {

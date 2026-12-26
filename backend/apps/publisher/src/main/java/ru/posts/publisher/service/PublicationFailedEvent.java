@@ -21,7 +21,7 @@ public final class PublicationFailedEvent {
     private PublicationFailedEvent() {}
 
     public static String russianMessage(String network, String errorCode, String raw) {
-        if (raw != null && raw.contains("VK не разрешает публикацию")) {
+        if (VkWallPostGate.isBlockMessage(raw)) {
             return VkWallPostGate.BLOCK_MESSAGE;
         }
         if ("no_permissions".equals(errorCode) || VkWallPostGate.PROFILE_TYPE_ERROR.equals(errorCode)) {

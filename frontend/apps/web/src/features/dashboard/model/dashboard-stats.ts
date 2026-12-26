@@ -1,5 +1,6 @@
 import type { Channel } from '@posts/api-client';
 
+import { needsCommunityAttention } from '@/features/channels/model/vk-personal-page';
 import { listPosts, type ListPostsParams } from '@/features/posts/api/posts-api';
 
 export const POST_COUNT_CAP = 3000;
@@ -17,8 +18,6 @@ export type CountResult = {
   count: number;
   capped: boolean;
 };
-
-const ATTENTION_STATUSES = new Set(['reauth_required', 'no_permissions']);
 
 export function summarizeCommunities(channels: Channel[]): CommunityStats {
   let pages = 0;
@@ -38,7 +37,7 @@ export function summarizeCommunities(channels: Channel[]): CommunityStats {
     if (channel.status === 'active') {
       active += 1;
     }
-    if (channel.status && ATTENTION_STATUSES.has(channel.status)) {
+    if (needsCommunityAttention(channel)) {
       attention += 1;
     }
   }

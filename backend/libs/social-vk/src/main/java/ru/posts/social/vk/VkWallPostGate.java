@@ -4,13 +4,12 @@ import java.util.Locale;
 
 /**
  * VK ID user tokens ({@code vk2.a.*} from id.vk.ru) cannot call {@code wall.post} on a personal
- * profile (error 1051). Community tokens and classic oauth.vk.com tokens are allowed, so a later
- * reconnect with one of those just works.
+ * profile (error 1051). Reconnecting through the same VK ID flow does not change that.
  */
 public final class VkWallPostGate {
 
     public static final String BLOCK_MESSAGE =
-            "VK не разрешает публикацию с этим типом подключения. Переподключите канал.";
+            "Публикация на личную страницу ВКонтакте недоступна при подключении через VK ID. Личную страницу можно отключить. Сообщества это не затрагивает.";
 
     public static final String VK_ID_TOKEN_PREFIX = "vk2.a.";
 
@@ -21,6 +20,16 @@ public final class VkWallPostGate {
 
     public static boolean isVkIdToken(String accessToken) {
         return accessToken != null && accessToken.startsWith(VK_ID_TOKEN_PREFIX);
+    }
+
+    /** Matches the current personal-page denial and the previous reconnect wording. */
+    public static boolean isBlockMessage(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return false;
+        }
+        return raw.contains(BLOCK_MESSAGE)
+                || raw.contains("VK не разрешает публикацию")
+                || raw.contains("личную страницу ВКонтакте");
     }
 
     /**

@@ -2,6 +2,7 @@
 
 import type { Channel, ChannelDiagnostics, Project } from '@posts/api-client';
 import {
+  Badge,
   Button,
   ChannelStatusBadge,
   NetworkIcon,
@@ -26,6 +27,7 @@ import { checkChannel, deleteChannel, getChannelDiagnostics, updateChannel } fro
 import { channelTypeLabel } from '../model/channel-type-label';
 import { toSocialNetwork } from '../model/network-map';
 import type { ConnectableNetwork } from '../model/types';
+import { isVkPersonalPage, isVkPersonalPagePublishBlocked } from '../model/vk-personal-page';
 
 type ChannelCardProps = {
   channel: Channel;
@@ -59,6 +61,9 @@ export function ChannelCard({
   const status: ChannelConnectionStatus = isChannelStatus(channel.status)
     ? channel.status
     : 'disabled';
+  const personalPage = isVkPersonalPage(channel);
+  const personalPageBlocked = isVkPersonalPagePublishBlocked(channel);
+  const statusReason = personalPageBlocked ? t('personalPages.vkIdHint') : channel.statusReason;
 
   const invalidate = async () => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.channels.all(workspaceId) });
@@ -126,6 +131,7 @@ export function ChannelCard({
       className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
       data-testid={`channel-card-${channel.id}`}
       data-channel-status={status}
+      data-channel-kind={personalPage ? 'personal-page' : 'community'}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
@@ -142,11 +148,24 @@ export function ChannelCard({
             </p>
           </div>
         </div>
-        <ChannelStatusBadge status={status} label={t(`status.${status}`)} />
+        <div className="flex flex-wrap items-center justify-end gap-1">
+          {personalPage ? (
+            <Badge variant="outline" data-testid={`personal-page-badge-${channel.id}`}>
+              {t('personalPages.badge')}
+            </Badge>
+          ) : null}
+          {personalPageBlocked ? (
+            <Badge variant="paused" data-channel-status="personal_page_blocked">
+              {t('personalPages.publishUnavailable')}
+            </Badge>
+          ) : (
+            <ChannelStatusBadge status={status} label={t(`status.${status}`)} />
+          )}
+        </div>
       </div>
 
-      {channel.statusReason ? (
-        <p className="text-sm text-muted-foreground">{channel.statusReason}</p>
+      {statusReason ? (
+        <p className="text-sm text-muted-foreground">{statusReason}</p>
       ) : null}
 
       {canManage ? (
@@ -183,7 +202,8 @@ export function ChannelCard({
 
       {canManage ? (
         <div className="flex flex-wrap gap-2">
-          {(status === 'reauth_required' ||
+          {!personalPageBlocked &&
+          (status === 'reauth_required' ||
             status === 'no_permissions' ||
             liveDiagnostics?.reauthRecommended) &&
           (channel.network === 'vk' ||
