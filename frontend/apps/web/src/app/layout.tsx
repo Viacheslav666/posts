@@ -2,8 +2,10 @@ import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages, getTranslations } from 'next-intl/server';
 import localFont from 'next/font/local';
 import type { Metadata } from 'next';
+import Script from 'next/script';
 import type { ReactNode } from 'react';
 
+import { SIDEBAR_WIDTH_BOOT_SCRIPT } from '@/components/layout/sidebar-width';
 import { AppProviders } from '@/shared/providers/app-providers';
 
 import './globals.css';
@@ -63,6 +65,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang={locale} suppressHydrationWarning className={`${sans.variable} ${display.variable}`}>
       <body>
+        <Script id="posts-sidebar-width" strategy="beforeInteractive">
+          {SIDEBAR_WIDTH_BOOT_SCRIPT}
+        </Script>
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:shadow-md"

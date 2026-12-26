@@ -1,10 +1,28 @@
-import { screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderWithProviders } from '@/test/render';
 
 import { AppSidebar } from './app-sidebar';
+import {
+  SIDEBAR_WIDTH_CSS_VAR,
+  SIDEBAR_WIDTH_DEFAULT,
+  SIDEBAR_WIDTH_MAX,
+  SIDEBAR_WIDTH_MIN,
+  SIDEBAR_WIDTH_STORAGE_KEY,
+} from './sidebar-width';
+
+function firePointer(target: Element | Window, type: string, clientX: number) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    button: { value: 0 },
+    buttons: { value: type === 'pointerup' ? 0 : 1 },
+    clientX: { value: clientX },
+    pointerId: { value: 1 },
+  });
+  fireEvent(target, event);
+}
 
 const granted = new Set<string>();
 
@@ -75,6 +93,7 @@ describe('AppSidebar', () => {
       granted.add(action);
     }
     window.localStorage.clear();
+    document.documentElement.style.removeProperty(SIDEBAR_WIDTH_CSS_VAR);
   });
 
   it('opens one dropdown at a time and closes it on Escape', async () => {
@@ -133,9 +152,73 @@ describe('AppSidebar', () => {
 
   it('shows personal cabinet, full name and subscription status under the avatar', () => {
     renderWithProviders(<AppSidebar workspaceId="ws" />);
-    expect(screen.getByTestId('sidebar-user-name')).toHaveTextContent('Никита Галкин');
+    expect(screen.getAllByText('Никита Галкин')).toHaveLength(1);
+    expect(screen.getByTestId('user-account-name')).toHaveTextContent('Никита Галкин');
+    expect(screen.getByTestId('user-account-name').className).toContain('whitespace-normal');
+    expect(screen.getByTestId('user-account-name').className).not.toContain('truncate');
     expect(screen.getByTestId('nav-item-account')).toHaveAttribute('href', '/app/ws/account');
     expect(screen.getByTestId('sidebar-subscription-status').textContent).toBeTruthy();
+    expect(screen.getByTestId('sidebar-subscription-status').className).toContain('whitespace-normal');
+    expect(screen.getByTestId('sidebar-subscription-status').className).not.toContain('truncate');
     expect(screen.queryByTestId('nav-item-settings')).not.toBeInTheDocument();
+  });
+
+  it('wraps long menu labels instead of truncating them', () => {
+    renderWithProviders(<AppSidebar workspaceId="ws" />);
+    for (const testId of ['nav-item-messenger', 'nav-item-covers', 'nav-item-tools']) {
+      const label = screen.getByTestId(testId).querySelector('span');
+      expect(label?.className).toContain('whitespace-normal');
+      expect(label?.className).toContain('break-words');
+      expect(label?.className).not.toContain('truncate');
+    }
+    expect(screen.getByTestId('nav-item-messenger')).toHaveTextContent('Сообщения сообществ');
+    expect(screen.getByTestId('nav-item-covers')).toHaveTextContent('Конструктор обложек');
+    expect(screen.getByTestId('nav-item-tools')).toHaveTextContent('Полезные инструменты');
+  });
+
+  it('resizes the desktop sidebar, clamps the range and stores the width', () => {
+    renderWithProviders(<AppSidebar workspaceId="ws" />);
+    const handle = screen.getByTestId('sidebar-resize-handle');
+    expect(handle).toHaveAttribute('aria-valuemin', String(SIDEBAR_WIDTH_MIN));
+    expect(handle).toHaveAttribute('aria-valuemax', String(SIDEBAR_WIDTH_MAX));
+
+    firePointer(handle, 'pointerdown', SIDEBAR_WIDTH_DEFAULT);
+    firePointer(window, 'pointermove', SIDEBAR_WIDTH_DEFAULT + 48);
+    firePointer(window, 'pointerup', SIDEBAR_WIDTH_DEFAULT + 48);
+
+    expect(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)).toBe('320');
+    expect(document.documentElement.style.getPropertyValue(SIDEBAR_WIDTH_CSS_VAR)).toBe('320px');
+    expect(handle).toHaveAttribute('aria-valuenow', '320');
+
+    firePointer(handle, 'pointerdown', 320);
+    firePointer(window, 'pointermove', 20);
+    firePointer(window, 'pointerup', 20);
+    expect(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)).toBe(String(SIDEBAR_WIDTH_MIN));
+
+    firePointer(handle, 'pointerdown', SIDEBAR_WIDTH_MIN);
+    firePointer(window, 'pointermove', 900);
+    firePointer(window, 'pointerup', 900);
+    expect(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)).toBe(String(SIDEBAR_WIDTH_MAX));
+  });
+
+  it('restores a stored width and resets it on double click', async () => {
+    window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, '340');
+    renderWithProviders(<AppSidebar workspaceId="ws" />);
+    const handle = screen.getByTestId('sidebar-resize-handle');
+
+    await waitFor(() => {
+      expect(handle).toHaveAttribute('aria-valuenow', '340');
+    });
+    expect(document.documentElement.style.getPropertyValue(SIDEBAR_WIDTH_CSS_VAR)).toBe('340px');
+
+    fireEvent.doubleClick(handle);
+    expect(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)).toBeNull();
+    expect(handle).toHaveAttribute('aria-valuenow', String(SIDEBAR_WIDTH_DEFAULT));
+    expect(document.documentElement.style.getPropertyValue(SIDEBAR_WIDTH_CSS_VAR)).toBe('');
+  });
+
+  it('does not show the resize handle in the mobile drawer', () => {
+    renderWithProviders(<AppSidebar workspaceId="ws" mode="drawer" />);
+    expect(screen.queryByTestId('sidebar-resize-handle')).not.toBeInTheDocument();
   });
 });
