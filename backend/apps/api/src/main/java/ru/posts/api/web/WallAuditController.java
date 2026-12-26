@@ -44,6 +44,13 @@ public class WallAuditController {
         return audit.start(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, request);
     }
 
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/settings")
+    @Operation(operationId = "wallAuditSettings", summary = "Save wall audit settings and prune stale findings")
+    public WallAuditDtos.Job settings(
+            @PathVariable UUID workspaceId, @RequestBody(required = false) WallAuditDtos.StartRequest request) {
+        return audit.saveSettings(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, request);
+    }
+
     @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/pause")
     @Operation(operationId = "wallAuditPause", summary = "Pause the community wall audit job")
     public WallAuditDtos.Job pause(@PathVariable UUID workspaceId) {

@@ -126,6 +126,25 @@ public final class WallAuditMatcher {
         return word != null && "от".equals(word.trim().toLowerCase(Locale.ROOT));
     }
 
+    public static boolean findingStillRelevant(
+            String postText, String triggerWord, boolean ad, List<String> triggerWords, boolean searchAds) {
+        if (WallAuditMatcher.isBareOt(triggerWord)) {
+            return searchAds && ad;
+        }
+        if (triggerWord != null && triggerWords != null) {
+            for (String word : triggerWords) {
+                if (word != null && word.equalsIgnoreCase(triggerWord.trim())) {
+                    return true;
+                }
+            }
+        }
+        String trigger = firstTrigger(postText == null ? "" : postText, triggerWords);
+        if (trigger != null) {
+            return true;
+        }
+        return searchAds && ad;
+    }
+
     record AdMark(boolean ad, String erid) {}
 
     static AdMark detectAd(JsonNode post, String haystack) {

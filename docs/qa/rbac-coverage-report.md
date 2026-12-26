@@ -8,12 +8,12 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 310 |
-| В матрице RBAC | 241 |
+| OpenAPI operationId | 311 |
+| В матрице RBAC | 242 |
 | Вне RBAC (auth/me/public) | 69 |
 | Роли | 5 |
-| Ячейки роль×эндпоинт | 1205 |
-| Реализованы (hint) | 240 |
+| Ячейки роль×эндпоинт | 1210 |
+| Реализованы (hint) | 241 |
 | Stub / 501 (hint) | 1 — HTTP skip до реализации |
 
 ## Матрица (ожидание HTTP)
@@ -259,6 +259,7 @@
 | `wallAuditPause` | `channels.manage` | yes | A | A | D | D | D |
 | `wallAuditReset` | `channels.manage` | yes | A | A | D | D | D |
 | `wallAuditResume` | `channels.manage` | yes | A | A | D | D | D |
+| `wallAuditSettings` | `channels.manage` | yes | A | A | D | D | D |
 | `wallAuditStart` | `channels.manage` | yes | A | A | D | D | D |
 | `wallAuditStop` | `channels.manage` | yes | A | A | D | D | D |
 | `vkConnectionGet` | `channels.view` | yes | A | A | A | A | A |

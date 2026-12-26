@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resetVkToolsStore } from '@/mocks/vk-tools-store';
-import { resetWallAuditStore } from '@/mocks/wall-audit-store';
+import { resetWallAuditStore, seedWallAuditFindings } from '@/mocks/wall-audit-store';
 import { PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
 import { setAccessToken } from '@/shared/api-client';
 import { renderWithProviders } from '@/test/render';
@@ -105,17 +105,55 @@ describe('VK tools pages', () => {
     expect(await screen.findByTestId('wall-audit-status')).toHaveTextContent('Выполняется');
   });
 
+  it('saves updated wall audit settings and drops findings from removed triggers', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<WallAuditPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    expect(await screen.findByTestId('wall-audit-page')).toBeInTheDocument();
+    await user.type(screen.getByTestId('wall-audit-triggers'), 'займ');
+    await user.click(screen.getByTestId('wall-audit-start'));
+    expect(await screen.findByTestId('wall-audit-status')).toHaveTextContent('Выполняется');
+    await user.click(screen.getByTestId('wall-audit-stop'));
+    expect(await screen.findByTestId('wall-audit-status')).toHaveTextContent('Пауза');
+    expect(screen.getByTestId('wall-audit-triggers')).not.toBeDisabled();
+    await user.clear(screen.getByTestId('wall-audit-triggers'));
+    await user.type(screen.getByTestId('wall-audit-triggers'), 'кредит');
+    await user.click(screen.getByTestId('wall-audit-save'));
+    await waitFor(() => {
+      expect(screen.getByTestId('wall-audit-triggers')).toHaveValue('кредит');
+    });
+  });
+
   it('highlights advertising findings and can hide a selected post', async () => {
     const user = userEvent.setup();
     renderWithProviders(<WallAuditFindingsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
     expect(await screen.findByTestId('wall-audit-findings-page')).toBeInTheDocument();
     expect(await screen.findByText('Реклама · ERID 2VtzqwTest')).toBeInTheDocument();
     expect(screen.getByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000002')).toHaveClass('bg-amber-100/80');
+    expect(screen.getByTestId('wall-audit-findings-total')).toHaveTextContent('Всего: 2');
+    expect(screen.getByTestId('wall-audit-page-size')).toHaveValue('25');
     await user.click(screen.getByTestId('wall-audit-select-all'));
     await user.click(screen.getByTestId('wall-audit-hide-selected'));
     await waitFor(() => {
       expect(screen.getByText('Пока нет постов на проверку.')).toBeInTheDocument();
     });
+  });
+
+  it('paginates review findings and can change the page size', async () => {
+    const user = userEvent.setup();
+    seedWallAuditFindings(30);
+    renderWithProviders(<WallAuditFindingsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    expect(await screen.findByTestId('wall-audit-findings-page')).toBeInTheDocument();
+    expect(await screen.findByTestId('wall-audit-findings-total')).toHaveTextContent('Всего: 30');
+    expect(screen.getByTestId('wall-audit-page-indicator')).toHaveTextContent('Страница 1 из 2');
+    expect(screen.getAllByTestId(/wall-audit-finding-/)).toHaveLength(25);
+    await user.click(screen.getByTestId('wall-audit-page-next'));
+    await waitFor(() => {
+      expect(screen.getByTestId('wall-audit-page-indicator')).toHaveTextContent('Страница 2 из 2');
+    });
+    expect(screen.getAllByTestId(/wall-audit-finding-/)).toHaveLength(5);
+    await user.selectOptions(screen.getByTestId('wall-audit-page-size'), '50');
+    expect(await screen.findByTestId('wall-audit-page-indicator')).toHaveTextContent('Страница 1 из 1');
+    expect(screen.getAllByTestId(/wall-audit-finding-/)).toHaveLength(30);
   });
 
   it('asks for confirmation before deleting a review post from VK', async () => {

@@ -4,7 +4,7 @@ import type { WallAuditFinding } from '@posts/api-client';
 import { Button, ConfirmActionDialog, EmptyState } from '@posts/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { queryKeys } from '@/shared/api-client';
 import { useCan } from '@/shared/hooks/use-can';
@@ -12,6 +12,8 @@ import { useMe } from '@/shared/hooks/use-me';
 import { getErrorMessage } from '@/shared/lib/errors';
 
 import { deleteWallAuditFindings, hideWallAuditFindings, listWallAuditFindings } from '../api/wall-audit-api';
+
+const PAGE_SIZES = [25, 50, 100] as const;
 
 const MONTHS = [
   'январь',
@@ -49,18 +51,38 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
   const queryClient = useQueryClient();
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
   const [month, setMonth] = useState('all');
+  const [pageSize, setPageSize] = useState<(typeof PAGE_SIZES)[number]>(25);
+  const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [confirm, setConfirm] = useState<'selected' | 'non-ads' | 'single' | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const offset = page * pageSize;
 
   const findingsQuery = useQuery({
-    queryKey: queryKeys.tools.wallAuditFindings(workspaceId, { month, sort }),
-    queryFn: () => listWallAuditFindings(workspaceId, { month, sort, limit: 200, offset: 0 }),
+    queryKey: queryKeys.tools.wallAuditFindings(workspaceId, { month, sort, limit: pageSize, offset }),
+    queryFn: () => listWallAuditFindings(workspaceId, { month, sort, limit: pageSize, offset }),
     enabled: canView,
     refetchInterval: 4000,
+    placeholderData: (previous) => previous,
   });
   const items = findingsQuery.data?.items ?? [];
+  const total = findingsQuery.data?.total ?? 0;
   const months = findingsQuery.data?.months ?? [];
+  const pageCount = Math.max(1, Math.ceil(total / pageSize) || 1);
+
+  useEffect(() => {
+    setPage(0);
+    setSelected([]);
+  }, [month, sort, pageSize]);
+
+  useEffect(() => {
+    if (!findingsQuery.data || findingsQuery.isPlaceholderData) {
+      return;
+    }
+    if (page > 0 && page >= pageCount) {
+      setPage(pageCount - 1);
+    }
+  }, [findingsQuery.data, findingsQuery.isPlaceholderData, page, pageCount]);
   const selectedSet = useMemo(() => new Set(selected), [selected]);
   const allSelected = items.length > 0 && items.every((item) => item.id && selectedSet.has(item.id));
 
@@ -143,6 +165,24 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
             ))}
           </select>
         </label>
+        <label className="space-y-1 text-sm">
+          <span className="font-medium">На странице</span>
+          <select
+            className="h-10 rounded-md border border-border bg-background px-3"
+            value={pageSize}
+            onChange={(event) => setPageSize(Number(event.target.value) as (typeof PAGE_SIZES)[number])}
+            data-testid="wall-audit-page-size"
+          >
+            {PAGE_SIZES.map((size) => (
+              <option key={size} value={size}>
+                {size}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="text-sm text-muted-foreground" data-testid="wall-audit-findings-total">
+          Всего: {total}
+        </p>
       </div>
 
       {canManage ? (
@@ -223,6 +263,30 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
             )}
           </tbody>
         </table>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2" data-testid="wall-audit-pagination">
+        <Button
+          type="button"
+          variant="outline"
+          data-testid="wall-audit-page-prev"
+          disabled={page <= 0}
+          onClick={() => setPage((current) => Math.max(0, current - 1))}
+        >
+          Назад
+        </Button>
+        <p className="text-sm text-muted-foreground" data-testid="wall-audit-page-indicator">
+          Страница {page + 1} из {pageCount}
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          data-testid="wall-audit-page-next"
+          disabled={page + 1 >= pageCount}
+          onClick={() => setPage((current) => current + 1)}
+        >
+          Вперёд
+        </Button>
       </div>
 
       <ConfirmActionDialog

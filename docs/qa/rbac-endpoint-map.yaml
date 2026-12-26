@@ -2254,6 +2254,14 @@ endpoints:
   action: channels.manage
   pathParams:
     workspaceId: '{workspaceId}'
+- operationId: wallAuditSettings
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/settings
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
 - operationId: wallAuditStart
   method: POST
   path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/start

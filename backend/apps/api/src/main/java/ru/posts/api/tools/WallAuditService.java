@@ -72,6 +72,8 @@ public class WallAuditService {
                 .orElse(null);
         if (open != null) {
             if (open.getStatus().startsWith("paused")) {
+                applySettings(open, request, true);
+                pruneStaleFindings(open);
                 return resume(userId, workspaceId);
             }
             throw new ApiException(
@@ -79,42 +81,47 @@ public class WallAuditService {
                     ProblemCodes.CONFLICT,
                     "Обход уже запущен. Остановите текущую задачу перед новым запуском.");
         }
-        if (request == null || request.dailyLimit() == null || !DAILY_LIMITS.contains(request.dailyLimit())) {
-            throw new ApiException(
-                    HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Выберите дневной лимит обхода");
-        }
-        String scope = request.scope() == null ? "all" : request.scope().trim().toLowerCase(Locale.ROOT);
-        if (!scope.equals("all") && !scope.equals("selected")) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Укажите охват сообществ");
-        }
-        List<String> words = WallAuditMatcher.parseTriggerWords(request.triggerWords());
-        boolean searchAds = Boolean.TRUE.equals(request.searchAds());
-        if (words.isEmpty() && !searchAds) {
-            throw new ApiException(
-                    HttpStatus.BAD_REQUEST,
-                    ProblemCodes.VALIDATION_FAILED,
-                    "Укажите триггерные слова или включите поиск рекламных постов");
-        }
-        List<ChannelEntity> channels = resolveChannels(workspaceId, scope, request.channelIds());
-        if (channels.isEmpty()) {
-            throw new ApiException(
-                    HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Нет подключённых сообществ VK для обхода");
-        }
+        ValidatedSettings settings = validateSettings(workspaceId, request);
+        pruneStaleFindings(workspaceId, settings.words(), settings.searchAds(), settings.postedFrom());
         WallAuditJobEntity job = new WallAuditJobEntity();
         job.setWorkspaceId(workspaceId);
         job.setCreatedBy(userId);
         job.setStatus("queued");
-        job.setScope(scope);
-        job.setChannelIds(
-                channels.stream().map(channel -> channel.getId().toString()).toList());
-        job.setTriggerWords(words);
-        job.setSearchAds(searchAds);
-        job.setDailyLimit(request.dailyLimit());
-        job.setPostedFrom(parsePostedFrom(request.postedFrom()));
-        job.setCommunitiesTotal(channels.size());
+        applyValidated(job, settings);
+        job.setCommunitiesChecked(0);
+        job.setCommunitiesCheckedToday(0);
+        job.setFindingsCount(0);
+        job.setCursorChannelIndex(0);
+        job.setCursorWallOffset(0);
         job.setCheckedChannelIds(List.of());
         job.setCreatedAt(Instant.now());
         job.setUpdatedAt(Instant.now());
+        return toJob(jobRepository.save(job));
+    }
+
+    @Transactional
+    public WallAuditDtos.Job saveSettings(UUID userId, UUID workspaceId, WallAuditDtos.StartRequest request) {
+        access.requirePermission(workspaceId, userId, "channels.manage");
+        WallAuditJobEntity job = jobRepository
+                .findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(workspaceId, OPEN_STATUSES)
+                .or(() -> jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(workspaceId).stream()
+                        .findFirst())
+                .orElse(null);
+        ValidatedSettings settings = validateSettings(workspaceId, request);
+        if (job == null) {
+            job = new WallAuditJobEntity();
+            job.setWorkspaceId(workspaceId);
+            job.setCreatedBy(userId);
+            job.setStatus("succeeded");
+            job.setCreatedAt(Instant.now());
+            job.setFinishedAt(Instant.now());
+        } else if ("queued".equals(job.getStatus()) || "running".equals(job.getStatus())) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT, ProblemCodes.CONFLICT, "Остановите обход, чтобы сохранить новые настройки");
+        }
+        applyValidated(job, settings);
+        job.setUpdatedAt(Instant.now());
+        pruneStaleFindings(workspaceId, settings.words(), settings.searchAds(), settings.postedFrom());
         return toJob(jobRepository.save(job));
     }
 
@@ -145,6 +152,7 @@ public class WallAuditService {
         job.setErrorCode(null);
         job.setErrorMessage(null);
         job.setUpdatedAt(Instant.now());
+        pruneStaleFindings(job);
         return toJob(jobRepository.save(job));
     }
 
@@ -187,7 +195,7 @@ public class WallAuditService {
             from = yearMonth.atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC);
             to = yearMonth.plusMonths(1).atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC);
         }
-        int size = limit == null ? 100 : Math.min(Math.max(limit, 1), 300);
+        int size = limit == null ? 25 : Math.min(Math.max(limit, 1), 100);
         int skip = offset == null ? 0 : Math.max(offset, 0);
         Sort order = "oldest".equals(sort)
                 ? Sort.by("postedAt").ascending()
@@ -271,6 +279,99 @@ public class WallAuditService {
         Set<UUID> wanted = selected == null ? Set.of() : new LinkedHashSet<>(selected);
         return vk.stream().filter(channel -> wanted.contains(channel.getId())).toList();
     }
+
+    private ValidatedSettings validateSettings(UUID workspaceId, WallAuditDtos.StartRequest request) {
+        if (request == null || request.dailyLimit() == null || !DAILY_LIMITS.contains(request.dailyLimit())) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Выберите дневной лимит обхода");
+        }
+        String scope = request.scope() == null ? "all" : request.scope().trim().toLowerCase(Locale.ROOT);
+        if (!scope.equals("all") && !scope.equals("selected")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Укажите охват сообществ");
+        }
+        List<String> words = WallAuditMatcher.parseTriggerWords(request.triggerWords());
+        boolean searchAds = Boolean.TRUE.equals(request.searchAds());
+        if (words.isEmpty() && !searchAds) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    ProblemCodes.VALIDATION_FAILED,
+                    "Укажите триггерные слова или включите поиск рекламных постов");
+        }
+        List<ChannelEntity> channels = resolveChannels(workspaceId, scope, request.channelIds());
+        if (channels.isEmpty()) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Нет подключённых сообществ VK для обхода");
+        }
+        return new ValidatedSettings(
+                scope,
+                channels.stream().map(channel -> channel.getId().toString()).toList(),
+                words,
+                searchAds,
+                request.dailyLimit(),
+                parsePostedFrom(request.postedFrom()),
+                channels.size());
+    }
+
+    private void applySettings(WallAuditJobEntity job, WallAuditDtos.StartRequest request, boolean required) {
+        if (request == null) {
+            if (required
+                    && (job.getTriggerWords() == null || job.getTriggerWords().isEmpty())
+                    && !job.isSearchAds()) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        ProblemCodes.VALIDATION_FAILED,
+                        "Укажите триггерные слова или включите поиск рекламных постов");
+            }
+            return;
+        }
+        applyValidated(job, validateSettings(job.getWorkspaceId(), request));
+        job.setUpdatedAt(Instant.now());
+        jobRepository.save(job);
+    }
+
+    private void applyValidated(WallAuditJobEntity job, ValidatedSettings settings) {
+        boolean channelsChanged = !settings.channelIds().equals(job.getChannelIds());
+        job.setScope(settings.scope());
+        job.setChannelIds(settings.channelIds());
+        job.setTriggerWords(settings.words());
+        job.setSearchAds(settings.searchAds());
+        job.setDailyLimit(settings.dailyLimit());
+        job.setPostedFrom(settings.postedFrom());
+        job.setCommunitiesTotal(settings.communitiesTotal());
+        if (channelsChanged) {
+            job.setCursorChannelIndex(0);
+            job.setCursorWallOffset(0);
+            job.setCommunitiesChecked(0);
+            job.setCheckedChannelIds(List.of());
+        }
+    }
+
+    private void pruneStaleFindings(WallAuditJobEntity job) {
+        pruneStaleFindings(job.getWorkspaceId(), job.getTriggerWords(), job.isSearchAds(), job.getPostedFrom());
+    }
+
+    void pruneStaleFindings(UUID workspaceId, List<String> words, boolean searchAds, LocalDate postedFrom) {
+        Instant cutoff =
+                postedFrom == null ? Instant.EPOCH : postedFrom.atStartOfDay().toInstant(ZoneOffset.UTC);
+        for (WallAuditFindingEntity finding : findingRepository.findByWorkspaceIdAndStatus(workspaceId, "pending")) {
+            boolean tooOld =
+                    finding.getPostedAt() != null && finding.getPostedAt().isBefore(cutoff);
+            boolean relevant = WallAuditMatcher.findingStillRelevant(
+                    finding.getPostText(), finding.getTriggerWord(), finding.isAd(), words, searchAds);
+            if (tooOld || !relevant) {
+                findingRepository.delete(finding);
+            }
+        }
+    }
+
+    private record ValidatedSettings(
+            String scope,
+            List<String> channelIds,
+            List<String> words,
+            boolean searchAds,
+            int dailyLimit,
+            LocalDate postedFrom,
+            int communitiesTotal) {}
 
     static LocalDate parsePostedFrom(String raw) {
         if (raw == null || raw.isBlank()) {

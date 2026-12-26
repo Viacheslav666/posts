@@ -3,7 +3,7 @@
 import { Button, EmptyState, Input, Progress } from '@posts/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { listChannels } from '@/features/channels/api/channels-api';
 import { queryKeys } from '@/shared/api-client';
@@ -11,7 +11,13 @@ import { useCan } from '@/shared/hooks/use-can';
 import { useMe } from '@/shared/hooks/use-me';
 import { getErrorMessage } from '@/shared/lib/errors';
 
-import { getWallAudit, resetWallAudit, startWallAudit, stopWallAudit } from '../api/wall-audit-api';
+import {
+  getWallAudit,
+  resetWallAudit,
+  saveWallAuditSettings,
+  startWallAudit,
+  stopWallAudit,
+} from '../api/wall-audit-api';
 import { jobStatusLabel } from '../model/status-labels';
 import { VkChannelMultiSelect } from './vk-channel-multi-select';
 
@@ -41,6 +47,7 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
   const [searchAds, setSearchAds] = useState(false);
   const [dailyLimit, setDailyLimit] = useState<(typeof DAILY_LIMITS)[number]>(100);
   const [postedFrom, setPostedFrom] = useState(isoDateMonthsAgo(12));
+  const hydratedJobId = useRef<string | null>(null);
 
   const channelsQuery = useQuery({
     queryKey: queryKeys.channels.list(workspaceId),
@@ -62,21 +69,47 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
   });
   const job = jobQuery.data?.job;
   const running = job?.status === 'queued' || job?.status === 'running';
-  const paused = Boolean(job?.status?.startsWith('paused'));
   const finished = job?.status === 'succeeded' || job?.status === 'cancelled' || job?.status === 'failed';
+  const settingsBody = {
+    scope,
+    channelIds: scope === 'selected' ? channelIds : [],
+    triggerWords,
+    searchAds,
+    dailyLimit,
+    postedFrom,
+  };
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: queryKeys.tools.wallAudit(workspaceId) });
+  useEffect(() => {
+    if (!job?.id) {
+      return;
+    }
+    if (hydratedJobId.current === job.id && !running) {
+      return;
+    }
+    hydratedJobId.current = job.id;
+    setScope(job.scope === 'selected' ? 'selected' : 'all');
+    setChannelIds((job.channelIds ?? []).map(String));
+    setTriggerWords((job.triggerWords ?? []).join('\n'));
+    setSearchAds(Boolean(job.searchAds));
+    if (job.dailyLimit && DAILY_LIMITS.includes(job.dailyLimit as (typeof DAILY_LIMITS)[number])) {
+      setDailyLimit(job.dailyLimit as (typeof DAILY_LIMITS)[number]);
+    }
+    if (job.postedFrom) {
+      setPostedFrom(job.postedFrom);
+    }
+  }, [job, running]);
+
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: queryKeys.tools.all(workspaceId) });
   const startMutation = useMutation({
-    mutationFn: () =>
-      startWallAudit(workspaceId, {
-        scope,
-        channelIds: scope === 'selected' ? channelIds : [],
-        triggerWords,
-        searchAds,
-        dailyLimit,
-        postedFrom,
-      }),
+    mutationFn: () => startWallAudit(workspaceId, settingsBody),
     onSuccess: invalidate,
+  });
+  const saveMutation = useMutation({
+    mutationFn: () => saveWallAuditSettings(workspaceId, settingsBody),
+    onSuccess: (saved) => {
+      hydratedJobId.current = saved.id ?? hydratedJobId.current;
+      invalidate();
+    },
   });
   const stopMutation = useMutation({ mutationFn: () => stopWallAudit(workspaceId), onSuccess: invalidate });
   const resetMutation = useMutation({ mutationFn: () => resetWallAudit(workspaceId), onSuccess: invalidate });
@@ -92,7 +125,7 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
   const checked = job?.communitiesChecked ?? 0;
   const remaining = job?.communitiesRemaining ?? Math.max(total - checked, 0);
   const percent = total <= 0 ? 0 : Math.min(100, Math.round((checked / total) * 100));
-  const formLocked = running || paused;
+  const formLocked = running;
 
   return (
     <div className="space-y-6" data-testid="wall-audit-page">
@@ -203,6 +236,15 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
+              variant="outline"
+              data-testid="wall-audit-save"
+              disabled={formLocked || saveMutation.isPending}
+              onClick={() => saveMutation.mutate()}
+            >
+              Сохранить настройки
+            </Button>
+            <Button
+              type="button"
               data-testid="wall-audit-start"
               disabled={startMutation.isPending || running}
               onClick={() => startMutation.mutate()}
@@ -229,9 +271,9 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
             </Button>
           </div>
         ) : null}
-        {startMutation.error || stopMutation.error || resetMutation.error ? (
+        {startMutation.error || saveMutation.error || stopMutation.error || resetMutation.error ? (
           <p className="text-sm text-destructive">
-            {getErrorMessage(startMutation.error ?? stopMutation.error ?? resetMutation.error)}
+            {getErrorMessage(startMutation.error ?? saveMutation.error ?? stopMutation.error ?? resetMutation.error)}
           </p>
         ) : null}
       </section>

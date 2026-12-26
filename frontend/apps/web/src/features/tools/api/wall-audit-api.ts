@@ -28,6 +28,16 @@ export async function startWallAudit(workspaceId: string, body: WallAuditStartRe
   );
 }
 
+export async function saveWallAuditSettings(workspaceId: string, body: WallAuditStartRequest): Promise<WallAuditJob> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/settings', {
+      params: { path: { workspaceId } },
+      body,
+    }),
+  );
+}
+
 export async function pauseWallAudit(workspaceId: string): Promise<WallAuditJob> {
   const client = getApiClient();
   return unwrapApi(

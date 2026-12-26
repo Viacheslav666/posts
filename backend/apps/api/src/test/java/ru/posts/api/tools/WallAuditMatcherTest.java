@@ -79,6 +79,22 @@ class WallAuditMatcherTest {
     }
 
     @Test
+    void dropsFindingsThatNoLongerMatchUpdatedTriggers() {
+        assertThat(WallAuditMatcher.findingStillRelevant("Кредит наличными", "кредит", false, List.of("займ"), false))
+                .isFalse();
+        assertThat(WallAuditMatcher.findingStillRelevant("от партнёра", "от", false, List.of("займ"), false))
+                .isFalse();
+        assertThat(WallAuditMatcher.findingStillRelevant("Быстрый займ", "займ", false, List.of("займ"), false))
+                .isTrue();
+        assertThat(WallAuditMatcher.findingStillRelevant("Курс от 5000", "от 5000", false, List.of("займ"), false))
+                .isTrue();
+        assertThat(WallAuditMatcher.findingStillRelevant("Реклама erid: abcd", null, true, List.of("займ"), true))
+                .isTrue();
+        assertThat(WallAuditMatcher.findingStillRelevant("Реклама erid: abcd", null, true, List.of("займ"), false))
+                .isFalse();
+    }
+
+    @Test
     void detectsMarkedAsAdsAndAdMarker() {
         ObjectNode marked = mapper.createObjectNode();
         marked.put("text", "Обычный текст");
