@@ -51,7 +51,7 @@ import { BulkActionsBar } from './bulk-actions-bar';
 const NETWORK_OPTIONS = ['vk', 'tg', 'ok', 'max', 'rutube'] as const;
 
 const POSTS_LIST_GRID =
-  'grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-3 sm:grid-cols-[1.25rem_minmax(0,1fr)_10rem_9.5rem]';
+  'grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-3 sm:grid-cols-[1.25rem_minmax(0,1fr)_12rem_minmax(0,1fr)_9.5rem]';
 
 type ChannelLinkSource = Channel & {
   url?: string;
@@ -409,9 +409,13 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
             >
               <span className="w-4" aria-hidden />
               <span className="min-w-0 truncate">{t('columns.post')}</span>
-              <span className="hidden min-w-0 truncate sm:block" data-testid="posts-community-header">
+              <span
+                className="hidden min-w-0 truncate text-center sm:block"
+                data-testid="posts-community-header"
+              >
                 {t('community')}
               </span>
+              <span className="hidden sm:block" aria-hidden />
               <span className="text-right">{t('filters.status')}</span>
             </div>
             <div
@@ -684,7 +688,7 @@ function PostListRow({
         </div>
       </div>
       <span
-        className="hidden min-w-0 items-center text-sm sm:flex"
+        className="hidden min-w-0 items-center justify-center text-sm sm:flex"
         title={community.title || undefined}
         data-testid="posts-row-community"
       >
@@ -693,6 +697,7 @@ function PostListRow({
           <span className="shrink-0 text-muted-foreground">{` +${extraCommunities}`}</span>
         ) : null}
       </span>
+      <span className="hidden sm:block" aria-hidden />
       <span className="flex items-center justify-end gap-2 whitespace-nowrap">
         <AdLabel ad={post.ad} />
         <PostStatusBadge status={post.status ?? 'draft'} label={statusLabel} />

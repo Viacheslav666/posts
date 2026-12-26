@@ -101,8 +101,14 @@ describe('PostsListPage', () => {
 
     const header = screen.getByTestId('posts-list-header');
     const row = singleRow as HTMLElement;
-    expect(header.className).toContain('sm:grid-cols-[1.25rem_minmax(0,1fr)_10rem_9.5rem]');
-    expect(row.className).toContain('sm:grid-cols-[1.25rem_minmax(0,1fr)_10rem_9.5rem]');
+    expect(header.className).toContain(
+      'sm:grid-cols-[1.25rem_minmax(0,1fr)_12rem_minmax(0,1fr)_9.5rem]',
+    );
+    expect(row.className).toContain(
+      'sm:grid-cols-[1.25rem_minmax(0,1fr)_12rem_minmax(0,1fr)_9.5rem]',
+    );
+    expect(screen.getByTestId('posts-community-header').className).toContain('text-center');
+    expect(singleCommunity.className).toContain('justify-center');
   });
 
   it('builds VK community URLs from screen name, group id, and profile id', () => {
