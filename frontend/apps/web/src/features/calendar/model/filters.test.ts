@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   applyAdFilter,
+  calendarContentKind,
   calendarItemAt,
   channelTitlesForItem,
   isCalendarAdItem,
@@ -23,6 +24,12 @@ describe('calendar filters', () => {
     expect(applyAdFilter(items, 'ad').map((item) => item.id)).toEqual(['ad', 'marked']);
     expect(applyAdFilter(items, 'regular').map((item) => item.id)).toEqual(['plain']);
     expect(applyAdFilter(items)).toHaveLength(3);
+  });
+
+  it('treats missing contentKind as a post and story as a story', () => {
+    expect(calendarContentKind({})).toBe('post');
+    expect(calendarContentKind({ contentKind: 'post' })).toBe('post');
+    expect(calendarContentKind({ contentKind: 'story' })).toBe('story');
   });
 
   it('places published posts by publishedAt when scheduledAt is missing', () => {

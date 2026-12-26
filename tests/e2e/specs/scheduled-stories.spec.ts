@@ -108,8 +108,10 @@ test.describe('Scheduled stories (FE-13)', () => {
     await page.goto(`/app/${demoWorkspace}/calendar`);
     const kindFilter = page.getByTestId('calendar-filter-content-kind');
     await expect(kindFilter).toBeVisible();
-    await kindFilter.click();
-    await page.getByRole('option', { name: 'Истории' }).click();
+    await expect(page.getByTestId('calendar-legend')).toBeVisible();
+    await kindFilter.getByRole('tab', { name: 'Истории' }).click();
+    await expect(page.getByTestId('calendar-story-badge').first()).toBeVisible();
+    await expect(page.getByTestId('calendar-story-badge').first()).toHaveText('История');
   });
 
   test('story editor a11y has no serious/critical axe violations', async ({ page }) => {

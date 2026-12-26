@@ -97,4 +97,32 @@ describe('post-store MSW', () => {
     expect(regular.every((item) => !item.ad)).toBe(true);
     expect(regular.some((item) => item.id === POST_IDS.published)).toBe(true);
   });
+
+  it('includes scheduled stories in the calendar and filters by contentKind', () => {
+    const from = new Date(Date.now() - 7 * 86400000).toISOString();
+    const to = new Date(Date.now() + 14 * 86400000).toISOString();
+    const items = listCalendar({ workspaceId: PERSONAL_WORKSPACE_ID, from, to });
+    const story = items.find((item) => item.id === POST_IDS.storyVk);
+    expect(story?.contentKind).toBe('story');
+    expect(story?.scheduledAt).toBeTruthy();
+    expect(story?.status).toBe('scheduled');
+
+    const stories = listCalendar({
+      workspaceId: PERSONAL_WORKSPACE_ID,
+      from,
+      to,
+      contentKind: 'story',
+    });
+    expect(stories.length).toBeGreaterThan(0);
+    expect(stories.every((item) => item.contentKind === 'story')).toBe(true);
+
+    const posts = listCalendar({
+      workspaceId: PERSONAL_WORKSPACE_ID,
+      from,
+      to,
+      contentKind: 'post',
+    });
+    expect(posts.every((item) => item.contentKind === 'post')).toBe(true);
+    expect(posts.some((item) => item.id === POST_IDS.storyVk)).toBe(false);
+  });
 });
