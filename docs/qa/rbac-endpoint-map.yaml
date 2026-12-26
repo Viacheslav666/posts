@@ -455,6 +455,26 @@ endpoints:
   action: billing.view
   query:
     workspaceId: '{workspaceId}'
+- operationId: billingGetPayment
+  method: GET
+  path: /api/v1/billing/payments/{paymentId}
+  implementedHint: true
+  rbac: matrix
+  action: billing.view
+  pathParams:
+    paymentId: '{paymentId}'
+  query:
+    workspaceId: '{workspaceId}'
+- operationId: billingCheckPayment
+  method: POST
+  path: /api/v1/billing/payments/{paymentId}/check
+  implementedHint: true
+  rbac: matrix
+  action: billing.view
+  pathParams:
+    paymentId: '{paymentId}'
+  query:
+    workspaceId: '{workspaceId}'
 - operationId: billingChangePlan
   method: POST
   path: /api/v1/billing/plan/change

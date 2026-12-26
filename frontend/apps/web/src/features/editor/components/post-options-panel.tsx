@@ -25,6 +25,7 @@ type PostOptionsPanelProps = {
   adAutoDeleteEnabled?: boolean;
   onDeleteAfterManualChange?: (manual: boolean) => void;
   unpinAtError?: string;
+  part?: 'all' | 'publish' | 'task';
 };
 
 const PRESETS: RecurrencePresetId[] = [
@@ -64,9 +65,14 @@ export function PostOptionsPanel({
   adAutoDeleteEnabled = true,
   onDeleteAfterManualChange,
   unpinAtError,
+  part = 'all',
 }: PostOptionsPanelProps) {
   const t = useTranslations('editor.options');
   const preset = presetFromRecurrence(options.recurrence);
+  const showPublish = part === 'all' || part === 'publish';
+  const showTask = part === 'all' || part === 'task';
+  const heading =
+    part === 'publish' ? t('publishTitle') : part === 'task' ? t('taskTitle') : t('title');
 
   const patchVariant = (patch: Partial<PostVariantOptions>) => {
     onChange({ ...options, variant: { ...options.variant, ...patch } });
@@ -78,10 +84,11 @@ export function PostOptionsPanel({
     <section
       aria-label={t('label')}
       className="space-y-4 rounded-lg border border-border bg-card/40 p-4"
-      data-testid="post-options-panel"
+      data-testid={part === 'publish' ? 'post-publish-params' : 'post-options-panel'}
     >
-      <h2 className="text-sm font-semibold">{t('title')}</h2>
+      <h2 className="text-sm font-semibold">{heading}</h2>
 
+      {showPublish ? (
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm">
           <span>{t('titleField')}</span>
@@ -190,7 +197,9 @@ export function PostOptionsPanel({
           }}
         />
       </div>
+      ) : null}
 
+      {showPublish ? (
       <div className="grid gap-3 sm:grid-cols-2" data-testid="post-options-flags">
         <OptionField supported={isOptionSupported('signed', networks)} unsupportedHint={unsupported}>
           <label className="flex items-center gap-2 text-sm">
@@ -273,18 +282,21 @@ export function PostOptionsPanel({
             ) : null}
           </div>
         </OptionField>
-
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={options.removeAfterPublish}
-            onChange={(event) =>
-              onChange({ ...options, removeAfterPublish: event.target.checked })
-            }
-          />
-          {t('removeAfterPublish')}
-        </label>
       </div>
+      ) : null}
+
+      {showTask ? (
+      <>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={options.removeAfterPublish}
+          onChange={(event) =>
+            onChange({ ...options, removeAfterPublish: event.target.checked })
+          }
+        />
+        {t('removeAfterPublish')}
+      </label>
 
       <label className="flex flex-col gap-1 text-sm" data-testid="option-delete-task-at">
         <span>{t('deleteTaskAt')}</span>
@@ -377,23 +389,6 @@ export function PostOptionsPanel({
           </label>
         </OptionField>
 
-        <OptionField
-          supported={isOptionSupported('primaryAttachmentsMode', networks)}
-          unsupportedHint={unsupported}
-        >
-          <label className="flex flex-col gap-1 text-sm">
-            <span>{t('attachmentsMode')}</span>
-            <select
-              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-              value={options.variant.primaryAttachmentsMode ?? 'grid'}
-              aria-label={t('attachmentsMode')}
-              onChange={(event) => patchVariant({ primaryAttachmentsMode: event.target.value })}
-            >
-              <option value="grid">{t('attachments.grid')}</option>
-              <option value="carousel">{t('attachments.carousel')}</option>
-            </select>
-          </label>
-        </OptionField>
       </div>
 
       <OptionField supported={isOptionSupported('poll', networks)} unsupportedHint={unsupported}>
@@ -613,6 +608,28 @@ export function PostOptionsPanel({
           />
         </label>
       </div>
+      </>
+      ) : null}
+
+      {showPublish ? (
+        <OptionField
+          supported={isOptionSupported('primaryAttachmentsMode', networks)}
+          unsupportedHint={unsupported}
+        >
+          <label className="flex flex-col gap-1 text-sm">
+            <span>{t('attachmentsMode')}</span>
+            <select
+              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+              value={options.variant.primaryAttachmentsMode ?? 'grid'}
+              aria-label={t('attachmentsMode')}
+              onChange={(event) => patchVariant({ primaryAttachmentsMode: event.target.value })}
+            >
+              <option value="grid">{t('attachments.grid')}</option>
+              <option value="carousel">{t('attachments.carousel')}</option>
+            </select>
+          </label>
+        </OptionField>
+      ) : null}
     </section>
   );
 }

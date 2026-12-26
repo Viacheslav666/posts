@@ -125,6 +125,10 @@ public class WalletLedgerJdbc {
         if (replay.isPresent()) {
             return new LedgerResult(replay.get(), amountKopecks, true);
         }
+        if ("payment".equals(kind) && refId != null && hasPaymentCredit(refId)) {
+            UUID existing = findByIdempotency(paymentCreditKey(refId)).orElse(refId);
+            return new LedgerResult(existing, amountKopecks, true);
+        }
         UUID entryId = UuidV7.generate();
         try {
             insertLedger(entryId, workspaceId, amountKopecks, kind, bonus, idempotencyKey, refId, description);
@@ -237,6 +241,36 @@ public class WalletLedgerJdbc {
         }
     }
 
+    @Transactional(readOnly = true)
+    public Optional<UUID> findByIdempotencyKey(String key) {
+        return findByIdempotency(key);
+    }
+
+    @Transactional(readOnly = true)
+    public boolean hasPaymentCredit(UUID paymentId) {
+        if (paymentId == null) {
+            return false;
+        }
+        if (findByIdempotency(paymentCreditKey(paymentId)).isPresent()) {
+            return true;
+        }
+        Integer found = jdbc.sql(
+                        """
+                        SELECT 1 FROM ledger_entries
+                        WHERE kind = 'payment' AND ref_id = :paymentId
+                        LIMIT 1
+                        """)
+                .param("paymentId", paymentId)
+                .query(Integer.class)
+                .optional()
+                .orElse(null);
+        return found != null;
+    }
+
+    public static String paymentCreditKey(UUID paymentId) {
+        return "payment:" + paymentId + ":credit";
+    }
+
     private Optional<UUID> findByIdempotency(String key) {
         if (key == null || key.isBlank()) {
             return Optional.empty();
@@ -283,6 +317,20 @@ public class WalletLedgerJdbc {
             Optional<UUID> existing = findByIdempotency(idempotencyKey);
             if (existing.isPresent()) {
                 throw new IdempotentReplayException(existing.get());
+            }
+            if ("payment".equals(kind) && refId != null) {
+                Optional<UUID> paymentCredit = jdbc.sql(
+                                """
+                                SELECT id FROM ledger_entries
+                                WHERE kind = 'payment' AND ref_id = :paymentId
+                                LIMIT 1
+                                """)
+                        .param("paymentId", refId)
+                        .query((rs, n) -> rs.getObject("id", UUID.class))
+                        .optional();
+                if (paymentCredit.isPresent()) {
+                    throw new IdempotentReplayException(paymentCredit.get());
+                }
             }
             throw ex;
         }

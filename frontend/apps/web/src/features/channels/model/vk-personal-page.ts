@@ -29,9 +29,13 @@ export function isVkPersonalPagePublishBlocked(channel: VkPersonalPageLike): boo
   return isVkPersonalPage(channel) && channel.status === 'no_permissions';
 }
 
-/** Dashboard "communities need attention" is about communities, not a personal VK page. */
+/**
+ * Attention list is "connections that need attention". A personal page whose only
+ * issue is the VK ID wall restriction is not a broken connection. A real token
+ * problem still belongs in the list, with its personal-page label.
+ */
 export function needsCommunityAttention(channel: VkPersonalPageLike): boolean {
-  if (isVkPersonalPage(channel)) {
+  if (isVkPersonalPagePublishBlocked(channel)) {
     return false;
   }
   return channel.status === 'reauth_required' || channel.status === 'no_permissions';

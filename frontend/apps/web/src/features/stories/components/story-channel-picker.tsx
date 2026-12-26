@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
 import type { EditorChannelOption } from '@/features/channels/hooks/use-workspace-channels';
+import { ChannelSetSelect } from '@/features/editor/components/channel-set-select';
 import { useCan } from '@/shared/hooks/use-can';
 
 import {
@@ -88,6 +89,13 @@ export function StoryChannelPicker({
         <Badge variant="draft">{t('selected', { count: selectedIds.length })}</Badge>
       </div>
       <p className="text-xs text-muted-foreground">{t('hint')}</p>
+      <ChannelSetSelect
+        workspaceId={workspaceId}
+        availableIds={channels
+          .filter((channel) => isStorySupportedNetwork(channel.network))
+          .map((channel) => channel.id)}
+        onApply={onChange}
+      />
       <label className="sr-only" htmlFor="story-channel-search">
         {t('search')}
       </label>

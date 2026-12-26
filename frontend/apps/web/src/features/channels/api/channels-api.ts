@@ -200,11 +200,24 @@ export async function resumeVkPublications(
 
 export async function listChannelSets(workspaceId: string): Promise<ChannelSetPage> {
   const client = getApiClient();
-  return unwrapApi(
-    await client.GET('/api/v1/channel-sets', {
-      params: { query: { workspaceId } },
-    }),
-  );
+  const items: NonNullable<ChannelSetPage['items']> = [];
+  let cursor: string | undefined;
+  let page: ChannelSetPage | undefined;
+  do {
+    page = unwrapApi(
+      await client.GET('/api/v1/channel-sets', {
+        params: { query: { workspaceId, cursor, limit: 100 } },
+      }),
+    );
+    items.push(...(page.items ?? []));
+    cursor = page.hasMore && page.nextCursor ? page.nextCursor : undefined;
+  } while (cursor);
+  return {
+    ...(page ?? { items: [] }),
+    items,
+    nextCursor: undefined,
+    hasMore: false,
+  };
 }
 
 export async function createChannelSet(

@@ -24,6 +24,7 @@ import { getErrorMessage } from '@/shared/lib/errors';
 import { StoryConnectButton } from '@/features/stories/components/story-connect-button';
 
 import { checkChannel, deleteChannel, getChannelDiagnostics, updateChannel } from '../api/channels-api';
+import { channelTypeLabel } from '../model/channel-type-label';
 import { toSocialNetwork } from '../model/network-map';
 import type { ConnectableNetwork } from '../model/types';
 import { isVkPersonalPage, isVkPersonalPagePublishBlocked } from '../model/vk-personal-page';
@@ -142,6 +143,9 @@ export function ChannelCard({
             {channel.username ? (
               <p className="truncate text-sm text-muted-foreground">{channel.username}</p>
             ) : null}
+            <p className="truncate text-xs text-muted-foreground" data-testid={`channel-type-${channel.id}`}>
+              {channelTypeLabel(channel.type)}
+            </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-1">

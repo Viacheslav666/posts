@@ -106,6 +106,7 @@ test.describe('Ad marking & ORD editor (FE-12)', () => {
     await expect(register).toBeEnabled();
     await register.click();
     await expect(page.getByTestId('ad-erid-value')).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId('preview-toggle').click();
     await expect(page.getByTestId('ad-marking-slot')).toContainText('Реклама');
     await expect(page.getByTestId('ad-marking-slot')).toContainText('erid:');
   });

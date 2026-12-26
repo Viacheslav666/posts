@@ -54,6 +54,16 @@ describe('needsCommunityAttention', () => {
     ).toBe(false);
   });
 
+  it('keeps a personal page that needs a real token reconnect', () => {
+    expect(
+      needsCommunityAttention({
+        network: 'vk',
+        type: 'profile',
+        status: 'reauth_required',
+      }),
+    ).toBe(true);
+  });
+
   it('still flags a community without publishing rights', () => {
     expect(
       needsCommunityAttention({

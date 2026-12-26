@@ -119,6 +119,10 @@ describe('DashboardPage', () => {
     expect(screen.getByText('Граббер / Автопостинг')).toBeInTheDocument();
     expect(screen.getByText('Планировщик')).toBeInTheDocument();
     expect(screen.queryByText('Подключить канал')).not.toBeInTheDocument();
+    expect(screen.getByText('Подключения требуют внимания')).toBeInTheDocument();
+    expect(screen.queryByText('Сообщества требуют внимания')).not.toBeInTheDocument();
+    expect(await screen.findByText('Моя страница VK')).toBeInTheDocument();
+    expect(screen.getByText('Личная страница')).toBeInTheDocument();
   });
 
   it('does not treat a VK personal page as a community that needs attention', async () => {
@@ -129,9 +133,11 @@ describe('DashboardPage', () => {
       expect(attention).toHaveTextContent('VK Витрина');
     });
     expect(attention).toHaveTextContent('@posts_alerts');
+    expect(attention).toHaveTextContent('Моя страница VK');
+    expect(attention).toHaveTextContent('Личная страница');
     expect(attention).toHaveTextContent('Нет прав');
     expect(attention).not.toHaveTextContent('Никита Галкин');
-    expect(screen.getByText('Сообщества требуют внимания')).toBeInTheDocument();
+    expect(screen.getByText('Подключения требуют внимания')).toBeInTheDocument();
   });
 
   it('loads upcoming posts without perpetual skeletons and without freezing time', async () => {

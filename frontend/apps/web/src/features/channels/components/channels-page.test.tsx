@@ -51,19 +51,24 @@ describe('ChannelsPage', () => {
     expect(screen.getByTestId('vk-personal-pages')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Личные страницы/ })).toBeInTheDocument();
     expect(screen.getByText('Никита Галкин')).toBeInTheDocument();
-    expect(screen.getByText('Личная страница')).toBeInTheDocument();
+    expect(screen.getByText('Моя страница VK')).toBeInTheDocument();
+    expect(screen.getAllByText('Личная страница').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Группа').length).toBeGreaterThan(0);
     expect(screen.getByText('Публикация недоступна')).toBeInTheDocument();
     expect(
       screen.getByText(
         'Это личная страница ВКонтакте. Через VK ID публикация на её стену недоступна. Сообщества работают отдельно. Если страница не нужна, отключите её.',
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText('VK не разрешает публикацию с этим типом подключения. Переподключите канал.')).not.toBeInTheDocument();
-    const personalCard = screen.getByTestId(`channel-card-${CHANNEL_IDS.vkProfile}`);
+    expect(
+      screen.queryByText('VK не разрешает публикацию с этим типом подключения. Переподключите канал.'),
+    ).not.toBeInTheDocument();
+    const personalCard = screen.getByTestId(`channel-card-${CHANNEL_IDS.vkWallBlocked}`);
     expect(personalCard).toHaveAttribute('data-channel-kind', 'personal-page');
     expect(personalCard).not.toHaveTextContent('Нет прав');
-    expect(screen.queryByTestId(`reconnect-${CHANNEL_IDS.vkProfile}`)).not.toBeInTheDocument();
-    expect(screen.getByTestId(`disconnect-${CHANNEL_IDS.vkProfile}`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`reconnect-${CHANNEL_IDS.vkWallBlocked}`)).not.toBeInTheDocument();
+    expect(screen.getByTestId(`disconnect-${CHANNEL_IDS.vkWallBlocked}`)).toBeInTheDocument();
+    expect(screen.getByTestId(`reconnect-${CHANNEL_IDS.vkProfile}`)).toBeInTheDocument();
     expect(screen.getByTestId(`reconnect-${CHANNEL_IDS.vkShop}`)).toBeInTheDocument();
   });
 

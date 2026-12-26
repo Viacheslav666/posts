@@ -31,14 +31,17 @@ import { useCan } from '@/shared/hooks/use-can';
 
 import { moveCalendarItem } from '../api/calendar-api';
 import { useCalendarItems } from '../hooks/use-calendar-items';
-import { formatRangeLabel, rangeForView, shiftAnchor, type CalendarViewMode } from '../model/date-range';
+import { dayKey, formatRangeLabel, rangeForView, shiftAnchor, type CalendarViewMode } from '../model/date-range';
 import { resolveMoveChoice, type MoveConfirmChoice, type PendingMove } from '../model/dnd';
 import {
   applyAdFilter,
   applyClientSearch,
+  calendarItemAt,
   emptyCalendarFilters,
   type CalendarFiltersState,
 } from '../model/filters';
+import { CalendarLegend } from './calendar-legend';
+import { DayDetailsDialog } from './day-details-dialog';
 import { MoveConfirmDialog } from './move-confirm-dialog';
 
 const CalendarBoard = dynamic(
@@ -89,6 +92,7 @@ export function CalendarPage({ workspaceId }: CalendarPageProps) {
   const [filters, setFilters] = useState<CalendarFiltersState>(emptyCalendarFilters);
   const [pending, setPending] = useState<PendingMove | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
 
   const range = useMemo(() => rangeForView(anchor, viewMode), [anchor, viewMode]);
 
@@ -156,6 +160,20 @@ export function CalendarPage({ workspaceId }: CalendarPageProps) {
     () => applyAdFilter(applyClientSearch(itemsQuery.data ?? [], filters.q), filters.adKind),
     [itemsQuery.data, filters.q, filters.adKind],
   );
+  const selectedDayItems = useMemo(() => {
+    if (!selectedDay) return [];
+    return items.filter((item) => {
+      const at = calendarItemAt(item);
+      return Boolean(at && dayKey(at) === selectedDay);
+    });
+  }, [items, selectedDay]);
+
+  const openItem = (id: string) => {
+    setSelectedId(id);
+    setSelectedDay(null);
+    const query = filters.channelId ? '?channelId=' + encodeURIComponent(filters.channelId) : '';
+    router.push(`/app/${workspaceId}/posts/${id}${query}`);
+  };
 
   const moveMutation = useMutation({
     mutationFn: async (choice: MoveConfirmChoice) => {
@@ -274,6 +292,22 @@ export function CalendarPage({ workspaceId }: CalendarPageProps) {
 
         <p className="min-w-[10rem] text-sm font-medium capitalize">{formatRangeLabel(anchor, viewMode)}</p>
 
+        <Tabs
+          value={filters.contentKind ?? 'all'}
+          onValueChange={(value: string) =>
+            setFilters((current) => ({
+              ...current,
+              contentKind: value === 'all' ? undefined : (value as 'post' | 'story'),
+            }))
+          }
+        >
+          <TabsList aria-label={t('filters.contentKind')} data-testid="calendar-filter-content-kind">
+            <TabsTrigger value="all">{t('filters.allKinds')}</TabsTrigger>
+            <TabsTrigger value="post">{t('filters.posts')}</TabsTrigger>
+            <TabsTrigger value="story">{t('filters.stories')}</TabsTrigger>
+          </TabsList>
+        </Tabs>
+
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <Select
             value={filters.status ?? 'all'}
@@ -331,29 +365,6 @@ export function CalendarPage({ workspaceId }: CalendarPageProps) {
           </Select>
 
           <Select
-            value={filters.contentKind ?? 'all'}
-            onValueChange={(value: string) =>
-              setFilters((current) => ({
-                ...current,
-                contentKind: value === 'all' ? undefined : (value as 'post' | 'story'),
-              }))
-            }
-          >
-            <SelectTrigger
-              className="w-[150px]"
-              aria-label={t('filters.contentKind')}
-              data-testid="calendar-filter-content-kind"
-            >
-              <SelectValue placeholder={t('filters.contentKind')} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t('filters.allKinds')}</SelectItem>
-              <SelectItem value="post">{t('filters.posts')}</SelectItem>
-              <SelectItem value="story">{t('filters.stories')}</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select
             value={filters.adKind ?? 'all'}
             onValueChange={(value: string) =>
               setFilters((current) => ({
@@ -377,6 +388,8 @@ export function CalendarPage({ workspaceId }: CalendarPageProps) {
           </Select>
         </div>
       </div>
+
+      <CalendarLegend />
 
       {groupsQuery.isError && (
         <Button variant="outline" onClick={() => groupsQuery.refetch()}>
@@ -416,14 +429,21 @@ export function CalendarPage({ workspaceId }: CalendarPageProps) {
           canMove={canMove}
           channelTitlesById={channelTitlesById}
           onMoveRequest={handleMoveRequest}
-          onEventClick={(id) => {
-            setSelectedId(id);
-            const query = filters.channelId ? '?channelId=' + encodeURIComponent(filters.channelId) : '';
-            router.push(`/app/${workspaceId}/posts/${id}${query}`);
-          }}
+          onEventClick={openItem}
+          onDayOpen={setSelectedDay}
           selectedId={selectedId}
         />
       )}
+
+      <DayDetailsDialog
+        dayKey={selectedDay}
+        items={selectedDayItems}
+        channelTitlesById={channelTitlesById}
+        onOpenChange={(open) => {
+          if (!open) setSelectedDay(null);
+        }}
+        onEventClick={openItem}
+      />
 
       <MoveConfirmDialog
         pending={pending}

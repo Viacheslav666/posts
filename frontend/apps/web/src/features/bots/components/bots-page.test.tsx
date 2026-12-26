@@ -51,7 +51,7 @@ describe('BotsPage', () => {
     renderWithProviders(<BotsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
 
     await screen.findByTestId('bots-channel-select');
-    await user.selectOptions(screen.getByTestId('bots-channel-select'), CHANNEL_IDS.vkNews);
+    await user.click(screen.getByTestId(`bots-channel-select-item-${CHANNEL_IDS.vkNews}`));
     await user.click(screen.getByTestId('bots-type-wikipedia'));
     await user.click(screen.getByTestId('bots-add-community'));
 

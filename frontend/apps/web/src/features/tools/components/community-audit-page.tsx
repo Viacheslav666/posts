@@ -45,7 +45,8 @@ export function CommunityAuditPage({ workspaceId }: { workspaceId: string }) {
       <div>
         <h1 className="text-2xl font-semibold">Аудит сообщества</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Сводка по подключённому сообществу: участники, стена, фото и видео.
+          Сводка по подключённому сообществу: участники, стена, фото и видео. Массовое удаление запускайте
+          частями: не больше 1000 постов или фото за один запуск.
         </p>
       </div>
       {channels.length > 0 ? (
