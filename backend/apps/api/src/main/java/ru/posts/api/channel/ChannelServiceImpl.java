@@ -1186,7 +1186,7 @@ public class ChannelServiceImpl implements ChannelService {
         if (VkWallPostGate.blockedByPriorDenial(channel.getStatus())) {
             String reason = channel.getStatusReason();
             if (reason == null || reason.isBlank()) {
-                reason = VkWallPostGate.BLOCK_MESSAGE;
+                reason = VkWallPostGate.profileTypeErrorMessage(channel.getExternalId(), channel.getType());
                 channel.setStatusReason(reason);
                 channel.setUpdatedAt(Instant.now());
                 channelRepository.save(channel);

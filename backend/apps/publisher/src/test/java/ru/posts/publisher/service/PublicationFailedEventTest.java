@@ -41,6 +41,10 @@ class PublicationFailedEventTest {
     void russianMessageForVkProfileDenial() {
         assertThat(PublicationFailedEvent.russianMessage("vk", "no_permissions", "Method is not available"))
                 .isEqualTo(VkWallPostGate.BLOCK_MESSAGE);
+        assertThat(PublicationFailedEvent.russianMessage("vk", "no_permissions", VkWallPostGate.COMMUNITY_WALL_MESSAGE))
+                .isEqualTo(VkWallPostGate.COMMUNITY_WALL_MESSAGE)
+                .doesNotContain("личную страницу")
+                .doesNotContain("—");
         assertThat(PublicationFailedEvent.russianMessage("vk", "auth", "User authorization failed"))
                 .isEqualTo("Канал нужно переподключить: доступ отклонён.");
         assertThat(PublicationFailedEvent.russianMessage("tg", "attempts_exhausted", "timeout"))

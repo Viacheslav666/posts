@@ -154,6 +154,7 @@ class VkSocialAdapterWireMockTest {
                     assertThat(api.errorClass()).isEqualTo(ErrorClass.AUTH);
                     assertThat(api.providerCode()).contains("1051");
                     assertThat(api.errorClass()).isNotEqualTo(ErrorClass.PERMANENT);
+                    assertThat(api.getMessage()).isEqualTo(VkWallPostGate.COMMUNITY_WALL_MESSAGE);
                 });
     }
 

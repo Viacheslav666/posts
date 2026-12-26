@@ -11,6 +11,10 @@ public final class VkWallPostGate {
     public static final String BLOCK_MESSAGE =
             "Публикация на личную страницу ВКонтакте недоступна при подключении через VK ID. Личную страницу можно отключить. Сообщества это не затрагивает.";
 
+    /** VK 1051 on a community wall: the token lost {@code wall}, not a personal-page restriction. */
+    public static final String COMMUNITY_WALL_MESSAGE =
+            "Токен VK потерял права на публикацию в сообщество (wall). Переподключите VK-аккаунт в разделе «Каналы» и повторите публикацию.";
+
     public static final String VK_ID_TOKEN_PREFIX = "vk2.a.";
 
     /** VK: method is not available for this profile type. */
@@ -30,6 +34,18 @@ public final class VkWallPostGate {
         return raw.contains(BLOCK_MESSAGE)
                 || raw.contains("VK не разрешает публикацию")
                 || raw.contains("личную страницу ВКонтакте");
+    }
+
+    public static boolean isCommunityWallDenial(String raw) {
+        return raw != null && raw.contains(COMMUNITY_WALL_MESSAGE);
+    }
+
+    /**
+     * VK {@code 1051} on {@code wall.post}: personal profile ({@code owner_id > 0}) keeps the
+     * personal-page copy; a community ({@code owner_id < 0}) gets the wall-scope reconnect copy.
+     */
+    public static String profileTypeErrorMessage(String externalId, String channelType) {
+        return isPersonalProfile(externalId, channelType) ? BLOCK_MESSAGE : COMMUNITY_WALL_MESSAGE;
     }
 
     /**

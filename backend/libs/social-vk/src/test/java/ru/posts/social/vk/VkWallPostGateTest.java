@@ -43,6 +43,14 @@ class VkWallPostGateTest {
     void personalPageBlockCopyDoesNotAskToReconnect() {
         assertThat(VkWallPostGate.BLOCK_MESSAGE).doesNotContain("—").doesNotContain("Переподключите");
         assertThat(VkWallPostGate.isBlockMessage(VkWallPostGate.BLOCK_MESSAGE)).isTrue();
+        assertThat(VkWallPostGate.profileTypeErrorMessage("1001", "profile")).isEqualTo(VkWallPostGate.BLOCK_MESSAGE);
+        assertThat(VkWallPostGate.profileTypeErrorMessage("-100", "group"))
+                .isEqualTo(VkWallPostGate.COMMUNITY_WALL_MESSAGE);
+        assertThat(VkWallPostGate.COMMUNITY_WALL_MESSAGE).doesNotContain("—").doesNotContain("личную страницу");
+        assertThat(VkWallPostGate.isCommunityWallDenial(VkWallPostGate.COMMUNITY_WALL_MESSAGE))
+                .isTrue();
+        assertThat(VkWallPostGate.isBlockMessage(VkWallPostGate.COMMUNITY_WALL_MESSAGE))
+                .isFalse();
         assertThat(VkWallPostGate.isBlockMessage(
                         "VK не разрешает публикацию с этим типом подключения. Переподключите канал."))
                 .isTrue();

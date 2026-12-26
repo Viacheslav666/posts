@@ -1459,7 +1459,7 @@ public class VkSocialAdapter implements SocialAdapter {
         }
         throw new SocialApiException(
                 decision.errorClass(),
-                msg,
+                wallPostProfileTypeMessage(method, code, ctx, msg),
                 null,
                 retryAfterFor(code),
                 null,
@@ -1468,6 +1468,18 @@ public class VkSocialAdapter implements SocialAdapter {
                 subcode,
                 decision.reasonCode(),
                 tokenVersion);
+    }
+
+    /**
+     * VK {@code 1051} is a personal-page denial only for {@code owner_id > 0}. Community walls keep
+     * a reconnect message so a lost {@code wall} scope is not reported as a profile restriction.
+     */
+    private static String wallPostProfileTypeMessage(String method, int code, ChannelContext ctx, String fallback) {
+        if (code != 1051 || method == null || !"wall.post".equals(method)) {
+            return fallback;
+        }
+        return VkWallPostGate.profileTypeErrorMessage(
+                ctx == null ? null : ctx.externalId(), ctx == null ? null : ctx.channelType());
     }
 
     /** Names of {@code request_params} only. Values are omitted because they include the token. */
@@ -1514,9 +1526,9 @@ public class VkSocialAdapter implements SocialAdapter {
                         ctx.accessToken(), ctx.externalId(), ctx.channelType(), ctx.channelStatus())) {
             return;
         }
-        VkFailureLog.warn(log, method, VkWallPostGate.PROFILE_TYPE_ERROR, VkWallPostGate.BLOCK_MESSAGE);
-        throw new SocialApiException(
-                ErrorClass.AUTH, VkWallPostGate.BLOCK_MESSAGE, null, null, null, VkWallPostGate.PROFILE_TYPE_ERROR);
+        String message = VkWallPostGate.profileTypeErrorMessage(ctx.externalId(), ctx.channelType());
+        VkFailureLog.warn(log, method, VkWallPostGate.PROFILE_TYPE_ERROR, message);
+        throw new SocialApiException(ErrorClass.AUTH, message, null, null, null, VkWallPostGate.PROFILE_TYPE_ERROR);
     }
 
     private void assertNoVkErrorForClips(JsonNode body) {
@@ -1647,7 +1659,7 @@ public class VkSocialAdapter implements SocialAdapter {
             VkFailureLog.warn(log, resolvedMethod, parsed.code(), parsed.subcode(), parsed.message(), null);
             return new SocialApiException(
                     decision.errorClass(),
-                    parsed.message(),
+                    wallPostProfileTypeMessage(resolvedMethod, parsed.code(), ctx, parsed.message()),
                     status,
                     retryAfterFor(parsed.code()),
                     null,
