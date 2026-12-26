@@ -106,6 +106,29 @@ public class BillingController {
                 SecurityAuthSupport.requirePrincipal().userId(), workspaceId, page);
     }
 
+    @GetMapping("/payments/{paymentId}")
+    @Operation(operationId = "billingGetPayment", summary = "Get a workspace payment by id")
+    @ApiResponse(
+            responseCode = "200",
+            description = "Payment",
+            content = @Content(schema = @Schema(implementation = BillingDtos.PaymentListItem.class)))
+    public BillingDtos.PaymentListItem getPayment(@PathVariable UUID paymentId, @RequestParam UUID workspaceId) {
+        return billingService.getPayment(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, paymentId);
+    }
+
+    @PostMapping("/payments/{paymentId}/check")
+    @Operation(
+            operationId = "billingCheckPayment",
+            summary = "Reconcile a YooKassa payment and credit the wallet if it succeeded")
+    @ApiResponse(
+            responseCode = "200",
+            description = "Current payment and wallet state after provider check",
+            content = @Content(schema = @Schema(implementation = BillingDtos.PaymentCheckResponse.class)))
+    public BillingDtos.PaymentCheckResponse checkPayment(@PathVariable UUID paymentId, @RequestParam UUID workspaceId) {
+        return billingService.checkPayment(
+                SecurityAuthSupport.requirePrincipal().userId(), workspaceId, paymentId);
+    }
+
     @GetMapping("/invoices")
     @Operation(operationId = "billingListInvoices", summary = "List invoices for a workspace")
     @ApiResponse(responseCode = "200", description = "Invoices page")

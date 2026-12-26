@@ -56,11 +56,26 @@ public class ChannelSetServiceImpl implements ChannelSetService {
     @Transactional(readOnly = true)
     public CursorPage.ChannelSetPage list(UUID userId, UUID workspaceId, CursorPage.Params page) {
         access.requirePermission(workspaceId, userId, "channel_sets.view");
-        List<ChannelDtos.ChannelSet> items = channelSetRepository.findByWorkspaceId(workspaceId).stream()
+        List<ChannelDtos.ChannelSet> all = channelSetRepository.findByWorkspaceId(workspaceId).stream()
                 .map(this::toDto)
-                .limit(page.limitOrDefault())
                 .toList();
-        return new CursorPage.ChannelSetPage(items, null, false);
+        int limit = page.limitOrDefault();
+        int start = 0;
+        if (page.cursor() != null && !page.cursor().isBlank()) {
+            for (int i = 0; i < all.size(); i++) {
+                if (page.cursor().equals(String.valueOf(all.get(i).id()))) {
+                    start = i + 1;
+                    break;
+                }
+            }
+        }
+        int end = Math.min(start + limit, all.size());
+        List<ChannelDtos.ChannelSet> items = all.subList(start, end);
+        boolean hasMore = end < all.size();
+        String nextCursor = hasMore && !items.isEmpty()
+                ? String.valueOf(items.get(items.size() - 1).id())
+                : null;
+        return new CursorPage.ChannelSetPage(items, nextCursor, hasMore);
     }
 
     @Override

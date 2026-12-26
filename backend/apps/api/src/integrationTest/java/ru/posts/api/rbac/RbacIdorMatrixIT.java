@@ -198,6 +198,7 @@ class RbacIdorMatrixIT {
                 || endpoint.path().contains("/autopub/rules/{id}")
                 || endpoint.path().contains("{itemId}")
                 || endpoint.path().contains("{invoiceId}")
+                || endpoint.path().contains("{paymentId}")
                 || endpoint.path().contains("{contestId}")
                 || (endpoint.path().contains("/contests/") && endpoint.path().contains("{id}"))
                 || endpoint.path().contains("{listId}")

@@ -84,6 +84,7 @@ import {
 } from './attachment-quick-toolbar';
 import { AutosaveIndicator } from './autosave-indicator';
 import { ChannelPicker } from './channel-picker';
+import { CollapsiblePreview } from './collapsible-preview';
 import { PostOptionsPanel } from './post-options-panel';
 import { PostRewriteControls } from './post-rewrite-controls';
 import { PreviewPanel } from './preview-panel';
@@ -321,24 +322,6 @@ export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorP
       cancelled = true;
     };
   }, [workspaceId, draftId, postId, t]);
-
-  useEffect(() => {
-    if (postId) {
-      return;
-    }
-    if (!draft || channels.length === 0) {
-      return;
-    }
-    if (draft.selectedChannelIds.length > 0) {
-      return;
-    }
-    const defaults = channels.slice(0, 2).map((channel) => channel.id);
-    setDraft((current) =>
-      current && current.selectedChannelIds.length === 0
-        ? { ...current, selectedChannelIds: defaults, updatedAt: new Date().toISOString() }
-        : current,
-    );
-  }, [channels, draft, postId]);
 
   const { status, lastSavedAt } = useDraftAutosave(draft, hydrated);
 
@@ -728,21 +711,11 @@ export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorP
         </p>
       ) : null}
 
-      <div className="grid flex-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
-        <div className="flex min-w-0 flex-col gap-4">
-          <ChannelPicker
-            channels={channels}
-            loading={channelsLoading}
-            selectedIds={draft.selectedChannelIds}
-            onChange={(ids) =>
-              setDraft((current) =>
-                current
-                  ? { ...current, selectedChannelIds: ids, updatedAt: new Date().toISOString() }
-                  : current,
-              )
-            }
-          />
-
+      <div
+        className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-12"
+        data-testid="post-editor-columns"
+      >
+        <div className="flex min-w-0 flex-col gap-4 lg:col-span-7 xl:col-span-8" data-testid="editor-main-column">
           <VariantTabs
             networks={selectedNetworks.filter((network) => network !== 'rutube')}
             active={draft.activeVariant}
@@ -978,6 +951,47 @@ export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorP
           />
 
           <PostOptionsPanel
+            part="task"
+            options={draft.options}
+            networks={selectedNetworks}
+            isAd={draft.options.isAd}
+            adAutoDeleteEnabled={draft.options.ad.autoDeleteAfterPeriod !== false}
+            unpinAtError={unpinAtError}
+            onDeleteAfterManualChange={(manual) => {
+              deleteAfterManualRef.current = manual;
+            }}
+            onChange={(options) =>
+              setDraft((current) =>
+                current
+                  ? { ...current, options, updatedAt: new Date().toISOString() }
+                  : current,
+              )
+            }
+          />
+
+          <ValidationPanel issues={issues} charCount={charCount} />
+        </div>
+
+        <aside
+          className="flex min-w-0 flex-col gap-4 lg:col-span-5 xl:col-span-4"
+          data-testid="editor-side-column"
+        >
+          <ChannelPicker
+            workspaceId={workspaceId}
+            channels={channels}
+            loading={channelsLoading}
+            selectedIds={draft.selectedChannelIds}
+            onChange={(ids) =>
+              setDraft((current) =>
+                current
+                  ? { ...current, selectedChannelIds: ids, updatedAt: new Date().toISOString() }
+                  : current,
+              )
+            }
+          />
+
+          <PostOptionsPanel
+            part="publish"
             options={draft.options}
             networks={selectedNetworks}
             isAd={draft.options.isAd}
@@ -1043,28 +1057,28 @@ export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorP
             onRegister={() => void registerErid()}
           />
 
-          <ValidationPanel issues={issues} charCount={charCount} />
-        </div>
-
-        <PreviewPanel
-          html={activeHtml}
-          network={draft.previewNetwork}
-          channelName={previewChannel?.name}
-          channelExternalId={previewChannel?.externalId}
-          media={draft.media}
-          adEnabled={draft.options.isAd}
-          erid={erid}
-          advertiserName={draft.options.ad.advertiserName}
-          timezone={draft.options.timezone}
-          scheduledAt={draft.options.scheduledAt}
-          onNetworkChange={(network) =>
-            setDraft((current) =>
-              current
-                ? { ...current, previewNetwork: network, updatedAt: new Date().toISOString() }
-                : current,
-            )
-          }
-        />
+          <CollapsiblePreview>
+            <PreviewPanel
+              html={activeHtml}
+              network={draft.previewNetwork}
+              channelName={previewChannel?.name}
+              channelExternalId={previewChannel?.externalId}
+              media={draft.media}
+              adEnabled={draft.options.isAd}
+              erid={erid}
+              advertiserName={draft.options.ad.advertiserName}
+              timezone={draft.options.timezone}
+              scheduledAt={draft.options.scheduledAt}
+              onNetworkChange={(network) =>
+                setDraft((current) =>
+                  current
+                    ? { ...current, previewNetwork: network, updatedAt: new Date().toISOString() }
+                    : current,
+                )
+              }
+            />
+          </CollapsiblePreview>
+        </aside>
       </div>
     </div>
   );

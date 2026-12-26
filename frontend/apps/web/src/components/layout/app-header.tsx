@@ -38,7 +38,7 @@ export function AppHeader({ workspaceId }: AppHeaderProps) {
               <Menu aria-hidden />
             </Button>
           </SheetTrigger>
-          <SheetContent side="left" className="w-sidebar p-0">
+          <SheetContent side="left" className="w-[min(272px,100vw)] p-0">
             <SheetHeader className="sr-only">
               <SheetTitle>{t('menu')}</SheetTitle>
             </SheetHeader>

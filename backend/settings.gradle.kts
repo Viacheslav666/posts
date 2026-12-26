@@ -51,6 +51,7 @@ include(
     "libs:ord-reporting",
     "libs:analytics",
     "libs:yookassa",
+    "libs:billing",
     "libs:test-support",
     "apps:api",
     "apps:scheduler",

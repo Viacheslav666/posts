@@ -47,6 +47,8 @@ describe('ChannelsPage', () => {
     expect(screen.getAllByText('Активен').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Переподключить').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Нет прав').length).toBeGreaterThan(0);
+    expect(screen.getByText('Личная страница')).toBeInTheDocument();
+    expect(screen.getAllByText('Группа').length).toBeGreaterThan(0);
   });
 
   it('hides connect controls without channels.manage', async () => {

@@ -27,7 +27,7 @@ export const PUBLICATION_STATE_LABELS_RU: Record<PublicationState, string> = {
   failed_retryable: 'Ошибка (повтор)',
   failed_permanent: 'Ошибка',
   cancelled: 'Отменено',
-  waiting_for_channel: 'Ждёт канал',
+  waiting_for_channel: 'Ждёт сообщество',
   waiting_permissions: 'Ждёт права',
 };
 

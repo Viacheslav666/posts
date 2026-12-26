@@ -13,9 +13,11 @@ import { accountInitials, accountTooltip, isSocialLogin } from './account-initia
 
 type UserAccountMenuProps = {
   workspaceId: string;
+  subscriptionLabel?: string;
+  compact?: boolean;
 };
 
-export function UserAccountMenu({ workspaceId }: UserAccountMenuProps) {
+export function UserAccountMenu({ workspaceId, subscriptionLabel, compact = false }: UserAccountMenuProps) {
   const { data: me } = useMe();
   const [open, setOpen] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
@@ -69,7 +71,7 @@ export function UserAccountMenu({ workspaceId }: UserAccountMenuProps) {
           <Button
             type="button"
             variant="ghost"
-            className={`h-auto w-full justify-start gap-2 rounded-md px-1 py-1 ${open ? 'bg-accent ring-2 ring-ring' : ''}`}
+            className={`h-auto items-start gap-2 whitespace-normal rounded-md py-1 ${compact ? 'w-auto justify-center px-0' : 'w-full justify-start px-1'} ${open ? 'bg-accent ring-2 ring-ring' : ''}`}
             aria-expanded={open}
             aria-haspopup="menu"
             aria-controls={open ? menuId : undefined}
@@ -94,12 +96,24 @@ export function UserAccountMenu({ workspaceId }: UserAccountMenuProps) {
                 {initials ?? <User className="h-4 w-4" aria-hidden />}
               </AvatarFallback>
             </Avatar>
-            <span
-              className="min-w-0 flex-1 truncate text-left text-sm font-medium text-foreground"
-              data-testid="user-account-name"
-            >
-              {displayName}
-            </span>
+            {compact ? null : (
+              <span className="min-w-0 flex-1 text-left">
+                <span
+                  className="block whitespace-normal break-words text-sm font-medium leading-snug text-foreground"
+                  data-testid="user-account-name"
+                >
+                  {displayName}
+                </span>
+                {subscriptionLabel ? (
+                  <span
+                    className="mt-0.5 block whitespace-normal break-words text-xs leading-snug text-muted-foreground"
+                    data-testid="sidebar-subscription-status"
+                  >
+                    {subscriptionLabel}
+                  </span>
+                ) : null}
+              </span>
+            )}
           </Button>
         </TooltipTrigger>
         <TooltipContent>{label}</TooltipContent>

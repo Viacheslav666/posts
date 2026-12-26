@@ -91,9 +91,13 @@ public class ConnectApiController {
         String token = first(params, "access_token");
         Map<String, Object> fixture = findByAccessToken(token);
         List<?> groups = fixture == null ? List.of() : (List<?>) fixture.getOrDefault("groups", List.of());
+        int offset = parseNonNegative(first(params, "offset"), 0);
+        int count = Math.min(1000, Math.max(0, parseNonNegative(first(params, "count"), 1000)));
+        int from = Math.min(offset, groups.size());
+        int to = Math.min(groups.size(), from + count);
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("count", groups.size());
-        response.put("items", groups);
+        response.put("items", groups.subList(from, to));
         return Map.of("response", response);
     }
 
@@ -201,6 +205,17 @@ public class ConnectApiController {
     private static String first(MultiValueMap<String, String> params, String key) {
         List<String> values = params.get(key);
         return values == null || values.isEmpty() ? null : values.getFirst();
+    }
+
+    private static int parseNonNegative(String raw, int fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        try {
+            return Math.max(0, Integer.parseInt(raw.trim()));
+        } catch (NumberFormatException ex) {
+            return fallback;
+        }
     }
 
     /** Emulator-only: reject open redirects; allow Posts channel OAuth callback paths only. */
