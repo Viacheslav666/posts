@@ -119,6 +119,10 @@ describe('DashboardPage', () => {
     expect(screen.getByText('Граббер / Автопостинг')).toBeInTheDocument();
     expect(screen.getByText('Планировщик')).toBeInTheDocument();
     expect(screen.queryByText('Подключить канал')).not.toBeInTheDocument();
+    expect(screen.getByText('Подключения требуют внимания')).toBeInTheDocument();
+    expect(screen.queryByText('Сообщества требуют внимания')).not.toBeInTheDocument();
+    expect(await screen.findByText('Моя страница VK')).toBeInTheDocument();
+    expect(screen.getByText('Личная страница')).toBeInTheDocument();
   });
 
   it('loads upcoming posts without perpetual skeletons and without freezing time', async () => {

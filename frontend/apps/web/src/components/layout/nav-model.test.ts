@@ -35,6 +35,7 @@ const VIEWER: PermissionAction[] = [
   'channels.view',
   'media.view',
   'posts.view',
+  'channel_sets.view',
   'calendar.view',
   'analytics.view',
   'ord.view',
@@ -55,10 +56,18 @@ describe('filterNav', () => {
   });
 
   it('keeps post creation inside the Posts section', () => {
-    const items = filterNav(buildNav(WORKSPACE), access([...VIEWER, 'posts.create', 'posts.schedule']));
+    const items = filterNav(
+      buildNav(WORKSPACE),
+      access([...VIEWER, 'posts.create', 'posts.schedule', 'posts.bulk']),
+    );
     expect(items.map((item) => item.id)).not.toContain('create-post');
     const posts = items.find((item) => item.id === 'posts');
     expect(posts?.children?.map((child) => child.id)).toContain('posts-create');
+    expect(posts?.children?.map((child) => child.id)).toContain('posts-collections');
+    expect(posts?.children?.map((child) => child.id)).toContain('posts-batch-images');
+    expect(items.find((item) => item.id === 'clips')?.children?.map((child) => child.id)).toContain(
+      'clips-batch',
+    );
     expect(searchNav(items, 'создать пост').some((hit) => hit.id === 'posts' || hit.id === 'posts-create')).toBe(
       true,
     );
