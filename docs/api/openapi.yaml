@@ -7136,6 +7136,9 @@ paths:
       - Channels
   /api/v1/channels/{channelId}/event-subscription:
     get:
+      description: Returns 200 with configured=false and status=not_configured when
+        the channel is accessible but inbound events are not set up yet. Missing or
+        foreign channels stay 404.
       operationId: channelsEventSubscriptionGet
       parameters:
       - in: path
@@ -23758,6 +23761,8 @@ components:
         channelId:
           type: string
           format: uuid
+        configured:
+          type: boolean
         consumers:
           type: array
           items:

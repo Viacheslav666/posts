@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.client.RestClientException;
 import ru.posts.api.error.ApiException;
 import ru.posts.api.error.ProblemCodes;
 import ru.posts.api.web.dto.EventSubscriptionDtos;
@@ -42,15 +43,16 @@ public class EventSubscriptionController {
     }
 
     @GetMapping("/channels/{channelId}/event-subscription")
-    @Operation(operationId = "channelsEventSubscriptionGet", summary = "Get channel event subscription status")
+    @Operation(
+            operationId = "channelsEventSubscriptionGet",
+            summary = "Get channel event subscription status",
+            description =
+                    "Returns 200 with configured=false and status=not_configured when the channel is accessible but inbound events are not set up yet. Missing or foreign channels stay 404.")
     public EventSubscriptionDtos.EventSubscriptionResponse get(@PathVariable UUID channelId) {
         UUID userId = SecurityAuthSupport.requirePrincipal().userId();
         ChannelEntity channel = requireChannel(channelId);
         access.requirePermission(channel.getWorkspaceId(), userId, "automations.view");
-        ChannelEventSubscriptionEntity sub = subscriptionService
-                .find(channelId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Not found"));
-        return toDto(sub);
+        return subscriptionService.find(channelId).map(this::toDto).orElseGet(() -> notConfigured(channel));
     }
 
     @PostMapping("/channels/{channelId}/event-subscription/repair")
@@ -60,9 +62,12 @@ public class EventSubscriptionController {
         ChannelEntity channel = requireChannel(channelId);
         access.requirePermission(channel.getWorkspaceId(), userId, "automations.manage");
         try {
+            if (subscriptionService.find(channelId).isEmpty()) {
+                return toDto(subscriptionService.ensure(channelId, "manual", List.of()));
+            }
             return toDto(subscriptionService.repair(channelId));
-        } catch (IllegalArgumentException | IllegalStateException ex) {
-            // Missing subscription / remote registration failure → 404 (IDOR-safe; RBAC matrix probe).
+        } catch (IllegalArgumentException | IllegalStateException | RestClientException ex) {
+            // Missing remote / registration failure → 404 (IDOR-safe; RBAC matrix probe).
             throw new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, ex.getMessage());
         }
     }
@@ -73,7 +78,7 @@ public class EventSubscriptionController {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Channel not found"));
     }
 
-    private static EventSubscriptionDtos.EventSubscriptionResponse toDto(ChannelEventSubscriptionEntity sub) {
+    private EventSubscriptionDtos.EventSubscriptionResponse toDto(ChannelEventSubscriptionEntity sub) {
         String warning = "tg_custom_bot".equals(sub.getMode()) ? "custom_bot_webhook_takeover" : null;
         return new EventSubscriptionDtos.EventSubscriptionResponse(
                 sub.getId(),
@@ -88,6 +93,40 @@ public class EventSubscriptionController {
                 sub.getLastError(),
                 sub.getFailureCount(),
                 sub.getUpdatedAt() == null ? Instant.now() : sub.getUpdatedAt(),
-                warning);
+                warning,
+                true);
+    }
+
+    private static EventSubscriptionDtos.EventSubscriptionResponse notConfigured(ChannelEntity channel) {
+        return new EventSubscriptionDtos.EventSubscriptionResponse(
+                null,
+                channel.getId(),
+                channel.getWorkspaceId(),
+                channel.getNetwork(),
+                modeFor(channel),
+                "not_configured",
+                List.of(),
+                List.of(),
+                null,
+                null,
+                0,
+                channel.getUpdatedAt() == null ? Instant.now() : channel.getUpdatedAt(),
+                null,
+                false);
+    }
+
+    private static String modeFor(ChannelEntity channel) {
+        String network = channel.getNetwork();
+        if (network == null) {
+            return null;
+        }
+        return switch (network) {
+            case "vk" -> "vk_callback";
+            case "tg" -> channel.getBotTokenEnc() != null && channel.getBotTokenEnc().length > 1
+                    ? "tg_custom_bot"
+                    : "tg_platform_bot";
+            case "max" -> "max_webhook";
+            default -> null;
+        };
     }
 }

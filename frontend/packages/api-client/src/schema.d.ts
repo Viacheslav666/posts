@@ -1518,7 +1518,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get channel event subscription status */
+        /**
+         * Get channel event subscription status
+         * @description Returns 200 with configured=false and status=not_configured when the channel is accessible but inbound events are not set up yet. Missing or foreign channels stay 404.
+         */
         get: operations["channelsEventSubscriptionGet"];
         put?: never;
         post?: never;
@@ -6051,6 +6054,7 @@ export interface components {
         EventSubscriptionResponse: {
             /** Format: uuid */
             channelId?: string;
+            configured?: boolean;
             consumers?: string[];
             eventTypes?: string[];
             /** Format: int32 */

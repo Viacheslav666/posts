@@ -7,9 +7,16 @@ export type EventSubscriptionStatus =
   | 'failed'
   | 'degraded'
   | 'disabled'
+  | 'not_configured'
   | 'unknown';
 
-export type EventSubscriptionUiStatus = 'connected' | 'pending' | 'failed' | 'disabled' | 'unknown';
+export type EventSubscriptionUiStatus =
+  | 'connected'
+  | 'pending'
+  | 'failed'
+  | 'disabled'
+  | 'not_configured'
+  | 'unknown';
 
 const KNOWN: EventSubscriptionStatus[] = [
   'active',
@@ -17,13 +24,18 @@ const KNOWN: EventSubscriptionStatus[] = [
   'failed',
   'degraded',
   'disabled',
+  'not_configured',
 ];
 
 export function normalizeEventSubscriptionStatus(
   status: string | undefined | null,
 ): EventSubscriptionStatus {
-  if (status && (KNOWN as string[]).includes(status)) {
-    return status as EventSubscriptionStatus;
+  if (!status) {
+    return 'unknown';
+  }
+  const normalized = status.trim().toLowerCase();
+  if ((KNOWN as string[]).includes(normalized)) {
+    return normalized as EventSubscriptionStatus;
   }
   return 'unknown';
 }
@@ -41,6 +53,8 @@ export function toEventSubscriptionUiStatus(
       return 'failed';
     case 'disabled':
       return 'disabled';
+    case 'not_configured':
+      return 'not_configured';
     default:
       return 'unknown';
   }
@@ -58,6 +72,16 @@ export function networkHintKey(network: string | undefined | null): NetworkHintK
 export function isRepairableStatus(status: string | undefined | null): boolean {
   const ui = toEventSubscriptionUiStatus(status);
   return ui === 'failed' || ui === 'pending' || ui === 'disabled';
+}
+
+export function isConnectableStatus(status: string | undefined | null): boolean {
+  return toEventSubscriptionUiStatus(status) === 'not_configured';
+}
+
+export function isNotConfiguredSubscription(
+  sub: Pick<EventSubscriptionResponse, 'status'> & { configured?: boolean },
+): boolean {
+  return sub.configured === false || toEventSubscriptionUiStatus(sub.status) === 'not_configured';
 }
 
 export type EventSubscriptionView = EventSubscriptionResponse & {

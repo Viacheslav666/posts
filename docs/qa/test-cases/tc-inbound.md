@@ -177,7 +177,7 @@
 | **Автоматизация** | **авто** |
 
 ### Ожидание
-`GET/POST …/channels/{foreign}/event-subscription*` → **404** `not_found` (не 403).
+`GET/POST …/channels/{foreign}/event-subscription*` → **404** `not_found` (не 403). Свой канал без строки подписки: `GET` → **200** `status=not_configured`, `configured=false`.
 
 ---
 
