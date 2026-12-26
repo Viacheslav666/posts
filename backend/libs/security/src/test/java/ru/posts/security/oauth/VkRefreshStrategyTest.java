@@ -22,6 +22,14 @@ class VkRefreshStrategyTest {
     }
 
     @Test
+    void productionStrategiesSendPublishingScopes() {
+        assertThat(VkRefreshStrategy.LEGACY.sendsScope()).isTrue();
+        assertThat(VkRefreshStrategy.SDK_COMPATIBLE.sendsScope()).isTrue();
+        assertThat(VkRefreshStrategy.NO_SCOPE.sendsScope()).isFalse();
+        assertThat(VkRefreshStrategy.DEFAULT.sendsScope()).isTrue();
+    }
+
+    @Test
     void unknownStrategyIsRejected() {
         assertThatThrownBy(() -> VkRefreshStrategy.parse("AUTO"))
                 .isInstanceOf(IllegalArgumentException.class)

@@ -46,7 +46,7 @@ public final class VkIdRefreshRequest {
             throw new IllegalArgumentException("refresh_token is required");
         }
         if (chosen.sdkCompatible()) {
-            return sdkCompatible(tokenUri, clientId, deviceId, state, refreshToken, redirectUri);
+            return sdkCompatible(tokenUri, clientId, deviceId, state, refreshToken, scope, redirectUri);
         }
         return formBody(chosen, tokenUri, clientId, deviceId, state, refreshToken, scope);
     }
@@ -62,7 +62,13 @@ public final class VkIdRefreshRequest {
     }
 
     private static Prepared sdkCompatible(
-            String tokenUri, String clientId, String deviceId, String state, String refreshToken, String redirectUri) {
+            String tokenUri,
+            String clientId,
+            String deviceId,
+            String state,
+            String refreshToken,
+            String scope,
+            String redirectUri) {
         if (redirectUri == null || redirectUri.isBlank()) {
             throw new IllegalStateException(
                     "SDK_COMPATIBLE refresh requires the original redirect_uri or POSTS_CHANNELS_VK_REDIRECT_URI");
@@ -73,9 +79,14 @@ public final class VkIdRefreshRequest {
         query.put("device_id", nullToEmpty(deviceId));
         query.put("redirect_uri", redirectUri.trim());
         query.put("state", nullToEmpty(state));
+        String sentScope = null;
+        if (scope != null && !scope.isBlank()) {
+            sentScope = scope;
+            query.put("scope", scope);
+        }
         String uri = appendQuery(tokenUri, form(query));
         String body = "refresh_token=" + enc(refreshToken);
-        return new Prepared(URI.create(uri), body, null, VkRefreshStrategy.SDK_COMPATIBLE, redirectUri.trim());
+        return new Prepared(URI.create(uri), body, sentScope, VkRefreshStrategy.SDK_COMPATIBLE, redirectUri.trim());
     }
 
     private static Prepared formBody(

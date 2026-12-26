@@ -69,12 +69,29 @@ class VkIdRefreshRequestTest {
         assertThat(uri).contains("device_id=device+9");
         assertThat(uri).contains("redirect_uri=" + VkIdRefreshRequest.enc(REDIRECT));
         assertThat(uri).contains("state=state%2B1");
-        assertThat(uri).doesNotContain("scope=");
+        assertThat(uri).contains("scope=groups+wall");
         assertThat(uri).doesNotContain("refresh_token=");
         assertThat(prepared.body()).isEqualTo("refresh_token=rt+value");
         assertThat(prepared.body()).doesNotContain("scope=");
-        assertThat(prepared.sentScope()).isNull();
+        assertThat(prepared.sentScope()).isEqualTo("groups wall");
         assertThat(query(uri, "redirect_uri")).isEqualTo(REDIRECT);
+        assertThat(query(uri, "scope")).isEqualTo("groups wall");
+    }
+
+    @Test
+    void sdkCompatibleOmitsScopeWhenNoneWasRequested() {
+        VkIdRefreshRequest.Prepared prepared = VkIdRefreshRequest.prepare(
+                VkRefreshStrategy.SDK_COMPATIBLE,
+                TOKEN_URI,
+                "54917886",
+                "device-9",
+                "state-1",
+                "old-rt",
+                null,
+                REDIRECT);
+
+        assertThat(prepared.uri().toString()).doesNotContain("scope=");
+        assertThat(prepared.sentScope()).isNull();
     }
 
     @Test

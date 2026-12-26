@@ -142,9 +142,46 @@ class VkIdRefreshStrategyRefreshTest {
         assertThat(uri.get()).contains("device_id=device-SECRET");
         assertThat(uri.get()).contains("redirect_uri=" + URLEncoder.encode(REDIRECT, StandardCharsets.UTF_8));
         assertThat(uri.get()).contains("state=");
-        assertThat(uri.get()).doesNotContain("scope=");
+        assertThat(uri.get()).contains("scope=");
+        assertThat(query(uri.get(), "scope")).contains("wall");
+        assertThat(query(uri.get(), "scope")).contains("groups");
         assertThat(body.get()).isEqualTo("refresh_token=refresh-SECRET");
         assertThat(query(uri.get(), "redirect_uri")).isEqualTo(REDIRECT);
+        server.verify();
+    }
+
+    @Test
+    void sdkCompatibleRefreshKeepsWallAndGroupsWhenVkReturnsPersonalInfo() {
+        properties.setVkRefreshStrategy("SDK_COMPATIBLE");
+        AtomicReference<String> uri = new AtomicReference<>();
+        server.expect(request -> uri.set(request.getURI().toString())).andRespond(request -> withSuccess(
+                        """
+                                {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"scope":"vkid.personal_info","state":"%s"}
+                                """
+                                .formatted(query(request.getURI().toString(), "state")),
+                        MediaType.APPLICATION_JSON)
+                .createResponse(request));
+
+        SocialAccountEntity fresh = refresher().ensureFresh(accountId);
+
+        assertThat(query(uri.get(), "scope")).contains("wall");
+        assertThat(query(uri.get(), "scope")).contains("groups");
+        assertThat(fresh.getScopes()).contains("wall", "groups");
+        assertThat(fresh.isScopesConfirmed()).isFalse();
+        assertThat(fresh.isPublishingPaused()).isFalse();
+        server.verify();
+    }
+
+    @Test
+    void defaultStrategySendsWallAndGroupsOnRefresh() {
+        properties.setVkRefreshStrategy(null);
+        AtomicReference<String> body = new AtomicReference<>();
+        expectForm(TOKEN_URI, body, true);
+
+        refresher().ensureFresh(accountId);
+
+        assertThat(form(body.get(), "scope")).contains("wall");
+        assertThat(form(body.get(), "scope")).contains("groups");
         server.verify();
     }
 

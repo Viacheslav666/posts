@@ -322,6 +322,11 @@ public class VkAccountIncidentJdbc {
     /**
      * After a reconnect or unpause, overdue pending publications for the account are spaced 10 to 20
      * minutes apart so VK does not see a captcha-triggering burst.
+     *
+     * <p>{@code run_at} is the partition key and part of the primary key referenced by {@code
+     * publication_attempts (publication_id, publication_run_at)}. Updating it would abort the OAuth
+     * reconnect transaction. Staggering therefore writes only {@code next_attempt_at}: the dispatcher
+     * already requires {@code run_at} to be due and honours a future {@code next_attempt_at}.
      */
     @Transactional
     public int staggerOverduePublications(UUID accountId) {
@@ -362,8 +367,7 @@ public class VkAccountIncidentJdbc {
                     .sql(
                             """
                             UPDATE publications
-                            SET run_at = :slot,
-                                next_attempt_at = :slot
+                            SET next_attempt_at = :slot
                             WHERE id = :id
                               AND run_at = :runAt
                             """)

@@ -7,11 +7,13 @@ import java.util.Locale;
  * request. Strategies are never tried in sequence on the same refresh token.
  *
  * <ul>
- *   <li>{@link #LEGACY} — current production format: every field, including {@code scope}, in the
- *       POST body. Default, so a rollout can stay on the previous request until an operator opts in.
- *   <li>{@link #NO_SCOPE} — same POST body as {@link #LEGACY} without {@code scope}.
- *   <li>{@link #SDK_COMPATIBLE} — official VK ID Web SDK {@code refreshToken}: service fields in the
- *       query string, {@code refresh_token} in the body, no {@code scope}.
+ *   <li>{@link #LEGACY}: every field, including {@code scope}, in the POST body. Default, so
+ *       production keeps {@code wall} and {@code groups} on refresh until an operator opts in.
+ *   <li>{@link #NO_SCOPE}: same POST body as {@link #LEGACY} without {@code scope}. Diagnostic only:
+ *       VK ID then returns the default {@code vkid.personal_info} grant.
+ *   <li>{@link #SDK_COMPATIBLE}: VK ID Web SDK layout (service fields in the query string, {@code
+ *       refresh_token} in the body) plus explicit {@code scope} so refresh cannot drop publishing
+ *       rights.
  * </ul>
  */
 public enum VkRefreshStrategy {
@@ -35,8 +37,12 @@ public enum VkRefreshStrategy {
         throw new IllegalArgumentException("Unknown " + ENV_NAME + " value. Use LEGACY, NO_SCOPE, or SDK_COMPATIBLE.");
     }
 
+    /**
+     * Production refresh must name {@code wall} and {@code groups}. Omitting {@code scope} makes VK
+     * ID issue a {@code vkid.personal_info} token, and {@code wall.post} then fails with 1051.
+     */
     public boolean sendsScope() {
-        return this == LEGACY;
+        return this == LEGACY || this == SDK_COMPATIBLE;
     }
 
     public boolean sdkCompatible() {

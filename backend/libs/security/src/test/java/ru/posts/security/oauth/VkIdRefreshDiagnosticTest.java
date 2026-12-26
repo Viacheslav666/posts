@@ -70,7 +70,8 @@ class VkIdRefreshDiagnosticTest {
 
         assertThat(lastQuery.get()).contains("grant_type=refresh_token");
         assertThat(lastQuery.get()).contains("redirect_uri=");
-        assertThat(lastQuery.get()).doesNotContain("scope=");
+        assertThat(lastQuery.get()).contains("scope=");
+        assertThat(lastQuery.get()).contains("wall");
         assertThat(lastBody.get()).startsWith("refresh_token=");
         assertThat(lastBody.get()).doesNotContain("scope=");
         assertThat(report.strategy()).isEqualTo("SDK_COMPATIBLE");

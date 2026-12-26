@@ -11,7 +11,7 @@
 
 1. Миграции `V42` (журнал прав и состояние подключения) и `V43` (`oauth_redirect_uri`) применены.
 2. На `api`, `publisher` и `ingest` заданы одни и те же значения:
-   - `POSTS_VK_REFRESH_STRATEGY` (`LEGACY` по умолчанию, также `NO_SCOPE` и `SDK_COMPATIBLE`)
+   - `POSTS_VK_REFRESH_STRATEGY` (`LEGACY` по умолчанию; `SDK_COMPATIBLE` тоже передаёт `scope`; `NO_SCOPE` только для диагностики)
    - `POSTS_CHANNELS_VK_SCOPES`
    - `POSTS_CHANNELS_VK_REDIRECT_URI`
 3. Actuator отдаёт Prometheus: `GET /actuator/prometheus` на каждом из трёх сервисов.

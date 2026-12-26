@@ -16,7 +16,8 @@ public class VkChannelConnectProperties {
     private String vkRedirectUri;
     /**
      * {@code POSTS_VK_REFRESH_STRATEGY}. Blank keeps {@link VkRefreshStrategy#LEGACY} so production
-     * stays on the previous POST body until an operator switches explicitly.
+     * refresh still sends {@code wall} and {@code groups}. {@code SDK_COMPATIBLE} also sends those
+     * scopes. {@code NO_SCOPE} is diagnostic only.
      */
     private String vkRefreshStrategy;
 
