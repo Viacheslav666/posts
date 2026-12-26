@@ -8,7 +8,7 @@
 
 | Переменная | Назначение |
 |---|---|
-| `POSTS_VK_REFRESH_STRATEGY` | `LEGACY` (по умолчанию), `NO_SCOPE`, `SDK_COMPATIBLE` |
+| `POSTS_VK_REFRESH_STRATEGY` | `LEGACY` (по умолчанию, шлёт `scope`), `NO_SCOPE` (только диагностика), `SDK_COMPATIBLE` (query как у SDK и явный `scope`) |
 | `POSTS_CHANNELS_VK_SCOPES` | Права публикации, например `groups wall photos video docs` |
 | `POSTS_CHANNELS_VK_REDIRECT_URI` | Запасной `redirect_uri`, если в БД у старой записи пусто |
 | `POSTS_VK_DIAG_TEST_ACCOUNT` | Обязательно `true` |

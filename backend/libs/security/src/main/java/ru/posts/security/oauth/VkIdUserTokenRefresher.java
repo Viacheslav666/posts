@@ -163,6 +163,9 @@ public class VkIdUserTokenRefresher {
                 versionBefore,
                 strategy.name());
         String state = randomState();
+        // Production strategies send wall/groups. Omitting scope makes VK ID return vkid.personal_info
+        // and the new access token cannot call wall.post. Refresh tokens are single-use, so the
+        // publishing scopes must be on this request rather than a later retry.
         String requestedScope = strategy.sendsScope() ? scopeForRefresh(account, properties.vkScopes()) : null;
         String redirectUri =
                 VkIdRefreshRequest.resolveRedirectUri(account.getOauthRedirectUri(), properties.vkRedirectUri());
