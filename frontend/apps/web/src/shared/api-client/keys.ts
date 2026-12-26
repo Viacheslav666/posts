@@ -266,8 +266,10 @@ export const queryKeys = {
       [...queryKeys.tools.all(workspaceId), 'audit', channelId] as const,
     exportGroups: (workspaceId: string) => [...queryKeys.tools.all(workspaceId), 'groups-export'] as const,
     wallAudit: (workspaceId: string) => [...queryKeys.tools.all(workspaceId), 'wall-audit'] as const,
-    wallAuditFindings: (workspaceId: string, filters: { month?: string; sort?: string }) =>
-      [...queryKeys.tools.all(workspaceId), 'wall-audit-findings', filters] as const,
+    wallAuditFindings: (
+      workspaceId: string,
+      filters: { month?: string; sort?: string; limit?: number; offset?: number },
+    ) => [...queryKeys.tools.all(workspaceId), 'wall-audit-findings', filters] as const,
   },
 
   communityMessages: {

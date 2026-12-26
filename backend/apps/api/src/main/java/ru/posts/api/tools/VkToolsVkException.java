@@ -1,5 +1,7 @@
 package ru.posts.api.tools;
 
+import java.util.Locale;
+
 /** VK API error raised by useful-tools calls. Codes 6, 9, 14 and 29 must pause the job. */
 public class VkToolsVkException extends RuntimeException {
 
@@ -44,5 +46,20 @@ public class VkToolsVkException extends RuntimeException {
     /** Captcha, flood or method quota: stop the current launch instead of retrying. */
     public boolean shouldStopJob() {
         return captchaNeeded() || floodControl() || rateLimitReached() || tooManyRequests();
+    }
+
+    /** Token, permission or transport failure: keep the cursor and retry the same community. */
+    public boolean connectionLost() {
+        if (errorCode == null) {
+            return true;
+        }
+        if (errorCode == 5 || errorCode == 27 || errorCode == 28) {
+            return true;
+        }
+        String message = getMessage() == null ? "" : getMessage().toLowerCase(Locale.ROOT);
+        return message.contains("no_permissions")
+                || message.contains("authorization failed")
+                || message.contains("invalid access_token")
+                || message.contains("access_token has expired");
     }
 }

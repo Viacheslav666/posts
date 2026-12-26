@@ -18,6 +18,11 @@ class WallAuditMatcherTest {
     }
 
     @Test
+    void dropsBareOtFromTriggerList() {
+        assertThat(WallAuditMatcher.parseTriggerWords("казино, от\nОт, займ")).containsExactly("казино", "займ");
+    }
+
+    @Test
     void findsTriggerWordsCaseInsensitiveInTextAndLinks() throws Exception {
         ObjectNode post = mapper.createObjectNode();
         post.put("text", "Новый ЗАЙМ без справок");
@@ -34,6 +39,33 @@ class WallAuditMatcherTest {
     }
 
     @Test
+    void doesNotMatchTriggerInsideAnotherWord() {
+        ObjectNode post = mapper.createObjectNode();
+        post.put("text", "Нужна отработка смены и займовый калькулятор");
+        assertThat(WallAuditMatcher.match(post, List.of("от", "займ"), false).found())
+                .isFalse();
+        assertThat(WallAuditMatcher.containsBounded("отработка", "от")).isFalse();
+        assertThat(WallAuditMatcher.containsBounded("цена от 5000", "от")).isTrue();
+    }
+
+    @Test
+    void matchesPriceFromPattern() {
+        ObjectNode spaced = mapper.createObjectNode();
+        spaced.put("text", "Курс от 5000");
+        assertThat(WallAuditMatcher.match(spaced, List.of("казино"), false).triggerWord())
+                .isEqualTo("от 5000");
+
+        ObjectNode ruble = mapper.createObjectNode();
+        ruble.put("text", "Билеты от 500 ₽ сегодня");
+        assertThat(WallAuditMatcher.match(ruble, List.of(), false).found()).isTrue();
+
+        ObjectNode rub = mapper.createObjectNode();
+        rub.put("text", "Стоимость от 1000 руб");
+        assertThat(WallAuditMatcher.match(rub, List.of("займ"), false).triggerWord())
+                .contains("от 1000");
+    }
+
+    @Test
     void detectsEridInTextAndMarksAdvertising() {
         ObjectNode post = mapper.createObjectNode();
         post.put("text", "Партнёрский материал erid: 2VtzqwAbCd");
@@ -44,6 +76,22 @@ class WallAuditMatcherTest {
         assertThat(found.found()).isTrue();
         assertThat(found.ad()).isTrue();
         assertThat(found.erid()).isEqualTo("2VtzqwAbCd");
+    }
+
+    @Test
+    void dropsFindingsThatNoLongerMatchUpdatedTriggers() {
+        assertThat(WallAuditMatcher.findingStillRelevant("Кредит наличными", "кредит", false, List.of("займ"), false))
+                .isFalse();
+        assertThat(WallAuditMatcher.findingStillRelevant("от партнёра", "от", false, List.of("займ"), false))
+                .isFalse();
+        assertThat(WallAuditMatcher.findingStillRelevant("Быстрый займ", "займ", false, List.of("займ"), false))
+                .isTrue();
+        assertThat(WallAuditMatcher.findingStillRelevant("Курс от 5000", "от 5000", false, List.of("займ"), false))
+                .isTrue();
+        assertThat(WallAuditMatcher.findingStillRelevant("Реклама erid: abcd", null, true, List.of("займ"), true))
+                .isTrue();
+        assertThat(WallAuditMatcher.findingStillRelevant("Реклама erid: abcd", null, true, List.of("займ"), false))
+                .isFalse();
     }
 
     @Test

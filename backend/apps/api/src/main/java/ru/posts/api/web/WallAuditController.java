@@ -44,6 +44,13 @@ public class WallAuditController {
         return audit.start(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, request);
     }
 
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/settings")
+    @Operation(operationId = "wallAuditSettings", summary = "Save wall audit settings and prune stale findings")
+    public WallAuditDtos.Job settings(
+            @PathVariable UUID workspaceId, @RequestBody(required = false) WallAuditDtos.StartRequest request) {
+        return audit.saveSettings(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, request);
+    }
+
     @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/pause")
     @Operation(operationId = "wallAuditPause", summary = "Pause the community wall audit job")
     public WallAuditDtos.Job pause(@PathVariable UUID workspaceId) {
@@ -57,9 +64,15 @@ public class WallAuditController {
     }
 
     @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/stop")
-    @Operation(operationId = "wallAuditStop", summary = "Stop the community wall audit job")
+    @Operation(operationId = "wallAuditStop", summary = "Pause the community wall audit job without losing progress")
     public WallAuditDtos.Job stop(@PathVariable UUID workspaceId) {
         return audit.stop(SecurityAuthSupport.requirePrincipal().userId(), workspaceId);
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/reset")
+    @Operation(operationId = "wallAuditReset", summary = "Start a new wall audit round from the first community")
+    public WallAuditDtos.Job reset(@PathVariable UUID workspaceId) {
+        return audit.reset(SecurityAuthSupport.requirePrincipal().userId(), workspaceId);
     }
 
     @GetMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings")

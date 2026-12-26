@@ -2238,9 +2238,25 @@ endpoints:
   action: channels.manage
   pathParams:
     workspaceId: '{workspaceId}'
+- operationId: wallAuditReset
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/reset
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
 - operationId: wallAuditResume
   method: POST
   path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/resume
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: wallAuditSettings
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/settings
   implementedHint: true
   rbac: matrix
   action: channels.manage

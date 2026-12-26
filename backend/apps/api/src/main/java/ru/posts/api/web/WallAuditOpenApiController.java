@@ -46,6 +46,17 @@ public class WallAuditOpenApiController {
         throw new NotImplementedException("wallAuditStart");
     }
 
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/settings")
+    @Operation(operationId = "wallAuditSettings", summary = "Save wall audit settings and prune stale findings")
+    @ApiResponse(
+            responseCode = "200",
+            description = "OK",
+            content = @Content(schema = @Schema(implementation = WallAuditDtos.Job.class)))
+    public WallAuditDtos.Job settings(
+            @PathVariable UUID workspaceId, @RequestBody(required = false) WallAuditDtos.StartRequest request) {
+        throw new NotImplementedException("wallAuditSettings");
+    }
+
     @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/pause")
     @Operation(operationId = "wallAuditPause", summary = "Pause the community wall audit job")
     @ApiResponse(
@@ -67,13 +78,23 @@ public class WallAuditOpenApiController {
     }
 
     @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/stop")
-    @Operation(operationId = "wallAuditStop", summary = "Stop the community wall audit job")
+    @Operation(operationId = "wallAuditStop", summary = "Pause the community wall audit job without losing progress")
     @ApiResponse(
             responseCode = "200",
             description = "OK",
             content = @Content(schema = @Schema(implementation = WallAuditDtos.Job.class)))
     public WallAuditDtos.Job stop(@PathVariable UUID workspaceId) {
         throw new NotImplementedException("wallAuditStop");
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/reset")
+    @Operation(operationId = "wallAuditReset", summary = "Start a new wall audit round from the first community")
+    @ApiResponse(
+            responseCode = "200",
+            description = "OK",
+            content = @Content(schema = @Schema(implementation = WallAuditDtos.Job.class)))
+    public WallAuditDtos.Job reset(@PathVariable UUID workspaceId) {
+        throw new NotImplementedException("wallAuditReset");
     }
 
     @GetMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings")
