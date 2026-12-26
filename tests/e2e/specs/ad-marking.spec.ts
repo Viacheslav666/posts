@@ -100,7 +100,9 @@ test.describe('Ad marking & ORD editor (FE-12)', () => {
     await page.getByTestId('ad-amount').fill('1500');
     await page.getByTestId('ad-contract-amount').fill('1500');
     await page.getByTestId('ad-contract-date').fill('2026-01-15');
-    await page.getByTestId('ad-kktu').selectOption('1.1.1');
+    await page.getByTestId('ad-kktu').click();
+    await page.getByTestId('ad-kktu-option-1.1.1').click();
+    await expect(page.getByTestId('ad-kktu')).toHaveValue(/1\.1\.1/);
 
     const register = page.getByTestId('ad-register-erid');
     await expect(register).toBeEnabled();
