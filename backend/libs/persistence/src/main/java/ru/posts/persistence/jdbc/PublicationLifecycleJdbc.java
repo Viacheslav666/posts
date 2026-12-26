@@ -221,10 +221,20 @@ public class PublicationLifecycleJdbc {
                         UPDATE grabber_items
                         SET status = 'published',
                             updated_at = now()
-                        WHERE post_id = :postId
-                          AND status IN ('scheduled', 'approved', 'queued', 'publish_failed')
-                          AND NOT EXISTS (SELECT 1 FROM publications
-                                          WHERE post_id = :postId AND state NOT IN ('succeeded','cancelled'))
+                        WHERE status IN ('scheduled', 'approved', 'queued', 'publish_failed')
+                          AND (
+                            post_id = :postId
+                            OR EXISTS (
+                              SELECT 1 FROM publications linked
+                              WHERE linked.post_id = :postId
+                                AND linked.id = ANY (publication_ids)
+                            )
+                          )
+                          AND NOT EXISTS (
+                            SELECT 1 FROM publications pending
+                            WHERE pending.id = ANY (publication_ids)
+                              AND pending.state NOT IN ('succeeded','cancelled')
+                          )
                         """)
                 .param("postId", postId)
                 .update();

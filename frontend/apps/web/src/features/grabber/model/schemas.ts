@@ -97,6 +97,8 @@ export const grabberRuleFormSchema = z
     scheduleDays: z.array(z.number().int().min(1).max(7)).min(1, 'scheduleDaysRequired'),
     hoursFrom: z.number().int().min(0).max(23),
     hoursTo: z.number().int().min(0).max(24),
+    groupStaggerMinMinutes: z.number().int().min(0).max(120),
+    groupStaggerMaxMinutes: z.number().int().min(0).max(120),
 
     // Limits
     rateLimitPerHour: z.number().int().min(1).max(60),
@@ -217,6 +219,13 @@ export const grabberRuleFormSchema = z
     }
     if (values.scheduleEnabled && values.hoursFrom === values.hoursTo && values.hoursTo !== 0) {
       // equal hours = full day on backend; allowed
+    }
+    if (values.groupStaggerMaxMinutes > 0 && values.groupStaggerMinMinutes > values.groupStaggerMaxMinutes) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['groupStaggerMinMinutes'],
+        message: 'groupStaggerRange',
+      });
     }
     if (
       values.firstCommentEnabled &&

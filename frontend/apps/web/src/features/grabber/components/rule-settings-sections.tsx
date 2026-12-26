@@ -328,6 +328,35 @@ export function RuleSettingsSections({
             </div>
           </div>
         ) : null}
+        <p className="text-sm font-medium">{t('schedule.groupStagger')}</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="space-y-1 text-sm">
+            <span>{t('schedule.groupStaggerMin')}</span>
+            <input
+              type="number"
+              min={0}
+              max={120}
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              data-testid="grabber-group-stagger-min"
+              {...register('groupStaggerMinMinutes', { valueAsNumber: true })}
+            />
+          </label>
+          <label className="space-y-1 text-sm">
+            <span>{t('schedule.groupStaggerMax')}</span>
+            <input
+              type="number"
+              min={0}
+              max={120}
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              data-testid="grabber-group-stagger-max"
+              {...register('groupStaggerMaxMinutes', { valueAsNumber: true })}
+            />
+          </label>
+        </div>
+        <p className="text-xs text-muted-foreground">{t('schedule.groupStaggerHint')}</p>
+        {settingError('groupStaggerMinMinutes') ? (
+          <p className="text-sm text-destructive">{settingError('groupStaggerMinMinutes')}</p>
+        ) : null}
       </SettingsSection>
 
       <SettingsSection

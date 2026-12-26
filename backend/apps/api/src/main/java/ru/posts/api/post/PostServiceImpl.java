@@ -8,13 +8,16 @@ import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
@@ -43,6 +46,8 @@ import ru.posts.api.workspace.AuditRecorder;
 import ru.posts.api.workspace.WorkspaceAccessService;
 import ru.posts.api.workspace.WorkspaceMembership;
 import ru.posts.common.uuid.UuidV7;
+import ru.posts.grabber.config.GrabberConfigSupport;
+import ru.posts.grabber.schedule.GroupStaggerSchedule;
 import ru.posts.content.ContentRenderRequest;
 import ru.posts.content.ContentRenderResult;
 import ru.posts.content.ContentRenderer;
@@ -93,6 +98,7 @@ public class PostServiceImpl implements PostService {
     private final TransactionTemplate writeTx;
     private final ChannelServiceImpl channelService;
     private final OrdImpressionsSnapshotService impressionsSnapshotService;
+    private Random staggerRandom = ThreadLocalRandom.current();
 
     public PostServiceImpl(
             PostRepository postRepository,
@@ -277,6 +283,7 @@ public class PostServiceImpl implements PostService {
                 saveVariants(post.getId(), enrichVariantsForStory(post, variants, request.story()));
 
         if (scheduleNow) {
+            savedVariants = splitStaggeredGroups(userId, post, savedVariants, post.getScheduledAt(), now, ctx);
             if (post.isAd()) {
                 ordService.registerCreative(userId, post.getId(), ctx);
                 post = requirePost(post.getId());
@@ -382,6 +389,7 @@ public class PostServiceImpl implements PostService {
         if ("scheduled".equals(post.getStatus()) || "paused".equals(post.getStatus())) {
             cancelPendingPublications(post.getId(), post.getWorkspaceId());
             if ("scheduled".equals(post.getStatus()) && post.getScheduledAt() != null) {
+                variants = splitStaggeredGroups(userId, post, variants, post.getScheduledAt(), now, ctx);
                 materializePublications(post, variants, now);
                 writeOutbox(post, "post.rescheduled");
             }
@@ -468,6 +476,7 @@ public class PostServiceImpl implements PostService {
         }
         post.setStatus("scheduled");
         post.setUpdatedAt(now);
+        variants = splitStaggeredGroups(userId, post, variants, request.scheduledAt(), now, ctx);
         materializePublications(post, variants, now);
         postRepository.save(post);
         writeOutbox(post, StorySupport.isStory(post.getContentKind()) ? "story.scheduled" : "post.scheduled");
@@ -535,6 +544,7 @@ public class PostServiceImpl implements PostService {
             // Publish-now must fire immediately even when the post has times[].
             post.setRecurrence(Map.of("freq", "once", "interval", 1));
         }
+        variants = splitStaggeredGroups(userId, post, variants, now, now, ctx);
         materializePublications(post, variants, now);
         post.setRecurrence(storedRecurrence);
         postRepository.save(post);
@@ -898,6 +908,73 @@ public class PostServiceImpl implements PostService {
     }
 
     // --- helpers ---
+
+    /**
+     * When more than one group is selected, keep the first shuffled group on this post and move
+     * each later group onto its own post, 3–5 minutes after the previous one. The posts list then
+     * shows a separate scheduled time for every group.
+     */
+    private List<PostVariantEntity> splitStaggeredGroups(
+            UUID userId,
+            PostEntity post,
+            List<PostVariantEntity> variants,
+            Instant base,
+            Instant now,
+            ClientRequestContext ctx) {
+        if (variants == null
+                || variants.size() <= 1
+                || base == null
+                || StorySupport.isStory(post.getContentKind())) {
+            return variants;
+        }
+        List<PostVariantEntity> ordered = new ArrayList<>(variants);
+        Collections.shuffle(ordered, staggerRandom);
+        Map<String, Object> staggerConfig = GrabberConfigSupport.withDefaults(Map.of());
+        List<Instant> times = GroupStaggerSchedule.times(staggerConfig, base, ordered.size(), staggerRandom);
+        post.setScheduledAt(times.getFirst());
+        for (int i = 1; i < ordered.size(); i++) {
+            PostVariantEntity variant = ordered.get(i);
+            planLimitService.ensureCanCreatePost(post.getWorkspaceId());
+            PostEntity sibling = copyForStagger(post, times.get(i), now);
+            postRepository.save(sibling);
+            variant.setPostId(sibling.getId());
+            variant.setUpdatedAt(now);
+            postVariantRepository.save(variant);
+            if (sibling.isAd()) {
+                ordService.registerCreative(userId, sibling.getId(), ctx);
+                sibling = requirePost(sibling.getId());
+            }
+            materializePublications(sibling, List.of(variant), now);
+            writeOutbox(sibling, "post.scheduled");
+            planLimitService.recordPostCreated(sibling.getWorkspaceId());
+        }
+        return List.of(ordered.getFirst());
+    }
+
+    private PostEntity copyForStagger(PostEntity source, Instant scheduledAt, Instant now) {
+        PostEntity copy = new PostEntity();
+        copy.setId(UuidV7.generate());
+        copy.setWorkspaceId(source.getWorkspaceId());
+        copy.setProjectId(source.getProjectId());
+        copy.setAuthorId(source.getAuthorId());
+        copy.setTitle(source.getTitle());
+        copy.setBaseContent(source.getBaseContent() == null ? Map.of() : Map.copyOf(source.getBaseContent()));
+        copy.setStatus("scheduled");
+        copy.setScheduledAt(scheduledAt);
+        copy.setRecurrence(source.getRecurrence());
+        copy.setAd(source.isAd());
+        copy.setAdPayload(source.getAdPayload());
+        copy.setStopAt(source.getStopAt());
+        copy.setRemoveAfterPublish(source.isRemoveAfterPublish());
+        copy.setDeleteTaskAt(source.getDeleteTaskAt());
+        copy.setContentKind(source.getContentKind());
+        copy.setSourceType(source.getSourceType() == null ? "manual" : source.getSourceType());
+        copy.setTimezone(source.getTimezone());
+        copy.setModerationStatus(source.getModerationStatus());
+        copy.setCreatedAt(now);
+        copy.setUpdatedAt(now);
+        return copy;
+    }
 
     private void materializePublications(PostEntity post, List<PostVariantEntity> variants, Instant now) {
         assertVkChannelsCanPublish(variants);
