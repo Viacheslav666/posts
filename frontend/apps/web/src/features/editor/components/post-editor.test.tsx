@@ -108,6 +108,36 @@ describe('PostEditor', () => {
     expect(screen.queryByText('Каналы')).not.toBeInTheDocument();
   });
 
+  it('ignores a leftover new-post draft selection and unmatched channel ids', async () => {
+    vi.mocked(loadDraft).mockResolvedValue({
+      id: 'new',
+      workspaceId: PERSONAL_WORKSPACE_ID,
+      updatedAt: new Date().toISOString(),
+      baseHtml: 'Черновик',
+      baseDoc: EMPTY_DOC,
+      selectedChannelIds: [CHANNEL_IDS.vkNews, 'missing-channel-id'],
+      variants: [],
+      previewNetwork: 'tg',
+      activeVariant: 'base',
+      media: [],
+      stringAttachments: [],
+      publicationKind: 'post',
+      options: createDefaultPostOptions(),
+    });
+
+    renderWithProviders(
+      <PostEditor workspaceId={PERSONAL_WORKSPACE_ID} draftId="new" />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Posts — новости')).toBeInTheDocument();
+    });
+    expect(screen.getByText('Выбрано: 0')).toBeInTheDocument();
+    const picker = screen.getByLabelText('Сообщества');
+    const boxes = picker.querySelectorAll('input[type="checkbox"]');
+    expect([...boxes].some((box) => (box as HTMLInputElement).checked)).toBe(false);
+  });
+
   it('keeps saved communities when opening an existing draft', async () => {
     vi.mocked(loadDraft).mockResolvedValue({
       id: 'test-draft-saved',

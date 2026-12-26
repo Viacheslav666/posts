@@ -129,6 +129,7 @@ function normalizeDraft(draft: EditorDraft, workspaceId: string, draftId: string
   return {
     ...createDraft(workspaceId, draftId),
     ...draft,
+    selectedChannelIds: Array.isArray(draft.selectedChannelIds) ? draft.selectedChannelIds : [],
     media: draft.media ?? [],
     stringAttachments: draft.stringAttachments ?? [],
     publicationKind: draft.publicationKind ?? 'post',
@@ -315,13 +316,31 @@ export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorP
       const draftValue = stored
         ? normalizeDraft(stored, workspaceId, draftId)
         : createDraft(workspaceId, draftId);
-      setDraft(draftValue);
+      // A new post always starts with no communities, even if a leftover "new" draft exists.
+      setDraft(draftId === 'new' ? { ...draftValue, selectedChannelIds: [] } : draftValue);
       setHydrated(true);
     })();
     return () => {
       cancelled = true;
     };
   }, [workspaceId, draftId, postId, t]);
+
+  useEffect(() => {
+    if (!draft || channelsLoading) {
+      return;
+    }
+    const allowed = new Set(channels.map((channel) => channel.id));
+    const nextIds = draft.selectedChannelIds.filter((id) => allowed.has(id));
+    if (
+      nextIds.length === draft.selectedChannelIds.length &&
+      nextIds.every((id, index) => id === draft.selectedChannelIds[index])
+    ) {
+      return;
+    }
+    setDraft((current) =>
+      current ? { ...current, selectedChannelIds: nextIds } : current,
+    );
+  }, [channels, channelsLoading, draft]);
 
   const { status, lastSavedAt } = useDraftAutosave(draft, hydrated);
 

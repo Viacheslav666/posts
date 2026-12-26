@@ -63,6 +63,7 @@ describe('filterNav', () => {
     expect(items.map((item) => item.id)).not.toContain('create-post');
     const posts = items.find((item) => item.id === 'posts');
     expect(posts?.children?.map((child) => child.id)).toContain('posts-create');
+    expect(posts?.children?.map((child) => child.id)).not.toContain('posts-schedule');
     expect(posts?.children?.map((child) => child.id)).toContain('posts-collections');
     expect(posts?.children?.map((child) => child.id)).toContain('posts-batch-images');
     expect(items.find((item) => item.id === 'clips')?.children?.map((child) => child.id)).toContain(
@@ -91,6 +92,8 @@ describe('filterNav', () => {
     expect(visible.find((item) => item.id === 'automations')?.placement).toBe('bottom');
     expect(visible.find((item) => item.id === 'tools')?.placement).toBe('bottom');
     expect(visible.find((item) => item.id === 'tools')?.label).toBe('Полезные инструменты');
+    expect(visible.find((item) => item.id === 'tools')?.children ?? []).toHaveLength(0);
+    expect(visible.find((item) => item.id === 'tools')?.href).toBe('/app/ws/tools');
     expect(visible.find((item) => item.id === 'media')?.placement).toBe('bottom');
     expect(visible.find((item) => item.id === 'covers')?.label).toBe('Конструктор обложек');
 
@@ -194,8 +197,6 @@ describe('activeChildId', () => {
     const stories = visible.find((item) => item.id === 'stories');
     expect(stories?.children?.map((child) => child.id)).toEqual([
       'stories-create',
-      'story-now',
-      'story-schedule',
       'stories-all',
       'stories-scheduled',
       'stories-published',
@@ -204,14 +205,14 @@ describe('activeChildId', () => {
     ]);
     expect(stories?.children?.map((child) => child.label)).toEqual([
       'Создать историю',
-      'История сейчас',
-      'Запланировать историю',
       'Все истории',
       'Запланированные',
       'Опубликованные',
       'Черновики',
       'Ошибки публикации',
     ]);
+    expect(stories?.children?.map((child) => child.id)).not.toContain('story-now');
+    expect(stories?.children?.map((child) => child.id)).not.toContain('story-schedule');
     expect(searchNav(visible, 'создать историю').some((hit) => hit.id === 'stories' || hit.id === 'stories-create')).toBe(
       true,
     );
@@ -229,6 +230,7 @@ describe('activeChildId', () => {
 
   it('highlights one child in groups, contests, analytics and autopub', () => {
     expectOnly('channels', { pathname: '/app/ws/channels' }, 'channels-list');
+    expectOnly('channels', { pathname: '/app/ws/channels', search: 'tab=sets' }, 'channels-sets');
     expectOnly('channels', { pathname: '/app/ws/channels/connect' }, 'channels-connect');
     expectOnly('contests', { pathname: '/app/ws/contests' }, 'contests-catalog');
     expectOnly('contests', { pathname: '/app/ws/contests', search: 'tab=catalog' }, 'contests-catalog');
@@ -242,6 +244,7 @@ describe('activeChildId', () => {
     expectOnly('automations', { pathname: '/app/ws/automations' }, 'automations-scenarios');
     expectOnly('automations', { pathname: '/app/ws/automations/grabber' }, 'automations-grabber');
     expectOnly('grabber', { pathname: '/app/ws/automations/grabber' }, 'grabber-sources');
+    expect(childrenOf('grabber').find((child) => child.id === 'grabber-sources')?.label).toBe('Создать граббер');
     expectOnly('grabber', { pathname: '/app/ws/automations/grabber', search: 'tab=queue' }, 'grabber-jobs');
     expectOnly('grabber', { pathname: '/app/ws/automations/grabber/archive' }, 'grabber-archive');
     expectOnly('antispam', { pathname: '/app/ws/automations/antispam' }, 'antispam-events');
@@ -261,12 +264,7 @@ describe('activeChildId', () => {
     expectOnly('billing', { pathname: '/app/ws/billing' }, 'billing-plan');
     expectOnly('billing', { pathname: '/app/ws/billing', hash: '#billing-payments' }, 'billing-payments');
     expectOnly('billing', { pathname: '/app/ws/billing', hash: '#billing-documents' }, 'billing-docs');
-    expectOnly('tools', { pathname: '/app/ws/tools/resolve-id' }, 'tools-resolve');
+    expect(items.find((item) => item.id === 'tools')?.children ?? []).toHaveLength(0);
     expectOnly('projects', { pathname: '/app/ws/projects' }, 'projects-list');
-  });
-
-  it('highlights only the matching wall-audit tools page', () => {
-    expectOnly('tools', { pathname: '/app/ws/tools/wall-audit' }, 'tools-wall-audit');
-    expectOnly('tools', { pathname: '/app/ws/tools/wall-audit/findings' }, 'tools-wall-audit-findings');
   });
 });

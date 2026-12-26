@@ -1,3 +1,5 @@
+import { Suspense } from 'react';
+
 import { TeamPage } from '@/features/team/components/team-page';
 
 type TeamRouteProps = {
@@ -10,5 +12,9 @@ export default async function WorkspaceTeamPage({ params, searchParams }: TeamRo
   const query = await searchParams;
   const raw = query.tab;
   const tab = (Array.isArray(raw) ? raw[0] : raw) === 'invitations' ? 'invitations' : 'members';
-  return <TeamPage workspaceId={workspace} initialTab={tab} />;
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Загрузка…</div>}>
+      <TeamPage workspaceId={workspace} initialTab={tab} />
+    </Suspense>
+  );
 }

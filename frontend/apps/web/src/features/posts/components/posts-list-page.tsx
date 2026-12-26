@@ -21,9 +21,9 @@ import { format } from 'date-fns';
 import { ru } from 'date-fns/locale';
 import { Megaphone, Plus, ShieldOff } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { listChannels } from '@/features/channels/api/channels-api';
 import { listMembers } from '@/features/team/api/team-api';
@@ -39,9 +39,10 @@ import {
   type BulkAction,
 } from '../model/bulk';
 import {
-  defaultPostsFilters,
   POST_STATUS_OPTIONS,
+  postsFiltersFromSearchParams,
   postsFiltersToQuery,
+  postsFiltersToSearchParams,
   type PostsFiltersState,
   type PostsSort,
 } from '../model/filters';
@@ -53,29 +54,12 @@ type PostsListPageProps = {
   workspaceId: string;
 };
 
-function filtersFromSearchParams(params: URLSearchParams): PostsFiltersState {
-  const base = defaultPostsFilters();
-  const status = params.get('status') ?? undefined;
-  const network = params.get('network') ?? undefined;
-  const q = params.get('q') ?? undefined;
-  const channelId = params.get('channelId') ?? undefined;
-  const projectId = params.get('projectId') ?? undefined;
-  const contentKind = params.get('contentKind');
-  return {
-    ...base,
-    ...(status ? { status } : {}),
-    ...(network ? { network } : {}),
-    ...(q ? { q } : {}),
-    ...(channelId ? { channelId } : {}),
-    ...(projectId ? { projectId } : {}),
-    ...(contentKind === 'post' || contentKind === 'story' ? { contentKind } : {}),
-  };
-}
-
 export function PostsListPage({ workspaceId }: PostsListPageProps) {
   const t = useTranslations('posts');
   const router = useRouter();
+  const pathname = usePathname() ?? `/app/${workspaceId}/posts`;
   const searchParams = useSearchParams();
+  const searchKey = searchParams.toString();
   const queryClient = useQueryClient();
   const canView = useCan('posts.view', workspaceId);
   const canBulk = useCan('posts.bulk', workspaceId);
@@ -84,11 +68,25 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
   usePublicationUpdates({ workspaceId, enabled: canView });
 
   const [filters, setFilters] = useState<PostsFiltersState>(() =>
-    filtersFromSearchParams(searchParams),
+    postsFiltersFromSearchParams(searchParams),
   );
   const [selected, setSelected] = useState<Set<string>>(() => clearSelection());
   const [cursorStack, setCursorStack] = useState<(string | undefined)[]>([undefined]);
   const currentCursor = cursorStack[cursorStack.length - 1];
+
+  useEffect(() => {
+    setFilters(postsFiltersFromSearchParams(new URLSearchParams(searchKey)));
+    setCursorStack([undefined]);
+    setSelected(clearSelection());
+  }, [searchKey]);
+
+  const commitFilters = (next: PostsFiltersState) => {
+    setCursorStack([undefined]);
+    setFilters(next);
+    const params = postsFiltersToSearchParams(next);
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
 
   const listQuery = useQuery({
     queryKey: queryKeys.posts.list(workspaceId, {
@@ -228,8 +226,7 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
           <Input
             value={filters.q ?? ''}
             onChange={(e) => {
-              setCursorStack([undefined]);
-              setFilters((f) => ({ ...f, q: e.target.value }));
+              commitFilters({ ...filters, q: e.target.value });
             }}
             placeholder={t('filters.searchPlaceholder')}
             data-testid="posts-filter-q"
@@ -240,8 +237,7 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
           label={t('filters.status')}
           value={filters.status ?? 'all'}
           onChange={(value) => {
-            setCursorStack([undefined]);
-            setFilters((f) => ({ ...f, status: value === 'all' ? undefined : value }));
+            commitFilters({ ...filters, status: value === 'all' ? undefined : value });
           }}
           options={[
             { value: 'all', label: t('filters.allStatuses') },
@@ -257,8 +253,7 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
           label={t('filters.network')}
           value={filters.network ?? 'all'}
           onChange={(value) => {
-            setCursorStack([undefined]);
-            setFilters((f) => ({ ...f, network: value === 'all' ? undefined : value }));
+            commitFilters({ ...filters, network: value === 'all' ? undefined : value });
           }}
           options={[
             { value: 'all', label: t('filters.allNetworks') },
@@ -274,11 +269,10 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
           label={t('filters.contentKind')}
           value={filters.contentKind ?? 'all'}
           onChange={(value) => {
-            setCursorStack([undefined]);
-            setFilters((f) => ({
-              ...f,
+            commitFilters({
+              ...filters,
               contentKind: value === 'all' ? undefined : (value as 'post' | 'story'),
-            }));
+            });
           }}
           options={[
             { value: 'all', label: t('filters.allKinds') },
@@ -292,8 +286,7 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
           label={t('filters.channel')}
           value={filters.channelId ?? 'all'}
           onChange={(value) => {
-            setCursorStack([undefined]);
-            setFilters((f) => ({ ...f, channelId: value === 'all' ? undefined : value }));
+            commitFilters({ ...filters, channelId: value === 'all' ? undefined : value });
           }}
           options={[
             { value: 'all', label: t('filters.allChannels') },
@@ -309,8 +302,7 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
           label={t('filters.author')}
           value={filters.authorId ?? 'all'}
           onChange={(value) => {
-            setCursorStack([undefined]);
-            setFilters((f) => ({ ...f, authorId: value === 'all' ? undefined : value }));
+            commitFilters({ ...filters, authorId: value === 'all' ? undefined : value });
           }}
           options={[
             { value: 'all', label: t('filters.allAuthors') },
@@ -328,11 +320,10 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
             type="date"
             value={filters.from?.slice(0, 10) ?? ''}
             onChange={(e) => {
-              setCursorStack([undefined]);
-              setFilters((f) => ({
-                ...f,
+              commitFilters({
+                ...filters,
                 from: e.target.value ? new Date(e.target.value).toISOString() : undefined,
-              }));
+              });
             }}
             data-testid="posts-filter-from"
           />
@@ -343,11 +334,10 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
             type="date"
             value={filters.to?.slice(0, 10) ?? ''}
             onChange={(e) => {
-              setCursorStack([undefined]);
-              setFilters((f) => ({
-                ...f,
+              commitFilters({
+                ...filters,
                 to: e.target.value ? new Date(`${e.target.value}T23:59:59`).toISOString() : undefined,
-              }));
+              });
             }}
             data-testid="posts-filter-to"
           />
@@ -357,8 +347,7 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
           label={t('filters.sort')}
           value={filters.sort}
           onChange={(value) => {
-            setCursorStack([undefined]);
-            setFilters((f) => ({ ...f, sort: value as PostsSort }));
+            commitFilters({ ...filters, sort: value as PostsSort });
           }}
           options={[
             { value: 'scheduledAt_desc', label: t('sort.scheduledDesc') },
