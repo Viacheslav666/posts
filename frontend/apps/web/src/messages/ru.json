@@ -88,6 +88,8 @@
     "emptyBody": "Попросите владельца или админа подключить сеть.",
     "searchPlaceholder": "Поиск группы",
     "showMore": "Показать ещё",
+    "summaryTotal": "Всего групп",
+    "summaryConnected": "Подключённые",
     "diagnostics": {
       "toggle": "Диагностика",
       "loading": "Загрузка диагностики…",

@@ -42,6 +42,7 @@ import {
   sendCommunityMessage,
   startCommunityMessagesOauth,
 } from '../api/community-messages-api';
+import { saveCommunityMessagesOauthSession } from '../lib/oauth-session';
 
 type CommunityMessagesPageProps = {
   workspaceId: string;
@@ -114,7 +115,17 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
     refetchInterval: 8_000,
   });
 
-  const conversations = conversationsQuery.data?.items ?? [];
+  const conversations = useMemo(() => {
+    const items = [...(conversationsQuery.data?.items ?? [])];
+    items.sort((left, right) => {
+      const unreadDelta = Number((right.unreadCount ?? 0) > 0) - Number((left.unreadCount ?? 0) > 0);
+      if (unreadDelta !== 0) {
+        return unreadDelta;
+      }
+      return Date.parse(right.lastMessageAt ?? '') - Date.parse(left.lastMessageAt ?? '');
+    });
+    return items;
+  }, [conversationsQuery.data?.items]);
   const activeConversation = conversations.find((item) => item.peerId === peerId) ?? null;
 
   const historyQuery = useQuery({
@@ -152,6 +163,9 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
       });
     },
     onSuccess: (started) => {
+      if (started.state) {
+        saveCommunityMessagesOauthSession({ workspaceId, state: started.state });
+      }
       if (started.authorizationUrl) {
         window.location.assign(started.authorizationUrl);
       }
@@ -468,12 +482,15 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
           }
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto" data-testid="community-messages-connect-dialog">
-          <DialogHeader>
+        <DialogContent
+          className="max-h-[90vh] w-[calc(100%-2rem)] max-w-lg overflow-x-hidden overflow-y-auto"
+          data-testid="community-messages-connect-dialog"
+        >
+          <DialogHeader className="min-w-0">
             <DialogTitle>{t('connectTitle')}</DialogTitle>
             <DialogDescription>{t('connectDescription')}</DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
+          <div className="min-w-0 space-y-3">
             <label className="block text-sm font-medium" htmlFor="community-messages-connect-search">
               {t('searchCommunities')}
             </label>
@@ -491,7 +508,7 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
               <p className="text-sm text-muted-foreground">{t('noWorkspaceCommunities')}</p>
             ) : (
               <ul
-                className="max-h-56 divide-y divide-border overflow-y-auto rounded-md border border-border"
+                className="max-h-56 min-w-0 divide-y divide-border overflow-x-hidden overflow-y-auto rounded-md border border-border"
                 data-testid="community-messages-connect-list"
               >
                 {filteredVkChannels.length === 0 ? (
@@ -503,10 +520,10 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
                     return (
                       <li
                         key={channel.id}
-                        className="flex items-center justify-between gap-3 px-3 py-2"
+                        className="flex min-w-0 items-center justify-between gap-3 px-3 py-2"
                         data-testid={`community-messages-connect-item-${channel.id}`}
                       >
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium">{communityLabel(channel)}</p>
                           <p className="truncate text-xs text-muted-foreground">
                             ID {communityDisplayId(channel)}
@@ -518,6 +535,7 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
                           <Button
                             type="button"
                             size="sm"
+                            className="shrink-0"
                             data-testid={`community-messages-connect-${channel.id}`}
                             disabled={!groupId || oauthMutation.isPending}
                             title={!groupId ? t('missingGroupId') : undefined}
@@ -589,8 +607,8 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
               </div>
             </details>
           </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setConnectOpen(false)}>
+          <DialogFooter className="min-w-0">
+            <Button type="button" variant="outline" className="shrink-0" onClick={() => setConnectOpen(false)}>
               {t('close')}
             </Button>
           </DialogFooter>

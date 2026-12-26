@@ -160,7 +160,13 @@ public class CommunityMessagesStore {
                 ChatMessage last = lastMessage(peerId);
                 items.add(new Conversation(peerId, unread.getOrDefault(peerId, 0), last == null ? 0 : last.id()));
             }
-            items.sort((a, b) -> Long.compare(lastDate(b.peerId()), lastDate(a.peerId())));
+            items.sort((a, b) -> {
+                int unread = Integer.compare(b.unreadCount() > 0 ? 1 : 0, a.unreadCount() > 0 ? 1 : 0);
+                if (unread != 0) {
+                    return unread;
+                }
+                return Long.compare(lastDate(b.peerId()), lastDate(a.peerId()));
+            });
             return items;
         }
 
