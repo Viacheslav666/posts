@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resetVkToolsStore } from '@/mocks/vk-tools-store';
+import { resetWallAuditStore } from '@/mocks/wall-audit-store';
 import { PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
 import { setAccessToken } from '@/shared/api-client';
 import { renderWithProviders } from '@/test/render';
@@ -11,6 +12,8 @@ import { DeleteToolPage } from './delete-tool-page';
 import { JobProgressCard } from './job-progress-card';
 import { ResolveIdPage } from './resolve-id-page';
 import { ToolsHubPage } from './tools-hub-page';
+import { WallAuditFindingsPage } from './wall-audit-findings-page';
+import { WallAuditPage } from './wall-audit-page';
 import { WallDeletePage } from './wall-delete-page';
 
 vi.mock('next/navigation', () => ({
@@ -22,6 +25,7 @@ vi.mock('next/navigation', () => ({
 describe('VK tools pages', () => {
   beforeEach(() => {
     resetVkToolsStore();
+    resetWallAuditStore();
     setAccessToken('msw.access.token');
   });
 
@@ -30,6 +34,8 @@ describe('VK tools pages', () => {
     expect(await screen.findByTestId('tools-hub-page')).toBeInTheDocument();
     expect(screen.getByTestId('tools-card-resolve-id')).toBeInTheDocument();
     expect(screen.getByTestId('tools-card-wall-delete')).toBeInTheDocument();
+    expect(screen.getByTestId('tools-card-wall-audit')).toBeInTheDocument();
+    expect(screen.getByTestId('tools-card-wall-audit/findings')).toBeInTheDocument();
     expect(screen.getByText('Полезные инструменты')).toBeInTheDocument();
   });
 
@@ -79,6 +85,30 @@ describe('VK tools pages', () => {
     expect(screen.getByText('Будет удалено постов: 3. Удалённые записи восстановить невозможно.')).toBeInTheDocument();
     await user.click(screen.getByTestId('tools-confirm-delete'));
     expect(await screen.findByTestId('tools-job-card')).toBeInTheDocument();
+  });
+
+  it('starts the wall audit robot with trigger words and ads search', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<WallAuditPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    expect(await screen.findByTestId('wall-audit-page')).toBeInTheDocument();
+    await user.type(screen.getByTestId('wall-audit-triggers'), 'займ');
+    await user.click(screen.getByTestId('wall-audit-search-ads'));
+    await user.click(screen.getByTestId('wall-audit-start'));
+    expect(await screen.findByTestId('wall-audit-progress')).toBeInTheDocument();
+    expect(screen.getByTestId('wall-audit-status')).toHaveTextContent('Выполняется');
+  });
+
+  it('highlights advertising findings and can hide a selected post', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<WallAuditFindingsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    expect(await screen.findByTestId('wall-audit-findings-page')).toBeInTheDocument();
+    expect(await screen.findByText('Реклама · ERID 2VtzqwTest')).toBeInTheDocument();
+    expect(screen.getByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000002')).toHaveClass('bg-amber-100/80');
+    await user.click(screen.getByTestId('wall-audit-select-all'));
+    await user.click(screen.getByTestId('wall-audit-hide-selected'));
+    await waitFor(() => {
+      expect(screen.getByText('Пока нет постов на проверку.')).toBeInTheDocument();
+    });
   });
 
   it('caps photo cleanup at 1000 items per launch', async () => {

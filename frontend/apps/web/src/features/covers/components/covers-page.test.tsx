@@ -70,9 +70,8 @@ describe('CoversPage', () => {
     const user = userEvent.setup();
     renderWithProviders(<CoversPage workspaceId={PERSONAL_WORKSPACE_ID} />);
     await screen.findByTestId('covers-canvas');
-
-    await user.click(screen.getByTestId('covers-channel'));
-    await user.click(await screen.findByRole('option', { name: 'VK без stories' }));
+    await screen.findByTestId('covers-community-picker');
+    await user.click(await screen.findByRole('radio', { name: /VK без stories/ }));
 
     await waitFor(() => {
       expect(screen.getByTestId('channel-event-status')).toHaveAttribute(

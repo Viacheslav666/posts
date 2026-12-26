@@ -288,6 +288,15 @@ describe('AppSidebar', () => {
     expect(screen.getByTestId('nav-child-stories-drafts')).not.toHaveClass('bg-primary/10');
   });
 
+  it('highlights only the current wall-audit tools page', () => {
+    pathname = '/app/ws/tools/wall-audit/findings';
+    renderWithProviders(<AppSidebar workspaceId="ws" />);
+    expect(screen.getByTestId('nav-child-tools-wall-audit-findings')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('nav-child-tools-wall-audit-findings')).toHaveClass('bg-primary/10');
+    expect(screen.getByTestId('nav-child-tools-wall-audit')).not.toHaveAttribute('aria-current');
+    expect(screen.getByTestId('nav-child-tools-wall-audit')).not.toHaveClass('bg-primary/10');
+  });
+
   it('places the workspace switcher in the sidebar footer and keeps a compact icon when collapsed', async () => {
     const user = userEvent.setup();
     renderWithProviders(<AppSidebar workspaceId="ws" />);

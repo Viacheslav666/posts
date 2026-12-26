@@ -264,4 +264,9 @@ describe('activeChildId', () => {
     expectOnly('tools', { pathname: '/app/ws/tools/resolve-id' }, 'tools-resolve');
     expectOnly('projects', { pathname: '/app/ws/projects' }, 'projects-list');
   });
+
+  it('highlights only the matching wall-audit tools page', () => {
+    expectOnly('tools', { pathname: '/app/ws/tools/wall-audit' }, 'tools-wall-audit');
+    expectOnly('tools', { pathname: '/app/ws/tools/wall-audit/findings' }, 'tools-wall-audit-findings');
+  });
 });

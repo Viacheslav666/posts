@@ -2198,6 +2198,70 @@ endpoints:
   action: channels.view
   pathParams:
     workspaceId: '{workspaceId}'
+- operationId: wallAuditCurrent
+  method: GET
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: wallAuditFindings
+  method: GET
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: wallAuditFindingsDelete
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/delete
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: wallAuditFindingsHide
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/hide
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: wallAuditPause
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/pause
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: wallAuditResume
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/resume
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: wallAuditStart
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/start
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: wallAuditStop
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/stop
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
 - operationId: vkConnectionGet
   method: GET
   path: /api/v1/workspaces/{workspaceId}/vk-connection

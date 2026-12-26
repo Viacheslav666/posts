@@ -615,7 +615,7 @@ export function buildNav(workspaceId: string): NavItem[] {
       permission: 'channels.view',
       placement: 'bottom',
       testId: 'nav-tools',
-      synonyms: ['инструменты', 'vk tools', 'id', 'чистка', 'удаление'],
+      synonyms: ['инструменты', 'vk tools', 'id', 'чистка', 'удаление', 'проверка стен', 'erid'],
       children: [
         { id: 'tools-resolve', label: 'Узнать ID', href: `${tools}/resolve-id`, permission: 'channels.view' },
         { id: 'tools-wall', label: 'Удаление постов', href: `${tools}/wall-delete`, permission: 'channels.view' },
@@ -629,6 +629,20 @@ export function buildNav(workspaceId: string): NavItem[] {
         },
         { id: 'tools-audit', label: 'Аудит сообщества', href: `${tools}/community-audit`, permission: 'channels.view' },
         { id: 'tools-export', label: 'Экспорт групп', href: `${tools}/groups-export`, permission: 'channels.view' },
+        {
+          id: 'tools-wall-audit',
+          label: 'Робот проверки стен',
+          href: `${tools}/wall-audit`,
+          permission: 'channels.view',
+          synonyms: ['триггер', 'erid', 'проверка стен', 'робот'],
+        },
+        {
+          id: 'tools-wall-audit-findings',
+          label: 'Посты на проверку',
+          href: `${tools}/wall-audit/findings`,
+          permission: 'channels.view',
+          synonyms: ['подозрительные посты', 'проверка постов'],
+        },
       ],
     },
     {

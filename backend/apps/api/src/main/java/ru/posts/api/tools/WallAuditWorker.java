@@ -1,0 +1,409 @@
+package ru.posts.api.tools;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Profile;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import ru.posts.persistence.entity.ChannelEntity;
+import ru.posts.persistence.entity.WallAuditFindingEntity;
+import ru.posts.persistence.entity.WallAuditJobEntity;
+import ru.posts.persistence.repository.ChannelRepository;
+import ru.posts.persistence.repository.WallAuditFindingRepository;
+import ru.posts.persistence.repository.WallAuditJobRepository;
+
+/** Incremental wall audit: one VK page or one delete per tick, with VK limit pauses. */
+@Component
+@Profile("!openapi")
+public class WallAuditWorker {
+
+    private static final Logger log = LoggerFactory.getLogger(WallAuditWorker.class);
+    private static final int PAGE_SIZE = 100;
+    private static final int LOOKBACK_DAYS = 365;
+
+    private final WallAuditJobRepository jobRepository;
+    private final WallAuditFindingRepository findingRepository;
+    private final ChannelRepository channelRepository;
+    private final VkToolsTokenResolver tokens;
+    private final VkToolsVkClient vk;
+    private final VkToolsProperties properties;
+
+    public WallAuditWorker(
+            WallAuditJobRepository jobRepository,
+            WallAuditFindingRepository findingRepository,
+            ChannelRepository channelRepository,
+            VkToolsTokenResolver tokens,
+            VkToolsVkClient vk,
+            VkToolsProperties properties) {
+        this.jobRepository = jobRepository;
+        this.findingRepository = findingRepository;
+        this.channelRepository = channelRepository;
+        this.tokens = tokens;
+        this.vk = vk;
+        this.properties = properties;
+    }
+
+    @Scheduled(fixedDelay = 400)
+    public void tick() {
+        if (!properties.isWorkerEnabled()) {
+            return;
+        }
+        processOnce();
+    }
+
+    public void processOnce() {
+        if (processDelete()) {
+            return;
+        }
+        autoResumeDailyLimits();
+        List<WallAuditJobEntity> active = jobRepository.findByStatusInOrderByCreatedAtAsc(List.of("queued", "running"));
+        if (active.isEmpty()) {
+            return;
+        }
+        processScan(active.get(0).getId());
+    }
+
+    private void autoResumeDailyLimits() {
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        for (WallAuditJobEntity job : jobRepository.findByStatusInOrderByCreatedAtAsc(List.of("paused_daily_limit"))) {
+            if (job.getDailyCounterDate() == null || job.getDailyCounterDate().isBefore(today)) {
+                job.setCommunitiesCheckedToday(0);
+                job.setDailyCounterDate(today);
+                job.setStatus("queued");
+                job.setErrorCode(null);
+                job.setErrorMessage(null);
+                job.setUpdatedAt(Instant.now());
+                jobRepository.save(job);
+            }
+        }
+    }
+
+    private boolean processDelete() {
+        List<WallAuditFindingEntity> queued =
+                findingRepository.findByStatusOrderByUpdatedAtAsc("delete_queued", PageRequest.of(0, 1));
+        if (queued.isEmpty()) {
+            clearDeleteFlags();
+            return false;
+        }
+        WallAuditFindingEntity finding = queued.get(0);
+        try {
+            ChannelEntity channel = finding.getChannelId() == null
+                    ? null
+                    : channelRepository
+                            .findByIdAndDeletedAtIsNull(finding.getChannelId())
+                            .orElse(null);
+            VkToolsTokenResolver.Token token = channel != null
+                    ? tokens.requireChannelToken(channel)
+                    : tokens.requireWorkspaceToken(finding.getWorkspaceId());
+            vk.call(
+                    token.accessToken(),
+                    token.rateKey(),
+                    "wall.delete",
+                    Map.of(
+                            "owner_id",
+                            Long.toString(finding.getOwnerId()),
+                            "post_id",
+                            Long.toString(finding.getPostId())));
+            finding.setStatus("deleted");
+            finding.setUpdatedAt(Instant.now());
+            findingRepository.save(finding);
+        } catch (VkToolsVkException ex) {
+            if (ex.shouldStopJob()) {
+                pauseJobsForDelete(finding.getWorkspaceId(), ex);
+                return true;
+            }
+            log.warn("Wall audit delete failed finding={}: {}", finding.getId(), ex.getMessage());
+            finding.setStatus("pending");
+            finding.setUpdatedAt(Instant.now());
+            findingRepository.save(finding);
+        } catch (RuntimeException ex) {
+            log.warn("Wall audit delete failed finding={}: {}", finding.getId(), ex.getMessage());
+            finding.setStatus("pending");
+            finding.setUpdatedAt(Instant.now());
+            findingRepository.save(finding);
+        }
+        return true;
+    }
+
+    private void pauseJobsForDelete(UUID workspaceId, VkToolsVkException ex) {
+        for (WallAuditJobEntity job : jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(workspaceId)) {
+            if (!job.isDeleteRequested() && !WallAuditService.OPEN_STATUSES.contains(job.getStatus())) {
+                continue;
+            }
+            if (ex.captchaNeeded()) {
+                job.setStatus(
+                        job.getStatus().startsWith("paused")
+                                        || "running".equals(job.getStatus())
+                                        || "queued".equals(job.getStatus())
+                                ? "paused_captcha"
+                                : job.getStatus());
+                job.setErrorCode("vk_captcha_needed");
+                job.setErrorMessage("VK запросил капчу. Удаление остановлено, найденные посты сохранены.");
+            } else {
+                job.setStatus(
+                        job.getStatus().startsWith("paused")
+                                        || "running".equals(job.getStatus())
+                                        || "queued".equals(job.getStatus())
+                                ? "paused_rate_limit"
+                                : job.getStatus());
+                job.setErrorCode("rate_limited");
+                job.setErrorMessage("VK ограничил частоту запросов. Удаление приостановлено.");
+            }
+            job.setUpdatedAt(Instant.now());
+            jobRepository.save(job);
+            break;
+        }
+    }
+
+    private void clearDeleteFlags() {
+        for (WallAuditJobEntity job : jobRepository.findByDeleteRequestedTrueAndStatusIn(List.of(
+                "queued",
+                "running",
+                "paused",
+                "paused_rate_limit",
+                "paused_captcha",
+                "paused_daily_limit",
+                "succeeded",
+                "failed",
+                "cancelled"))) {
+            job.setDeleteRequested(false);
+            job.setDeleteFindingIds(List.of());
+            job.setUpdatedAt(Instant.now());
+            jobRepository.save(job);
+        }
+    }
+
+    void processScan(UUID jobId) {
+        WallAuditJobEntity job = jobRepository.findById(jobId).orElse(null);
+        if (job == null) {
+            return;
+        }
+        if (job.isCancelRequested()) {
+            finish(job, "cancelled", null, "Обход остановлен");
+            return;
+        }
+        if (job.isPauseRequested()) {
+            job.setStatus("paused");
+            job.setErrorMessage("Обход поставлен на паузу");
+            job.setUpdatedAt(Instant.now());
+            jobRepository.save(job);
+            return;
+        }
+        resetDailyCounter(job);
+        if (job.getCommunitiesCheckedToday() >= job.getDailyLimit()
+                && job.getCursorWallOffset() == 0
+                && job.getCursorChannelIndex() < job.getChannelIds().size()) {
+            pauseDaily(job);
+            return;
+        }
+        if (job.getCursorChannelIndex() >= job.getChannelIds().size()) {
+            finish(job, "succeeded", null, null);
+            return;
+        }
+        job.setStatus("running");
+        job.setStartedAt(job.getStartedAt() == null ? Instant.now() : job.getStartedAt());
+        job.setUpdatedAt(Instant.now());
+        jobRepository.save(job);
+
+        UUID channelId = UUID.fromString(job.getChannelIds().get(job.getCursorChannelIndex()));
+        ChannelEntity channel =
+                channelRepository.findByIdAndDeletedAtIsNull(channelId).orElse(null);
+        if (channel == null) {
+            completeCommunity(job);
+            return;
+        }
+        try {
+            VkToolsTokenResolver.Token token = tokens.requireChannelToken(channel);
+            scanPage(job, channel, token);
+        } catch (VkToolsVkException ex) {
+            if (ex.captchaNeeded()) {
+                pause(
+                        job,
+                        "paused_captcha",
+                        "vk_captcha_needed",
+                        "VK запросил капчу. Обход остановлен, прогресс сохранён.");
+                return;
+            }
+            if (ex.shouldStopJob()) {
+                pause(job, "paused_rate_limit", "rate_limited", "VK ограничил частоту запросов. Обход приостановлен.");
+                return;
+            }
+            log.warn("Wall audit scan failed job={} channel={}: {}", jobId, channelId, ex.getMessage());
+            completeCommunity(job);
+        } catch (RuntimeException ex) {
+            log.warn("Wall audit scan failed job={}: {}", jobId, ex.getMessage());
+            pause(job, "paused", "wall_audit_failed", ex.getMessage());
+        }
+    }
+
+    private void scanPage(WallAuditJobEntity job, ChannelEntity channel, VkToolsTokenResolver.Token token) {
+        String owner = ownerId(channel);
+        JsonNode response = vk.call(
+                token.accessToken(),
+                token.rateKey(),
+                "wall.get",
+                Map.of(
+                        "owner_id",
+                        owner,
+                        "offset",
+                        Integer.toString(job.getCursorWallOffset()),
+                        "count",
+                        Integer.toString(PAGE_SIZE)));
+        JsonNode items = response == null ? null : (response.isArray() ? response : response.path("items"));
+        Instant cutoff = Instant.now().minus(LOOKBACK_DAYS, ChronoUnit.DAYS);
+        boolean reachedOld = items == null || !items.isArray() || items.isEmpty();
+        int seen = 0;
+        if (items != null && items.isArray()) {
+            for (JsonNode post : items) {
+                seen++;
+                Instant posted = Instant.ofEpochSecond(post.path("date").asLong(0));
+                boolean pinned = post.path("is_pinned").asInt(0) == 1;
+                if (posted.isBefore(cutoff)) {
+                    if (pinned) {
+                        continue;
+                    }
+                    reachedOld = true;
+                    break;
+                }
+                saveFinding(job, channel, owner, post, posted);
+            }
+        }
+        if (reachedOld || seen < PAGE_SIZE) {
+            completeCommunity(job);
+            return;
+        }
+        job.setCursorWallOffset(job.getCursorWallOffset() + PAGE_SIZE);
+        job.setFindingsCount((int) findingRepository.countByWorkspaceIdAndStatus(job.getWorkspaceId(), "pending")
+                + (int) findingRepository.countByWorkspaceIdAndStatus(job.getWorkspaceId(), "hidden")
+                + (int) findingRepository.countByWorkspaceIdAndStatus(job.getWorkspaceId(), "deleted")
+                + (int) findingRepository.countByWorkspaceIdAndStatus(job.getWorkspaceId(), "delete_queued"));
+        job.setUpdatedAt(Instant.now());
+        jobRepository.save(job);
+    }
+
+    private void saveFinding(
+            WallAuditJobEntity job, ChannelEntity channel, String owner, JsonNode post, Instant posted) {
+        WallAuditMatcher.Match match = WallAuditMatcher.match(post, job.getTriggerWords(), job.isSearchAds());
+        if (!match.found()) {
+            return;
+        }
+        if (match.triggerWord() == null && !(job.isSearchAds() && match.ad())) {
+            return;
+        }
+        long ownerId = post.path("owner_id").asLong(Long.parseLong(owner));
+        long postId = post.path("id").asLong();
+        if (findingRepository
+                .findByWorkspaceIdAndOwnerIdAndPostId(job.getWorkspaceId(), ownerId, postId)
+                .isPresent()) {
+            return;
+        }
+        WallAuditFindingEntity finding = new WallAuditFindingEntity();
+        finding.setWorkspaceId(job.getWorkspaceId());
+        finding.setJobId(job.getId());
+        finding.setChannelId(channel.getId());
+        finding.setCommunityExternalId(channel.getExternalId());
+        finding.setCommunityTitle(channel.getTitle());
+        finding.setCommunityUrl(communityUrl(channel));
+        finding.setOwnerId(ownerId);
+        finding.setPostId(postId);
+        finding.setPostUrl("https://vk.com/wall" + ownerId + "_" + postId);
+        finding.setPostText(trim(post.path("text").asText("")));
+        finding.setTriggerWord(match.triggerWord());
+        finding.setAd(match.ad());
+        finding.setErid(match.erid());
+        finding.setPostedAt(posted);
+        finding.setStatus("pending");
+        finding.setCreatedAt(Instant.now());
+        finding.setUpdatedAt(Instant.now());
+        findingRepository.save(finding);
+        job.setFindingsCount(job.getFindingsCount() + 1);
+    }
+
+    private void completeCommunity(WallAuditJobEntity job) {
+        job.setCommunitiesChecked(job.getCommunitiesChecked() + 1);
+        job.setCommunitiesCheckedToday(job.getCommunitiesCheckedToday() + 1);
+        job.setCursorChannelIndex(job.getCursorChannelIndex() + 1);
+        job.setCursorWallOffset(0);
+        job.setUpdatedAt(Instant.now());
+        if (job.getCursorChannelIndex() >= job.getChannelIds().size()) {
+            finish(job, "succeeded", null, null);
+            return;
+        }
+        if (job.getCommunitiesCheckedToday() >= job.getDailyLimit()) {
+            pauseDaily(job);
+            return;
+        }
+        jobRepository.save(job);
+    }
+
+    private void resetDailyCounter(WallAuditJobEntity job) {
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        if (job.getDailyCounterDate() == null || job.getDailyCounterDate().isBefore(today)) {
+            job.setDailyCounterDate(today);
+            job.setCommunitiesCheckedToday(0);
+        }
+    }
+
+    private void pauseDaily(WallAuditJobEntity job) {
+        pause(
+                job,
+                "paused_daily_limit",
+                "daily_limit",
+                "Достигнут дневной лимит обхода. Продолжим на следующий день или после возобновления.");
+    }
+
+    private void pause(WallAuditJobEntity job, String status, String code, String message) {
+        job.setStatus(status);
+        job.setErrorCode(code);
+        job.setErrorMessage(message);
+        job.setUpdatedAt(Instant.now());
+        jobRepository.save(job);
+    }
+
+    private void finish(WallAuditJobEntity job, String status, String code, String message) {
+        job.setStatus(status);
+        job.setErrorCode(code);
+        job.setErrorMessage(message);
+        job.setFinishedAt(Instant.now());
+        job.setUpdatedAt(Instant.now());
+        jobRepository.save(job);
+    }
+
+    static String ownerId(ChannelEntity channel) {
+        String external = channel.getExternalId() == null ? "" : channel.getExternalId();
+        if (external.startsWith("-")) {
+            return external;
+        }
+        return "-" + external;
+    }
+
+    static String communityUrl(ChannelEntity channel) {
+        String screen = channel.getUsername();
+        if (screen != null && !screen.isBlank()) {
+            return "https://vk.com/" + screen.replace("@", "");
+        }
+        String id =
+                channel.getExternalId() == null ? "" : channel.getExternalId().replace("-", "");
+        if ("page".equals(channel.getType())) {
+            return "https://vk.com/public" + id;
+        }
+        return "https://vk.com/club" + id;
+    }
+
+    private static String trim(String text) {
+        if (text == null) {
+            return "";
+        }
+        String compact = text.replace('\n', ' ').trim();
+        return compact.length() > 240 ? compact.substring(0, 240) : compact;
+    }
+}
