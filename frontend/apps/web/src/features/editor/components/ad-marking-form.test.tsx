@@ -62,12 +62,19 @@ describe('AdMarkingForm', () => {
   });
 
   it('loads KKTU dictionary options when ORD is connected', async () => {
+    const user = userEvent.setup();
     renderWithProviders(<StatefulAdForm hasOrdConnection />);
 
-    await waitFor(() => {
-      expect(screen.getByTestId('ad-kktu')).toBeInTheDocument();
-    });
+    const kktu = await screen.findByTestId('ad-kktu');
+    expect(kktu.tagName).toBe('INPUT');
+    expect(document.querySelector('select[data-testid="ad-kktu"]')).toBeNull();
+    await user.click(kktu);
     expect(await screen.findByRole('option', { name: /1\.1\.1/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: /1\.1\.1/ }));
+    await waitFor(() => {
+      expect(screen.getByTestId('ad-kktu')).toHaveValue('1.1.1 Товары');
+    });
+    expect(screen.queryByTestId('ad-kktu-results')).not.toBeInTheDocument();
     expect(screen.getByTestId('ad-org-type').querySelector('option[value="self_employed"]')).not.toBeNull();
     expect(screen.getByTestId('ad-dadata-fill')).toBeInTheDocument();
   });

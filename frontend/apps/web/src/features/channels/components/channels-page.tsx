@@ -13,7 +13,8 @@ import {
 } from '@posts/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Radio, ShieldOff } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
 import { useBillingPlans } from '@/features/billing/hooks/use-billing-queries';
@@ -60,10 +61,19 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
   const canView = useCan('channels.view', workspaceId);
   const canManage = useCan('channels.manage', workspaceId);
   const canManageSets = useCan('channel_sets.manage', workspaceId);
+  const router = useRouter();
+  const pathname = usePathname() ?? `/app/${workspaceId}/channels`;
+  const searchParams = useSearchParams();
+  const urlTab = searchParams?.get('tab') === 'sets' ? 'sets' : searchParams?.get('tab') === 'connect' ? 'connect' : 'grid';
+  const [tab, setTab] = useState(urlTab);
   const [wizardNetwork, setWizardNetwork] = useState<ConnectableNetwork | null>(null);
   const [showPlanLimit, setShowPlanLimit] = useState(false);
   const [search, setSearch] = useState('');
   const [shown, setShown] = useState(40);
+
+  useEffect(() => {
+    setTab(urlTab);
+  }, [urlTab]);
 
   const channelsQuery = useQuery({
     queryKey: queryKeys.channels.list(workspaceId),
@@ -175,7 +185,21 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
           />
         )
       ) : (
-        <Tabs defaultValue="grid">
+        <Tabs
+          value={tab}
+          onValueChange={(value) => {
+            const next = value === 'sets' || value === 'connect' ? value : 'grid';
+            setTab(next);
+            const params = new URLSearchParams(searchParams?.toString() ?? '');
+            if (next === 'grid') {
+              params.delete('tab');
+            } else {
+              params.set('tab', next);
+            }
+            const query = params.toString();
+            router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+          }}
+        >
           <TabsList>
             <TabsTrigger value="grid">{t('tabs.grid')}</TabsTrigger>
             <TabsTrigger value="sets">{t('tabs.sets')}</TabsTrigger>

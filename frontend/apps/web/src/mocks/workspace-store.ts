@@ -351,6 +351,7 @@ export function createWorkspace(name: string): Workspace {
     workspaceId: id,
   });
   appendAudit(id, 'workspace.created', 'workspace', id);
+  ensureDefaultProject(id);
   return workspace;
 }
 
@@ -415,7 +416,20 @@ export function deleteWorkspace(id: string): boolean {
   return state.workspaces.length < before;
 }
 
+export function clearProjects(workspaceId: string): void {
+  state.projects = state.projects.filter((p) => p.workspaceId !== workspaceId);
+}
+
+export function ensureDefaultProject(workspaceId: string): Project {
+  const existing = state.projects.find((p) => p.workspaceId === workspaceId);
+  if (existing) {
+    return existing;
+  }
+  return createProject(workspaceId, 'Основной');
+}
+
 export function listProjects(workspaceId: string): Project[] {
+  ensureDefaultProject(workspaceId);
   return state.projects.filter((p) => p.workspaceId === workspaceId);
 }
 

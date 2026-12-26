@@ -192,13 +192,6 @@ export function buildNav(workspaceId: string): NavItem[] {
           permission: 'posts.create',
           synonyms: ['новый пост', 'написать', 'опубликовать'],
         },
-        {
-          id: 'posts-schedule',
-          label: 'Запланировать пост',
-          href: path(workspaceId, '/posts/new'),
-          permission: 'posts.schedule',
-          synonyms: ['отложить пост'],
-        },
         { id: 'posts-all', label: 'Все посты', href: posts, permission: 'posts.view' },
         { id: 'posts-scheduled', label: 'Запланированные', href: `${posts}?status=scheduled`, permission: 'posts.view' },
         { id: 'posts-published', label: 'Опубликованные', href: `${posts}?status=published`, permission: 'posts.view' },
@@ -262,20 +255,6 @@ export function buildNav(workspaceId: string): NavItem[] {
           permission: 'posts.create',
           synonyms: ['новая история', 'опубликовать историю'],
         },
-        {
-          id: 'story-now',
-          label: 'История сейчас',
-          href: path(workspaceId, '/stories/new'),
-          permission: 'posts.create',
-          synonyms: ['опубликовать историю'],
-        },
-        {
-          id: 'story-schedule',
-          label: 'Запланировать историю',
-          href: path(workspaceId, '/stories/new'),
-          permission: 'posts.schedule',
-          synonyms: ['отложить историю'],
-        },
         { id: 'stories-all', label: 'Все истории', href: stories, permission: 'posts.view' },
         {
           id: 'stories-scheduled',
@@ -317,6 +296,13 @@ export function buildNav(workspaceId: string): NavItem[] {
       synonyms: ['каналы', 'подключения', 'channels', 'сообщества', 'мои сообщества', 'группы'],
       children: [
         { id: 'channels-list', label: 'Список групп', href: path(workspaceId, '/channels'), permission: 'channels.view' },
+        {
+          id: 'channels-sets',
+          label: 'Наборы',
+          href: `${path(workspaceId, '/channels')}?tab=sets`,
+          permission: 'channel_sets.view',
+          synonyms: ['наборы', 'наборы страниц', 'папки страниц', 'collections'],
+        },
         {
           id: 'channels-connect',
           label: 'Подключения',
@@ -474,7 +460,7 @@ export function buildNav(workspaceId: string): NavItem[] {
       testId: 'nav-automations-grabber',
       synonyms: ['grabber', 'парсер', 'источники'],
       children: [
-        { id: 'grabber-sources', label: 'Источники', href: grabber, permission: 'automations.view' },
+        { id: 'grabber-sources', label: 'Создать граббер', href: grabber, permission: 'automations.view', synonyms: ['источники', 'новый граббер'] },
         { id: 'grabber-jobs', label: 'Задания', href: `${grabber}?tab=queue`, permission: 'automations.view' },
         { id: 'grabber-results', label: 'Результаты', href: `${grabber}?tab=queue`, permission: 'automations.view' },
         {
@@ -616,34 +602,6 @@ export function buildNav(workspaceId: string): NavItem[] {
       placement: 'bottom',
       testId: 'nav-tools',
       synonyms: ['инструменты', 'vk tools', 'id', 'чистка', 'удаление', 'проверка стен', 'erid'],
-      children: [
-        { id: 'tools-resolve', label: 'Узнать ID', href: `${tools}/resolve-id`, permission: 'channels.view' },
-        { id: 'tools-wall', label: 'Удаление постов', href: `${tools}/wall-delete`, permission: 'channels.view' },
-        { id: 'tools-photos', label: 'Удаление фото', href: `${tools}/photos-delete`, permission: 'channels.view' },
-        { id: 'tools-videos', label: 'Удаление видео', href: `${tools}/videos-delete`, permission: 'channels.view' },
-        {
-          id: 'tools-members',
-          label: 'Чистка участников',
-          href: `${tools}/members-cleanup`,
-          permission: 'channels.view',
-        },
-        { id: 'tools-audit', label: 'Аудит сообщества', href: `${tools}/community-audit`, permission: 'channels.view' },
-        { id: 'tools-export', label: 'Экспорт групп', href: `${tools}/groups-export`, permission: 'channels.view' },
-        {
-          id: 'tools-wall-audit',
-          label: 'Робот проверки стен',
-          href: `${tools}/wall-audit`,
-          permission: 'channels.view',
-          synonyms: ['триггер', 'erid', 'проверка стен', 'робот'],
-        },
-        {
-          id: 'tools-wall-audit-findings',
-          label: 'Посты на проверку',
-          href: `${tools}/wall-audit/findings`,
-          permission: 'channels.view',
-          synonyms: ['подозрительные посты', 'проверка постов'],
-        },
-      ],
     },
     {
       id: 'media',

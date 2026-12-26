@@ -899,8 +899,17 @@ export function applyPublicationUpdate(
 
 export function toApiPost(post: StoredPost): Post {
   const { channelIds: _c, networks: _n, adPayload: _payload, ...rest } = post;
+  const variants =
+    post.variants && post.variants.length > 0
+      ? post.variants
+      : post.channelIds.map((channelId) => ({
+          channelId,
+          network: CHANNEL_NETWORK[channelId] ?? 'vk',
+          content: post.baseContent,
+        }));
   return {
     ...rest,
+    variants,
     contentKind: post.contentKind ?? 'post',
     story: post.story,
     ...(post.adMarking ? { adMarking: post.adMarking } : {}),

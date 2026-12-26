@@ -3,8 +3,8 @@
 import type { Channel } from '@posts/api-client';
 import { Badge, Button, EmptyState, Skeleton } from '@posts/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useEffect, useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 
 import { CommunityPicker } from '@/components/channels/community-picker';
 import { listChannels } from '@/features/channels/api/channels-api';
@@ -28,9 +28,25 @@ type BotsPageProps = {
 };
 
 export function BotsPage({ workspaceId }: BotsPageProps) {
+  const router = useRouter();
+  const pathname = usePathname() ?? `/app/${workspaceId}/bots`;
   const searchParams = useSearchParams();
-  const initialTab = searchParams.get('tab') === 'connected' ? 'connected' : 'types';
-  const [tab, setTab] = useState<'types' | 'connected'>(initialTab);
+  const urlTab = searchParams.get('tab') === 'connected' ? 'connected' : 'types';
+  const [tab, setTabState] = useState<'types' | 'connected'>(urlTab);
+  useEffect(() => {
+    setTabState(urlTab);
+  }, [urlTab]);
+  const setTab = (next: 'types' | 'connected') => {
+    setTabState(next);
+    const params = new URLSearchParams(searchParams.toString());
+    if (next === 'connected') {
+      params.set('tab', 'connected');
+    } else {
+      params.delete('tab');
+    }
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
   const canView = useCan('automations.view', workspaceId);
   const canManage = useCan('automations.manage', workspaceId);
   const queryClient = useQueryClient();

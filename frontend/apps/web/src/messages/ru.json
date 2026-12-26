@@ -710,6 +710,10 @@
     "batch": "Пакетная загрузка",
     "collectionsCta": "Наборы страниц",
     "untitled": "Без названия",
+    "community": "Сообщество",
+    "columns": {
+      "post": "Пост"
+    },
     "selectAll": "Выбрать все на странице",
     "count": "{count} на странице",
     "backToList": "К списку постов",

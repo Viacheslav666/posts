@@ -17,6 +17,8 @@ vi.mock('@/shared/hooks/use-can', () => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
   useParams: () => ({ workspace: PERSONAL_WORKSPACE_ID }),
+  usePathname: () => `/app/${PERSONAL_WORKSPACE_ID}/ord`,
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 import { OrdReportsPanel } from './ord-reports-panel';
