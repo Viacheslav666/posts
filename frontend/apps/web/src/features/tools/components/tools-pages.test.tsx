@@ -91,11 +91,18 @@ describe('VK tools pages', () => {
     const user = userEvent.setup();
     renderWithProviders(<WallAuditPage workspaceId={PERSONAL_WORKSPACE_ID} />);
     expect(await screen.findByTestId('wall-audit-page')).toBeInTheDocument();
+    expect(screen.getByTestId('wall-audit-posted-from')).toBeInTheDocument();
+    await user.click(screen.getByTestId('wall-audit-preset-month'));
     await user.type(screen.getByTestId('wall-audit-triggers'), 'займ');
     await user.click(screen.getByTestId('wall-audit-search-ads'));
     await user.click(screen.getByTestId('wall-audit-start'));
     expect(await screen.findByTestId('wall-audit-progress')).toBeInTheDocument();
     expect(screen.getByTestId('wall-audit-status')).toHaveTextContent('Выполняется');
+    expect(screen.getByTestId('wall-audit-progress-counts')).toHaveTextContent('Проанализировано: 1. Осталось: 1.');
+    await user.click(screen.getByTestId('wall-audit-stop'));
+    expect(await screen.findByTestId('wall-audit-status')).toHaveTextContent('Пауза');
+    await user.click(screen.getByTestId('wall-audit-start'));
+    expect(await screen.findByTestId('wall-audit-status')).toHaveTextContent('Выполняется');
   });
 
   it('highlights advertising findings and can hide a selected post', async () => {
@@ -108,6 +115,18 @@ describe('VK tools pages', () => {
     await user.click(screen.getByTestId('wall-audit-hide-selected'));
     await waitFor(() => {
       expect(screen.getByText('Пока нет постов на проверку.')).toBeInTheDocument();
+    });
+  });
+
+  it('asks for confirmation before deleting a review post from VK', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<WallAuditFindingsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    expect(await screen.findByTestId('wall-audit-findings-page')).toBeInTheDocument();
+    await user.click(await screen.findByTestId('wall-audit-delete-019a0000-find-7000-8000-000000000001'));
+    expect(screen.getByText('Пост будет удалён из ВКонтакте и пропадёт из списка проверки. Восстановить запись невозможно.')).toBeInTheDocument();
+    await user.click(screen.getByTestId('wall-audit-confirm-delete-single'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000001')).not.toBeInTheDocument();
     });
   });
 

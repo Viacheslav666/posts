@@ -1,9 +1,12 @@
 package ru.posts.api.tools;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -64,6 +67,18 @@ public class WallAuditService {
     @Transactional
     public WallAuditDtos.Job start(UUID userId, UUID workspaceId, WallAuditDtos.StartRequest request) {
         access.requirePermission(workspaceId, userId, "channels.manage");
+        WallAuditJobEntity open = jobRepository
+                .findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(workspaceId, OPEN_STATUSES)
+                .orElse(null);
+        if (open != null) {
+            if (open.getStatus().startsWith("paused")) {
+                return resume(userId, workspaceId);
+            }
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    ProblemCodes.CONFLICT,
+                    "Обход уже запущен. Остановите текущую задачу перед новым запуском.");
+        }
         if (request == null || request.dailyLimit() == null || !DAILY_LIMITS.contains(request.dailyLimit())) {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Выберите дневной лимит обхода");
@@ -80,14 +95,6 @@ public class WallAuditService {
                     ProblemCodes.VALIDATION_FAILED,
                     "Укажите триггерные слова или включите поиск рекламных постов");
         }
-        jobRepository
-                .findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(workspaceId, OPEN_STATUSES)
-                .ifPresent(open -> {
-                    throw new ApiException(
-                            HttpStatus.CONFLICT,
-                            ProblemCodes.CONFLICT,
-                            "Обход уже запущен. Остановите текущую задачу перед новым запуском.");
-                });
         List<ChannelEntity> channels = resolveChannels(workspaceId, scope, request.channelIds());
         if (channels.isEmpty()) {
             throw new ApiException(
@@ -103,7 +110,9 @@ public class WallAuditService {
         job.setTriggerWords(words);
         job.setSearchAds(searchAds);
         job.setDailyLimit(request.dailyLimit());
+        job.setPostedFrom(parsePostedFrom(request.postedFrom()));
         job.setCommunitiesTotal(channels.size());
+        job.setCheckedChannelIds(List.of());
         job.setCreatedAt(Instant.now());
         job.setUpdatedAt(Instant.now());
         return toJob(jobRepository.save(job));
@@ -132,6 +141,7 @@ public class WallAuditService {
         }
         job.setStatus("queued");
         job.setPauseRequested(false);
+        job.setCancelRequested(false);
         job.setErrorCode(null);
         job.setErrorMessage(null);
         job.setUpdatedAt(Instant.now());
@@ -141,12 +151,28 @@ public class WallAuditService {
     @Transactional
     public WallAuditDtos.Job stop(UUID userId, UUID workspaceId) {
         access.requirePermission(workspaceId, userId, "channels.manage");
-        WallAuditJobEntity job = requireOpen(workspaceId);
-        job.setCancelRequested(true);
-        if ("queued".equals(job.getStatus()) || job.getStatus().startsWith("paused")) {
-            job.setStatus("cancelled");
-            job.setFinishedAt(Instant.now());
-        }
+        return pause(userId, workspaceId);
+    }
+
+    @Transactional
+    public WallAuditDtos.Job reset(UUID userId, UUID workspaceId) {
+        access.requirePermission(workspaceId, userId, "channels.manage");
+        WallAuditJobEntity job = jobRepository
+                .findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(workspaceId, OPEN_STATUSES)
+                .or(() -> jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(workspaceId).stream()
+                        .findFirst())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Обход не найден"));
+        job.setStatus("queued");
+        job.setPauseRequested(false);
+        job.setCancelRequested(false);
+        job.setCursorChannelIndex(0);
+        job.setCursorWallOffset(0);
+        job.setCommunitiesChecked(0);
+        job.setCheckedChannelIds(List.of());
+        job.setErrorCode(null);
+        job.setErrorMessage(null);
+        job.setFinishedAt(null);
+        job.setStartedAt(null);
         job.setUpdatedAt(Instant.now());
         return toJob(jobRepository.save(job));
     }
@@ -238,11 +264,30 @@ public class WallAuditService {
             }
             vk.add(channel);
         }
+        vk.sort(Comparator.comparing(channel -> channel.getId().toString()));
         if ("all".equals(scope)) {
             return vk;
         }
         Set<UUID> wanted = selected == null ? Set.of() : new LinkedHashSet<>(selected);
         return vk.stream().filter(channel -> wanted.contains(channel.getId())).toList();
+    }
+
+    static LocalDate parsePostedFrom(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return LocalDate.now(ZoneOffset.UTC).minusYears(1);
+        }
+        try {
+            LocalDate date = LocalDate.parse(raw.trim());
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+            if (date.isAfter(today)) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Дата начала не может быть в будущем");
+            }
+            return date;
+        } catch (DateTimeParseException ex) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Укажите дату начала в формате ГГГГ-ММ-ДД");
+        }
     }
 
     private List<WallAuditFindingEntity> resolveFindings(
@@ -289,6 +334,7 @@ public class WallAuditService {
         List<UUID> channelIds =
                 job.getChannelIds().stream().map(UUID::fromString).toList();
         int pending = (int) findingRepository.countByWorkspaceIdAndStatus(job.getWorkspaceId(), "pending");
+        int remaining = Math.max(job.getCommunitiesTotal() - job.getCommunitiesChecked(), 0);
         return new WallAuditDtos.Job(
                 job.getId(),
                 job.getWorkspaceId(),
@@ -300,6 +346,7 @@ public class WallAuditService {
                 job.getDailyLimit(),
                 job.getCommunitiesTotal(),
                 job.getCommunitiesChecked(),
+                remaining,
                 job.getCommunitiesCheckedToday(),
                 job.getFindingsCount(),
                 pending,
@@ -310,7 +357,10 @@ public class WallAuditService {
                 job.getErrorMessage(),
                 job.getCreatedAt(),
                 job.getStartedAt(),
-                job.getFinishedAt());
+                job.getFinishedAt(),
+                job.getPostedFrom() == null ? null : job.getPostedFrom().toString(),
+                job.getCursorChannelIndex(),
+                job.getCheckedChannelIds());
     }
 
     private WallAuditDtos.Finding toFinding(WallAuditFindingEntity finding) {

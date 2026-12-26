@@ -11,7 +11,13 @@ import java.util.regex.Pattern;
 /** Trigger-word and advertising (ERID) matching for community wall posts. */
 public final class WallAuditMatcher {
 
+    static final String WORD_BOUNDARY_BEFORE = "(?<![\\p{L}\\p{N}_])";
+    static final String WORD_BOUNDARY_AFTER = "(?![\\p{L}\\p{N}_])";
+
     private static final Pattern ERID = Pattern.compile("(?i)(?:^|[^a-z0-9])erid(?:\\s*[:=]\\s*|\\s+)([a-z0-9_-]{4,})");
+    private static final Pattern PRICE_FROM = Pattern.compile(
+            WORD_BOUNDARY_BEFORE + "от\\s+\\d[\\d\\s]*" + "(?:₽|руб(?:лей|ля|\\.)?|р\\.)?" + WORD_BOUNDARY_AFTER,
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS);
 
     private WallAuditMatcher() {}
 
@@ -28,9 +34,10 @@ public final class WallAuditMatcher {
         LinkedHashSet<String> words = new LinkedHashSet<>();
         for (String part : raw.split("[,\\n\\r]+")) {
             String word = part.trim();
-            if (!word.isEmpty()) {
-                words.add(word);
+            if (word.isEmpty() || isBareOt(word)) {
+                continue;
             }
+            words.add(word);
         }
         return new ArrayList<>(words);
     }
@@ -84,16 +91,39 @@ public final class WallAuditMatcher {
     }
 
     static String firstTrigger(String haystack, List<String> triggerWords) {
-        if (triggerWords == null || triggerWords.isEmpty() || haystack == null) {
+        if (haystack == null) {
             return null;
         }
-        String lower = haystack.toLowerCase(Locale.ROOT);
-        for (String word : triggerWords) {
-            if (word != null && !word.isBlank() && lower.contains(word.toLowerCase(Locale.ROOT))) {
-                return word;
+        if (triggerWords != null) {
+            for (String word : triggerWords) {
+                if (word == null || word.isBlank() || isBareOt(word)) {
+                    continue;
+                }
+                if (containsBounded(haystack, word)) {
+                    return word;
+                }
             }
         }
+        return firstPriceFrom(haystack);
+    }
+
+    static boolean containsBounded(String haystack, String word) {
+        Pattern pattern = Pattern.compile(
+                WORD_BOUNDARY_BEFORE + Pattern.quote(word) + WORD_BOUNDARY_AFTER,
+                Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS);
+        return pattern.matcher(haystack).find();
+    }
+
+    static String firstPriceFrom(String haystack) {
+        Matcher matcher = PRICE_FROM.matcher(haystack);
+        if (matcher.find()) {
+            return matcher.group().trim().replaceAll("\\s+", " ");
+        }
         return null;
+    }
+
+    static boolean isBareOt(String word) {
+        return word != null && "от".equals(word.trim().toLowerCase(Locale.ROOT));
     }
 
     record AdMark(boolean ad, String erid) {}

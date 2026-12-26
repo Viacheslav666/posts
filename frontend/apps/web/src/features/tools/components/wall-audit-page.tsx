@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, EmptyState, Progress } from '@posts/ui';
+import { Button, EmptyState, Input, Progress } from '@posts/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
@@ -11,17 +11,24 @@ import { useCan } from '@/shared/hooks/use-can';
 import { useMe } from '@/shared/hooks/use-me';
 import { getErrorMessage } from '@/shared/lib/errors';
 
-import {
-  getWallAudit,
-  pauseWallAudit,
-  resumeWallAudit,
-  startWallAudit,
-  stopWallAudit,
-} from '../api/wall-audit-api';
+import { getWallAudit, resetWallAudit, startWallAudit, stopWallAudit } from '../api/wall-audit-api';
 import { jobStatusLabel } from '../model/status-labels';
 import { VkChannelMultiSelect } from './vk-channel-multi-select';
 
 const DAILY_LIMITS = [100, 200, 500, 1000, 1500, 2000] as const;
+
+function isoDateMonthsAgo(months: number): string {
+  const date = new Date();
+  date.setMonth(date.getMonth() - months);
+  return date.toISOString().slice(0, 10);
+}
+
+const DATE_PRESETS = [
+  { id: 'month', label: 'За последний месяц', months: 1 },
+  { id: 'half-year', label: 'Полгода', months: 6 },
+  { id: 'year', label: 'Год', months: 12 },
+  { id: 'two-years', label: '2 года', months: 24 },
+] as const;
 
 export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
   const me = useMe();
@@ -33,6 +40,7 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
   const [triggerWords, setTriggerWords] = useState('');
   const [searchAds, setSearchAds] = useState(false);
   const [dailyLimit, setDailyLimit] = useState<(typeof DAILY_LIMITS)[number]>(100);
+  const [postedFrom, setPostedFrom] = useState(isoDateMonthsAgo(12));
 
   const channelsQuery = useQuery({
     queryKey: queryKeys.channels.list(workspaceId),
@@ -55,6 +63,7 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
   const job = jobQuery.data?.job;
   const running = job?.status === 'queued' || job?.status === 'running';
   const paused = Boolean(job?.status?.startsWith('paused'));
+  const finished = job?.status === 'succeeded' || job?.status === 'cancelled' || job?.status === 'failed';
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: queryKeys.tools.wallAudit(workspaceId) });
   const startMutation = useMutation({
@@ -65,12 +74,12 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
         triggerWords,
         searchAds,
         dailyLimit,
+        postedFrom,
       }),
     onSuccess: invalidate,
   });
-  const pauseMutation = useMutation({ mutationFn: () => pauseWallAudit(workspaceId), onSuccess: invalidate });
-  const resumeMutation = useMutation({ mutationFn: () => resumeWallAudit(workspaceId), onSuccess: invalidate });
   const stopMutation = useMutation({ mutationFn: () => stopWallAudit(workspaceId), onSuccess: invalidate });
+  const resetMutation = useMutation({ mutationFn: () => resetWallAudit(workspaceId), onSuccess: invalidate });
 
   if (me.isLoading) {
     return <EmptyState title="Загрузка" description="Проверяем доступ к инструменту." />;
@@ -79,17 +88,19 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
     return <EmptyState title="Нет доступа" description="Недостаточно прав для этого инструмента." />;
   }
 
-  const total = Math.max(job?.communitiesTotal ?? 0, 1);
+  const total = job?.communitiesTotal ?? 0;
   const checked = job?.communitiesChecked ?? 0;
-  const percent = Math.min(100, Math.round((checked / total) * 100));
+  const remaining = job?.communitiesRemaining ?? Math.max(total - checked, 0);
+  const percent = total <= 0 ? 0 : Math.min(100, Math.round((checked / total) * 100));
+  const formLocked = running || paused;
 
   return (
     <div className="space-y-6" data-testid="wall-audit-page">
       <div>
         <h1 className="text-2xl font-semibold">Робот проверки стен сообществ</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Обходит стены за последние 365 дней, ищет триггерные слова и рекламные посты с ERID. Запросы к VK идут с
-          паузами и дневным лимитом.
+          Обходит стены выбранных сообществ по очереди, ищет триггерные слова, цены вида «от 5000» и рекламные посты с
+          ERID. Запросы к VK идут с паузами и дневным лимитом.
         </p>
         <p className="mt-2 text-sm">
           <Link className="text-primary underline" href={`/app/${workspaceId}/tools/wall-audit/findings`}>
@@ -99,7 +110,7 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
       </div>
 
       <section className="space-y-4 rounded-lg border border-border p-4">
-        <fieldset className="space-y-2 text-sm">
+        <fieldset className="space-y-2 text-sm" disabled={formLocked}>
           <legend className="font-medium">Какие сообщества обходить</legend>
           <label className="flex items-center gap-2">
             <input
@@ -135,6 +146,7 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
             onChange={(event) => setTriggerWords(event.target.value)}
             placeholder="По одному слову или фразе на строку, либо через запятую"
             data-testid="wall-audit-triggers"
+            disabled={formLocked}
           />
         </label>
         <label className="flex items-center gap-2 text-sm">
@@ -143,9 +155,34 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
             checked={searchAds}
             onChange={(event) => setSearchAds(event.target.checked)}
             data-testid="wall-audit-search-ads"
+            disabled={formLocked}
           />
           Искать ВСЕ рекламные посты
         </label>
+        <label className="block space-y-1 text-sm">
+          <span className="font-medium">Дата начала анализа</span>
+          <Input
+            type="date"
+            value={postedFrom}
+            onChange={(event) => setPostedFrom(event.target.value)}
+            data-testid="wall-audit-posted-from"
+            disabled={formLocked}
+          />
+        </label>
+        <div className="flex flex-wrap gap-2" data-testid="wall-audit-date-presets">
+          {DATE_PRESETS.map((preset) => (
+            <Button
+              key={preset.id}
+              type="button"
+              variant="outline"
+              disabled={formLocked}
+              data-testid={`wall-audit-preset-${preset.id}`}
+              onClick={() => setPostedFrom(isoDateMonthsAgo(preset.months))}
+            >
+              {preset.label}
+            </Button>
+          ))}
+        </div>
         <label className="block space-y-1 text-sm">
           <span className="font-medium">Сообществ в день</span>
           <select
@@ -153,6 +190,7 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
             value={dailyLimit}
             onChange={(event) => setDailyLimit(Number(event.target.value) as (typeof DAILY_LIMITS)[number])}
             data-testid="wall-audit-daily-limit"
+            disabled={formLocked}
           >
             {DAILY_LIMITS.map((limit) => (
               <option key={limit} value={limit}>
@@ -162,17 +200,39 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
           </select>
         </label>
         {canManage ? (
-          <Button
-            type="button"
-            data-testid="wall-audit-start"
-            disabled={startMutation.isPending || running || paused}
-            onClick={() => startMutation.mutate()}
-          >
-            Запустить обход
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              data-testid="wall-audit-start"
+              disabled={startMutation.isPending || running}
+              onClick={() => startMutation.mutate()}
+            >
+              Запустить
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="wall-audit-stop"
+              disabled={!running || stopMutation.isPending}
+              onClick={() => stopMutation.mutate()}
+            >
+              Остановить
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="wall-audit-reset"
+              disabled={!job || resetMutation.isPending}
+              onClick={() => resetMutation.mutate()}
+            >
+              Начать новый круг
+            </Button>
+          </div>
         ) : null}
-        {startMutation.error ? (
-          <p className="text-sm text-destructive">{getErrorMessage(startMutation.error)}</p>
+        {startMutation.error || stopMutation.error || resetMutation.error ? (
+          <p className="text-sm text-destructive">
+            {getErrorMessage(startMutation.error ?? stopMutation.error ?? resetMutation.error)}
+          </p>
         ) : null}
       </section>
 
@@ -185,34 +245,19 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
                 {jobStatusLabel(job.status)}
               </p>
             </div>
-            <p className="text-sm text-muted-foreground">
-              Проверено сообществ {checked} из {job.communitiesTotal ?? 0}
+            <p className="text-sm text-muted-foreground" data-testid="wall-audit-progress-counts">
+              Проанализировано: {checked}. Осталось: {remaining}.
             </p>
           </div>
           <Progress value={percent} />
           <p className="text-sm text-muted-foreground">
             Найдено постов: {job.pendingFindings ?? job.findingsCount ?? 0}. Сегодня проверено:{' '}
             {job.communitiesCheckedToday ?? 0} из {job.dailyLimit ?? 0}.
+            {job.postedFrom ? ` Анализ с ${job.postedFrom}.` : ''}
           </p>
           {job.errorMessage ? <p className="text-sm text-destructive">{job.errorMessage}</p> : null}
-          {canManage ? (
-            <div className="flex flex-wrap gap-2">
-              {running ? (
-                <Button type="button" variant="outline" data-testid="wall-audit-pause" onClick={() => pauseMutation.mutate()}>
-                  Пауза
-                </Button>
-              ) : null}
-              {paused ? (
-                <Button type="button" data-testid="wall-audit-resume" onClick={() => resumeMutation.mutate()}>
-                  Продолжить
-                </Button>
-              ) : null}
-              {running || paused ? (
-                <Button type="button" variant="outline" data-testid="wall-audit-stop" onClick={() => stopMutation.mutate()}>
-                  Остановить
-                </Button>
-              ) : null}
-            </div>
+          {finished ? (
+            <p className="text-sm text-muted-foreground">Круг завершён. Можно начать новый круг или запустить обход снова.</p>
           ) : null}
         </section>
       ) : null}

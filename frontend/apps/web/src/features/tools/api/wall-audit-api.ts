@@ -55,6 +55,15 @@ export async function stopWallAudit(workspaceId: string): Promise<WallAuditJob> 
   );
 }
 
+export async function resetWallAudit(workspaceId: string): Promise<WallAuditJob> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/reset', {
+      params: { path: { workspaceId } },
+    }),
+  );
+}
+
 export async function listWallAuditFindings(
   workspaceId: string,
   query: { month?: string; sort?: string; limit?: number; offset?: number },

@@ -96,6 +96,10 @@ export const wallAuditHandlers: HttpHandler[] = [
   http.post('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/start', async ({ request, params }) => {
     const denied = requirePermission(request, 'channels.manage') ?? requireWorkspace(request, String(params.workspaceId));
     if (denied) return denied;
+    if (job?.status?.startsWith('paused')) {
+      job = { ...job, status: 'running', pauseRequested: false, errorCode: undefined, errorMessage: undefined };
+      return HttpResponse.json(job);
+    }
     const body = (await request.json()) as WallAuditStartRequest;
     job = {
       id: '019a0000-job0-7000-8000-000000000099',
@@ -106,17 +110,21 @@ export const wallAuditHandlers: HttpHandler[] = [
       triggerWords: (body.triggerWords ?? '')
         .split(/[\n,]+/)
         .map((item) => item.trim())
-        .filter(Boolean),
+        .filter((item) => item && item.toLowerCase() !== 'от'),
       searchAds: Boolean(body.searchAds),
       dailyLimit: body.dailyLimit,
+      postedFrom: body.postedFrom,
       communitiesTotal: 2,
       communitiesChecked: 1,
+      communitiesRemaining: 1,
       communitiesCheckedToday: 1,
       findingsCount: findings.length,
       pendingFindings: findings.filter((item) => item.status === 'pending').length,
       cancelRequested: false,
       pauseRequested: false,
       deleteRequested: false,
+      cursorChannelIndex: 1,
+      checkedChannelIds: [],
       createdAt: new Date().toISOString(),
       startedAt: new Date().toISOString(),
     };
@@ -137,7 +145,27 @@ export const wallAuditHandlers: HttpHandler[] = [
   http.post('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/stop', ({ request, params }) => {
     const denied = requirePermission(request, 'channels.manage') ?? requireWorkspace(request, String(params.workspaceId));
     if (denied) return denied;
-    if (job) job = { ...job, status: 'cancelled', cancelRequested: true };
+    if (job) job = { ...job, status: 'paused', pauseRequested: true };
+    return HttpResponse.json(job);
+  }),
+  http.post('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/reset', ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.manage') ?? requireWorkspace(request, String(params.workspaceId));
+    if (denied) return denied;
+    if (job) {
+      job = {
+        ...job,
+        status: 'running',
+        pauseRequested: false,
+        cancelRequested: false,
+        communitiesChecked: 0,
+        communitiesRemaining: job.communitiesTotal ?? 2,
+        cursorChannelIndex: 0,
+        checkedChannelIds: [],
+        errorCode: undefined,
+        errorMessage: undefined,
+        finishedAt: undefined,
+      };
+    }
     return HttpResponse.json(job);
   }),
   http.get('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/findings', ({ request, params }) => {

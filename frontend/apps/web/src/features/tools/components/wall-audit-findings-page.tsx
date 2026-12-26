@@ -50,7 +50,8 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
   const [month, setMonth] = useState('all');
   const [selected, setSelected] = useState<string[]>([]);
-  const [confirm, setConfirm] = useState<'selected' | 'non-ads' | null>(null);
+  const [confirm, setConfirm] = useState<'selected' | 'non-ads' | 'single' | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
   const findingsQuery = useQuery({
     queryKey: queryKeys.tools.wallAuditFindings(workspaceId, { month, sort }),
@@ -205,17 +206,50 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
                 </td>
               </tr>
             ) : (
-              items.map((item) => <FindingRow key={item.id} item={item} selected={selectedSet} onToggle={toggleOne} canManage={canManage} onHide={(id) => hideMutation.mutate([id])} onDelete={(id) => deleteMutation.mutate({ ids: [id] })} />)
+              items.map((item) => (
+                <FindingRow
+                  key={item.id}
+                  item={item}
+                  selected={selectedSet}
+                  onToggle={toggleOne}
+                  canManage={canManage}
+                  onHide={(id) => hideMutation.mutate([id])}
+                  onDelete={(id) => {
+                    setPendingDeleteId(id);
+                    setConfirm('single');
+                  }}
+                />
+              ))
             )}
           </tbody>
         </table>
       </div>
 
       <ConfirmActionDialog
+        open={confirm === 'single'}
+        onOpenChange={(open) => {
+          if (!open) {
+            setConfirm(null);
+            setPendingDeleteId(null);
+          }
+        }}
+        title="Удалить пост"
+        description="Пост будет удалён из ВКонтакте и пропадёт из списка проверки. Восстановить запись невозможно."
+        confirmLabel="Удалить из VK"
+        cancelLabel="Отмена"
+        confirmTestId="wall-audit-confirm-delete-single"
+        busy={deleteMutation.isPending}
+        onConfirm={() => {
+          if (pendingDeleteId) {
+            deleteMutation.mutate({ ids: [pendingDeleteId] });
+          }
+        }}
+      />
+      <ConfirmActionDialog
         open={confirm === 'selected'}
         onOpenChange={(open) => setConfirm(open ? 'selected' : null)}
         title="Удалить выделенные посты"
-        description={`Будет удалено постов: ${selected.length}. Удалённые записи восстановить невозможно.`}
+        description={`Будет удалено постов: ${selected.length}. Посты будут удалены из ВКонтакте. Восстановить записи невозможно.`}
         confirmLabel="Удалить выделенные"
         cancelLabel="Отмена"
         confirmTestId="wall-audit-confirm-delete-selected"
@@ -226,7 +260,7 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
         open={confirm === 'non-ads'}
         onOpenChange={(open) => setConfirm(open ? 'non-ads' : null)}
         title="Удалить все посты кроме рекламных"
-        description="Рекламные посты с ERID останутся в списке. Остальные найденные посты будут удалены во ВКонтакте."
+        description="Рекламные посты с ERID останутся в списке. Остальные найденные посты будут удалены из ВКонтакте."
         confirmLabel="Удалить кроме рекламных"
         cancelLabel="Отмена"
         confirmTestId="wall-audit-confirm-delete-non-ads"
@@ -289,7 +323,12 @@ function FindingRow({
       <td className="px-3 py-2">
         {canManage ? (
           <div className="flex flex-col gap-1">
-            <Button type="button" variant="outline" onClick={() => onDelete(id)}>
+            <Button
+              type="button"
+              variant="outline"
+              data-testid={`wall-audit-delete-${id}`}
+              onClick={() => onDelete(id)}
+            >
               Удалить
             </Button>
             <Button type="button" variant="outline" onClick={() => onHide(id)}>

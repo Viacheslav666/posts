@@ -4,7 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -14,6 +15,8 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import ru.posts.api.error.ApiException;
+import ru.posts.api.error.ProblemCodes;
 import ru.posts.persistence.entity.ChannelEntity;
 import ru.posts.persistence.entity.WallAuditFindingEntity;
 import ru.posts.persistence.entity.WallAuditJobEntity;
@@ -28,7 +31,8 @@ public class WallAuditWorker {
 
     private static final Logger log = LoggerFactory.getLogger(WallAuditWorker.class);
     private static final int PAGE_SIZE = 100;
-    private static final int LOOKBACK_DAYS = 365;
+    static final String VK_DISCONNECTED = "vk_disconnected";
+    static final String VK_NETWORK = "vk_network";
 
     private final WallAuditJobRepository jobRepository;
     private final WallAuditFindingRepository findingRepository;
@@ -65,6 +69,7 @@ public class WallAuditWorker {
             return;
         }
         autoResumeDailyLimits();
+        autoResumeDisconnected();
         List<WallAuditJobEntity> active = jobRepository.findByStatusInOrderByCreatedAtAsc(List.of("queued", "running"));
         if (active.isEmpty()) {
             return;
@@ -83,6 +88,39 @@ public class WallAuditWorker {
                 job.setErrorMessage(null);
                 job.setUpdatedAt(Instant.now());
                 jobRepository.save(job);
+            }
+        }
+    }
+
+    void autoResumeDisconnected() {
+        for (WallAuditJobEntity job : jobRepository.findByStatusInOrderByCreatedAtAsc(List.of("paused"))) {
+            if (!isDisconnectPause(job)) {
+                continue;
+            }
+            if (job.getCursorChannelIndex() >= job.getChannelIds().size()) {
+                continue;
+            }
+            UUID channelId = UUID.fromString(job.getChannelIds().get(job.getCursorChannelIndex()));
+            ChannelEntity channel =
+                    channelRepository.findByIdAndDeletedAtIsNull(channelId).orElse(null);
+            if (channel == null) {
+                job.setStatus("queued");
+                job.setErrorCode(null);
+                job.setErrorMessage(null);
+                job.setUpdatedAt(Instant.now());
+                jobRepository.save(job);
+                continue;
+            }
+            try {
+                tokens.requireChannelToken(channel);
+                job.setStatus("queued");
+                job.setPauseRequested(false);
+                job.setErrorCode(null);
+                job.setErrorMessage(null);
+                job.setUpdatedAt(Instant.now());
+                jobRepository.save(job);
+            } catch (RuntimeException ex) {
+                log.debug("Wall audit still waiting for VK reconnect job={}: {}", job.getId(), ex.getMessage());
             }
         }
     }
@@ -117,8 +155,17 @@ public class WallAuditWorker {
             finding.setUpdatedAt(Instant.now());
             findingRepository.save(finding);
         } catch (VkToolsVkException ex) {
-            if (ex.shouldStopJob()) {
+            if (ex.shouldStopJob() || ex.connectionLost()) {
                 pauseJobsForDelete(finding.getWorkspaceId(), ex);
+                return true;
+            }
+            log.warn("Wall audit delete failed finding={}: {}", finding.getId(), ex.getMessage());
+            finding.setStatus("pending");
+            finding.setUpdatedAt(Instant.now());
+            findingRepository.save(finding);
+        } catch (ApiException ex) {
+            if (ProblemCodes.CHANNEL_REAUTH_REQUIRED.equals(ex.getCode())) {
+                pauseJobsForToken(finding.getWorkspaceId(), ex.getMessage());
                 return true;
             }
             log.warn("Wall audit delete failed finding={}: {}", finding.getId(), ex.getMessage());
@@ -148,6 +195,15 @@ public class WallAuditWorker {
                                 : job.getStatus());
                 job.setErrorCode("vk_captcha_needed");
                 job.setErrorMessage("VK запросил капчу. Удаление остановлено, найденные посты сохранены.");
+            } else if (ex.connectionLost()) {
+                job.setStatus(
+                        job.getStatus().startsWith("paused")
+                                        || "running".equals(job.getStatus())
+                                        || "queued".equals(job.getStatus())
+                                ? "paused"
+                                : job.getStatus());
+                job.setErrorCode(ex.getErrorCode() == null ? VK_NETWORK : VK_DISCONNECTED);
+                job.setErrorMessage("Связь с VK прервалась. Удаление продолжится после восстановления подключения.");
             } else {
                 job.setStatus(
                         job.getStatus().startsWith("paused")
@@ -158,6 +214,25 @@ public class WallAuditWorker {
                 job.setErrorCode("rate_limited");
                 job.setErrorMessage("VK ограничил частоту запросов. Удаление приостановлено.");
             }
+            job.setUpdatedAt(Instant.now());
+            jobRepository.save(job);
+            break;
+        }
+    }
+
+    private void pauseJobsForToken(UUID workspaceId, String message) {
+        for (WallAuditJobEntity job : jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(workspaceId)) {
+            if (!job.isDeleteRequested() && !WallAuditService.OPEN_STATUSES.contains(job.getStatus())) {
+                continue;
+            }
+            job.setStatus(
+                    job.getStatus().startsWith("paused")
+                                    || "running".equals(job.getStatus())
+                                    || "queued".equals(job.getStatus())
+                            ? "paused"
+                            : job.getStatus());
+            job.setErrorCode(ProblemCodes.CHANNEL_REAUTH_REQUIRED);
+            job.setErrorMessage(message);
             job.setUpdatedAt(Instant.now());
             jobRepository.save(job);
             break;
@@ -199,6 +274,7 @@ public class WallAuditWorker {
             return;
         }
         resetDailyCounter(job);
+        skipAlreadyChecked(job);
         if (job.getCommunitiesCheckedToday() >= job.getDailyLimit()
                 && job.getCursorWallOffset() == 0
                 && job.getCursorChannelIndex() < job.getChannelIds().size()) {
@@ -237,11 +313,26 @@ public class WallAuditWorker {
                 pause(job, "paused_rate_limit", "rate_limited", "VK ограничил частоту запросов. Обход приостановлен.");
                 return;
             }
+            if (ex.connectionLost()) {
+                pause(
+                        job,
+                        "paused",
+                        ex.getErrorCode() == null ? VK_NETWORK : VK_DISCONNECTED,
+                        "Связь с VK прервалась. Обход продолжится с того же сообщества после восстановления.");
+                return;
+            }
             log.warn("Wall audit scan failed job={} channel={}: {}", jobId, channelId, ex.getMessage());
             completeCommunity(job);
-        } catch (RuntimeException ex) {
+        } catch (ApiException ex) {
+            if (ProblemCodes.CHANNEL_REAUTH_REQUIRED.equals(ex.getCode())) {
+                pause(job, "paused", ProblemCodes.CHANNEL_REAUTH_REQUIRED, ex.getMessage());
+                return;
+            }
             log.warn("Wall audit scan failed job={}: {}", jobId, ex.getMessage());
             pause(job, "paused", "wall_audit_failed", ex.getMessage());
+        } catch (RuntimeException ex) {
+            log.warn("Wall audit scan failed job={}: {}", jobId, ex.getMessage());
+            pause(job, "paused", VK_NETWORK, "Сеть VK недоступна. Обход продолжится с того же сообщества.");
         }
     }
 
@@ -259,7 +350,7 @@ public class WallAuditWorker {
                         "count",
                         Integer.toString(PAGE_SIZE)));
         JsonNode items = response == null ? null : (response.isArray() ? response : response.path("items"));
-        Instant cutoff = Instant.now().minus(LOOKBACK_DAYS, ChronoUnit.DAYS);
+        Instant cutoff = cutoff(job);
         boolean reachedOld = items == null || !items.isArray() || items.isEmpty();
         int seen = 0;
         if (items != null && items.isArray()) {
@@ -288,6 +379,14 @@ public class WallAuditWorker {
                 + (int) findingRepository.countByWorkspaceIdAndStatus(job.getWorkspaceId(), "delete_queued"));
         job.setUpdatedAt(Instant.now());
         jobRepository.save(job);
+    }
+
+    static Instant cutoff(WallAuditJobEntity job) {
+        LocalDate from = job.getPostedFrom();
+        if (from == null) {
+            from = LocalDate.now(ZoneOffset.UTC).minusYears(1);
+        }
+        return from.atStartOfDay().toInstant(ZoneOffset.UTC);
     }
 
     private void saveFinding(
@@ -328,12 +427,27 @@ public class WallAuditWorker {
         job.setFindingsCount(job.getFindingsCount() + 1);
     }
 
+    private void skipAlreadyChecked(WallAuditJobEntity job) {
+        LinkedHashSet<String> checked = new LinkedHashSet<>(job.getCheckedChannelIds());
+        while (job.getCursorChannelIndex() < job.getChannelIds().size()
+                && checked.contains(job.getChannelIds().get(job.getCursorChannelIndex()))) {
+            job.setCursorChannelIndex(job.getCursorChannelIndex() + 1);
+            job.setCursorWallOffset(0);
+        }
+    }
+
     private void completeCommunity(WallAuditJobEntity job) {
-        job.setCommunitiesChecked(job.getCommunitiesChecked() + 1);
-        job.setCommunitiesCheckedToday(job.getCommunitiesCheckedToday() + 1);
+        String current = job.getChannelIds().get(job.getCursorChannelIndex());
+        LinkedHashSet<String> checked = new LinkedHashSet<>(job.getCheckedChannelIds());
+        if (checked.add(current)) {
+            job.setCommunitiesChecked(job.getCommunitiesChecked() + 1);
+            job.setCommunitiesCheckedToday(job.getCommunitiesCheckedToday() + 1);
+        }
+        job.setCheckedChannelIds(new ArrayList<>(checked));
         job.setCursorChannelIndex(job.getCursorChannelIndex() + 1);
         job.setCursorWallOffset(0);
         job.setUpdatedAt(Instant.now());
+        skipAlreadyChecked(job);
         if (job.getCursorChannelIndex() >= job.getChannelIds().size()) {
             finish(job, "succeeded", null, null);
             return;
@@ -376,6 +490,13 @@ public class WallAuditWorker {
         job.setFinishedAt(Instant.now());
         job.setUpdatedAt(Instant.now());
         jobRepository.save(job);
+    }
+
+    static boolean isDisconnectPause(WallAuditJobEntity job) {
+        String code = job.getErrorCode();
+        return VK_DISCONNECTED.equals(code)
+                || VK_NETWORK.equals(code)
+                || ProblemCodes.CHANNEL_REAUTH_REQUIRED.equals(code);
     }
 
     static String ownerId(ChannelEntity channel) {

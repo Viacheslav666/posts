@@ -11,7 +11,12 @@ public final class WallAuditDtos {
 
     @Schema(name = "WallAuditStartRequest")
     public record StartRequest(
-            String scope, List<UUID> channelIds, String triggerWords, Boolean searchAds, Integer dailyLimit) {}
+            String scope,
+            List<UUID> channelIds,
+            String triggerWords,
+            Boolean searchAds,
+            Integer dailyLimit,
+            String postedFrom) {}
 
     @Schema(name = "WallAuditCurrentResponse")
     public record CurrentResponse(Job job) {}
@@ -28,6 +33,7 @@ public final class WallAuditDtos {
             int dailyLimit,
             int communitiesTotal,
             int communitiesChecked,
+            int communitiesRemaining,
             int communitiesCheckedToday,
             int findingsCount,
             int pendingFindings,
@@ -38,7 +44,10 @@ public final class WallAuditDtos {
             String errorMessage,
             Instant createdAt,
             Instant startedAt,
-            Instant finishedAt) {}
+            Instant finishedAt,
+            String postedFrom,
+            int cursorChannelIndex,
+            List<String> checkedChannelIds) {}
 
     @Schema(name = "WallAuditFinding")
     public record Finding(

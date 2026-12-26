@@ -20563,6 +20563,69 @@ paths:
       summary: Pause the community wall audit job
       tags:
       - VK tools
+  /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/reset:
+    post:
+      operationId: wallAuditReset
+      parameters:
+      - in: path
+        name: workspaceId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WallAuditJob"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Start a new wall audit round from the first community
+      tags:
+      - VK tools
   /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/resume:
     post:
       operationId: wallAuditResume
@@ -20754,7 +20817,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
           description: Stub — not implemented yet (BE-3)
-      summary: Stop the community wall audit job
+      summary: Pause the community wall audit job without losing progress
       tags:
       - VK tools
   /api/v1/workspaces/{workspaceId}/vk-connection:
@@ -28432,10 +28495,17 @@ components:
           items:
             type: string
             format: uuid
+        checkedChannelIds:
+          type: array
+          items:
+            type: string
         communitiesChecked:
           type: integer
           format: int32
         communitiesCheckedToday:
+          type: integer
+          format: int32
+        communitiesRemaining:
           type: integer
           format: int32
         communitiesTotal:
@@ -28444,6 +28514,9 @@ components:
         createdAt:
           type: string
           format: date-time
+        cursorChannelIndex:
+          type: integer
+          format: int32
         dailyLimit:
           type: integer
           format: int32
@@ -28467,6 +28540,8 @@ components:
         pendingFindings:
           type: integer
           format: int32
+        postedFrom:
+          type: string
         scope:
           type: string
         searchAds:
@@ -28494,6 +28569,8 @@ components:
         dailyLimit:
           type: integer
           format: int32
+        postedFrom:
+          type: string
         scope:
           type: string
         searchAds:
