@@ -106,6 +106,16 @@ public class BillingController {
                 SecurityAuthSupport.requirePrincipal().userId(), workspaceId, page);
     }
 
+    @GetMapping("/payments/{paymentId}")
+    @Operation(operationId = "billingGetPayment", summary = "Get a workspace payment by id")
+    @ApiResponse(
+            responseCode = "200",
+            description = "Payment",
+            content = @Content(schema = @Schema(implementation = BillingDtos.PaymentListItem.class)))
+    public BillingDtos.PaymentListItem getPayment(@PathVariable UUID paymentId, @RequestParam UUID workspaceId) {
+        return billingService.getPayment(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, paymentId);
+    }
+
     @PostMapping("/payments/{paymentId}/check")
     @Operation(
             operationId = "billingCheckPayment",

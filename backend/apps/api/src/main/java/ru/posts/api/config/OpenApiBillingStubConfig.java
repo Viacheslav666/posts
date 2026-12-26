@@ -105,6 +105,11 @@ public class OpenApiBillingStubConfig {
             }
 
             @Override
+            public BillingDtos.PaymentListItem getPayment(UUID userId, UUID workspaceId, UUID paymentId) {
+                throw new NotImplementedException("openapi");
+            }
+
+            @Override
             public BillingDtos.PaymentCheckResponse checkPayment(UUID userId, UUID workspaceId, UUID paymentId) {
                 throw new NotImplementedException("openapi");
             }

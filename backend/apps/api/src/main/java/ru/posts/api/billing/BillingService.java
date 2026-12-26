@@ -31,6 +31,8 @@ public interface BillingService {
 
     CursorPage.PaymentPage listPayments(UUID userId, UUID workspaceId, CursorPage.Params page);
 
+    BillingDtos.PaymentListItem getPayment(UUID userId, UUID workspaceId, UUID paymentId);
+
     BillingDtos.PaymentCheckResponse checkPayment(UUID userId, UUID workspaceId, UUID paymentId);
 
     BillingDtos.AutopaySettings getAutopay(UUID userId, UUID workspaceId);

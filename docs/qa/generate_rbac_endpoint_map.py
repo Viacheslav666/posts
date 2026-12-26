@@ -90,11 +90,12 @@ ACTION: dict[str, str | None] = {
     "billingDeletePaymentMethod": "billing.manage",
     "billingGetAutopay": "billing.view",
     "billingGetPaymentMethod": "billing.view",
+    "billingGetPayment": "billing.view",
+    "billingCheckPayment": "billing.view",
     "billingGetWallet": "billing.view",
     "billingInvoiceActPdf": "billing.view",
     "billingInvoicePdf": "billing.view",
     "billingListPayments": "billing.view",
-    "billingCheckPayment": "billing.view",
     "billingListTransactions": "billing.view",
     "billingRequestInvoice": "billing.manage",
     "billingSetAutoRenew": "billing.manage",
@@ -590,6 +591,7 @@ IMPLEMENTED = {
     "billingInvoiceActPdf",
     "billingInvoicePdf",
     "billingListPayments",
+    "billingGetPayment",
     "billingCheckPayment",
     "billingListTransactions",
     "billingRequestInvoice",
@@ -671,6 +673,7 @@ WORKSPACE_QUERY_OPS = {
     "accountGet",
     "botsConfigsList",
     "billingListPayments",
+    "billingGetPayment",
     "billingCheckPayment",
     "billingListTransactions",
     "billingRequestInvoice",
@@ -793,6 +796,9 @@ def placeholders(path: str) -> dict[str, str]:
     # Autopub rule IDs use generic {id}; probe resolves via {autopubRuleId}.
     if "/autopub/" in path and "id" in ph:
         ph["id"] = "{autopubRuleId}"
+    # Billing payment paths use generic {id}; a missing payment still yields 404 after RBAC.
+    if path.startswith("/api/v1/billing/payments/") and "id" in ph:
+        ph["id"] = "{invoiceId}"
     return ph
 
 

@@ -283,7 +283,9 @@ public class BillingServiceImpl implements BillingService {
         PaymentResponse yooPayment;
         try {
             yooPayment = yooKassaClient.createPayment(
-                    new CreatePaymentRequest(yooAmount, description, metadata, receipt), yooIdempotenceKey);
+                    new CreatePaymentRequest(
+                            yooAmount, description, metadata, receipt, checkoutReturnUrl(paymentId, workspace.getId())),
+                    yooIdempotenceKey);
         } catch (YooKassaException ex) {
             throw paymentProviderError(ex);
         }
@@ -358,7 +360,9 @@ public class BillingServiceImpl implements BillingService {
         PaymentResponse yooPayment;
         try {
             yooPayment = yooKassaClient.createPayment(
-                    new CreatePaymentRequest(yooAmount, description, metadata, receipt), yooIdempotenceKey);
+                    new CreatePaymentRequest(
+                            yooAmount, description, metadata, receipt, checkoutReturnUrl(paymentId, workspace.getId())),
+                    yooIdempotenceKey);
         } catch (YooKassaException ex) {
             throw paymentProviderError(ex);
         }
@@ -428,6 +432,10 @@ public class BillingServiceImpl implements BillingService {
     }
 
     private String fallbackConfirmationUrl(UUID paymentId, UUID workspaceId) {
+        return checkoutReturnUrl(paymentId, workspaceId);
+    }
+
+    String checkoutReturnUrl(UUID paymentId, UUID workspaceId) {
         String base = yooKassaProperties.returnUrl();
         if (base == null || base.isBlank()) {
             return null;
@@ -687,6 +695,23 @@ public class BillingServiceImpl implements BillingService {
             throw new ApiException(
                     HttpStatus.BAD_GATEWAY, ProblemCodes.PAYMENT_PROVIDER_ERROR, "Payment provider check failed");
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public BillingDtos.PaymentListItem getPayment(UUID userId, UUID workspaceId, UUID paymentId) {
+        return toPaymentListItem(requirePayment(userId, workspaceId, paymentId));
+    }
+
+    private PaymentEntity requirePayment(UUID userId, UUID workspaceId, UUID paymentId) {
+        access.requirePermission(workspaceId, userId, "billing.view");
+        PaymentEntity payment = paymentRepository
+                .findById(paymentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Payment not found"));
+        if (!workspaceId.equals(payment.getWorkspaceId())) {
+            throw new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Payment not found");
+        }
+        return payment;
     }
 
     @Override

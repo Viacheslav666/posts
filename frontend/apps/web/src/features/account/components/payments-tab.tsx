@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 
 import { TopupForm } from '@/features/billing/components/topup-form';
+import { planDisplayName } from '@/features/billing/group-label';
 import { formatKopecks } from '@/features/billing/model/money';
 import { useCan } from '@/shared/hooks/use-can';
 import { getErrorMessage } from '@/shared/lib/errors';
@@ -64,7 +65,9 @@ export function PaymentsTab({ workspaceId, overview, onChanged }: PaymentsTabPro
         <dl className="grid gap-2 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-muted-foreground">Текущий тариф</dt>
-            <dd className="font-medium">{subscription?.planName ?? subscription?.planCode ?? 'free'}</dd>
+            <dd className="font-medium" data-testid="account-plan-name">
+              {planDisplayName(subscription?.planCode, subscription?.planName)}
+            </dd>
           </div>
           <div>
             <dt className="text-muted-foreground">Суточная стоимость</dt>
