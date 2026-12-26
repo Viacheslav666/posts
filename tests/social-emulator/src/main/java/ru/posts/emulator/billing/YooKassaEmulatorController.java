@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,6 +19,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/yookassa/v3")
 public class YooKassaEmulatorController {
+
+    private final ConcurrentHashMap<String, Map<String, Object>> payments = new ConcurrentHashMap<>();
 
     @PostMapping(
             path = "/payments",
@@ -46,12 +49,21 @@ public class YooKassaEmulatorController {
         confirmation.put("confirmation_url", confirmationUrl);
         payment.put("confirmation", confirmation);
 
+        payments.put(id, payment);
         return ResponseEntity.ok(payment);
     }
 
     @GetMapping(path = "/payments/{paymentId}", produces = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, Object> getPayment(@PathVariable String paymentId) {
-        return Map.of("id", paymentId, "status", "succeeded", "paid", true);
+        Map<String, Object> stored = payments.get(paymentId);
+        Map<String, Object> payment = stored == null ? new LinkedHashMap<>() : new LinkedHashMap<>(stored);
+        payment.put("id", paymentId);
+        payment.put("status", "succeeded");
+        payment.put("paid", true);
+        if (!payment.containsKey("amount")) {
+            payment.put("amount", Map.of("value", "1.00", "currency", "RUB"));
+        }
+        return payment;
     }
 
     @SuppressWarnings("unchecked")

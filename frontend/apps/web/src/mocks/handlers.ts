@@ -153,6 +153,8 @@ import {
   activateRule,
   approveItem,
   archiveRule,
+  deleteArchivedRule,
+  restoreRule,
   bulkModerate,
   cloneRuleConfig,
   createRule,
@@ -2630,6 +2632,26 @@ export const handlers = [
     return HttpResponse.json(result);
   }),
 
+  http.post('/api/v1/ingest/rules/:ruleId/restore', ({ request, params }) => {
+    const denied = requireBearer(request);
+    if (denied) return denied;
+    const deniedManage = requirePermission(request, 'automations.manage');
+    if (deniedManage) return deniedManage;
+    const result = restoreRule(String(params.ruleId));
+    if (isGrabberError(result)) return grabberError(result);
+    return HttpResponse.json(result);
+  }),
+
+  http.delete('/api/v1/ingest/rules/:ruleId', ({ request, params }) => {
+    const denied = requireBearer(request);
+    if (denied) return denied;
+    const deniedManage = requirePermission(request, 'automations.manage');
+    if (deniedManage) return deniedManage;
+    const result = deleteArchivedRule(String(params.ruleId));
+    if (isGrabberError(result)) return grabberError(result);
+    return new HttpResponse(null, { status: 204 });
+  }),
+
   http.get('/api/v1/ingest/rules/:ruleId/runs', ({ request, params }) => {
     const denied = requireBearer(request);
     if (denied) return denied;
@@ -3057,10 +3079,18 @@ export const handlers = [
     if (!payment || paymentWorkspaceId(String(params.id)) !== workspaceId) {
       return problem(404, 'not_found', 'Payment not found', 'Not found');
     }
-    if (payment.status === 'pending') {
-      return HttpResponse.json(completeMockPayment(String(params.id), 'succeeded'));
-    }
-    return HttpResponse.json(payment);
+    const updated =
+      payment.status === 'pending' ? completeMockPayment(String(params.id), 'succeeded') : payment;
+    const wallet = getWallet(workspaceId);
+    return HttpResponse.json({
+      paymentId: String(params.id),
+      workspaceId,
+      status: updated?.status ?? payment.status,
+      providerStatus: updated?.status ?? payment.status,
+      credited: (updated?.status ?? payment.status) === 'succeeded',
+      amountKopecks: updated?.amountKopecks ?? payment.amountKopecks ?? 0,
+      balanceKopecks: wallet.balanceKopecks ?? 0,
+    });
   }),
 
   http.get('/api/v1/billing/invoices', ({ request }) => {

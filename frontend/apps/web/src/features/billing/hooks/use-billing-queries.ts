@@ -223,7 +223,7 @@ export function useBillingUsage(workspaceId: string, enabled = true) {
         used = postsMonthQuery.data?.items?.length ?? 0;
         break;
       case 'grabber_rules':
-        used = rulesQuery.data?.items?.length ?? 0;
+        used = (rulesQuery.data?.items ?? []).filter((rule) => rule.status !== 'archived').length;
         break;
       case 'stories_month':
         used = storiesMonthQuery.data?.items?.length ?? 0;

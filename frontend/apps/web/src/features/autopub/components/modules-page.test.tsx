@@ -36,6 +36,17 @@ describe('AutopubModulesPage', () => {
     expect(screen.getAllByRole('button', { name: 'Пример' })).toHaveLength(14);
   });
 
+  it('searches communities in the connect dialog', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<AutopubModulesPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    await screen.findByTestId('autopub-module-weather');
+    await user.click(screen.getAllByRole('button', { name: 'Подключить' })[0]!);
+    expect(await screen.findByTestId('autopub-community-picker')).toBeInTheDocument();
+    await user.type(screen.getByTestId('autopub-community-picker-search'), 'stories');
+    expect(screen.getByText('VK без stories')).toBeInTheDocument();
+    expect(screen.queryByText('Posts — новости')).not.toBeInTheDocument();
+  });
+
   it('opens a realistic example post', async () => {
     const user = userEvent.setup();
     renderWithProviders(<AutopubModulesPage workspaceId={PERSONAL_WORKSPACE_ID} />);

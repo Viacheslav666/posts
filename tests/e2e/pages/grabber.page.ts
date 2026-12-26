@@ -20,7 +20,7 @@ export class GrabberPage {
   }
 
   createRuleButton() {
-    return this.page.getByTestId('grabber-create-rule');
+    return this.page.getByTestId('grabber-rule-submit');
   }
 
   approveButton(itemId: string) {

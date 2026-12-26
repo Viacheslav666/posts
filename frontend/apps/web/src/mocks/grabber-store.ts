@@ -62,6 +62,7 @@ function defaultConfig(overrides?: Partial<GrabberConfig>): GrabberConfig {
     filters: {
       exclude_ads: true,
       exclude_reposts: true,
+      exclude_links: true,
       keyword_include: [],
       keyword_exclude: [],
     } as unknown as GrabberConfig['filters'],
@@ -315,7 +316,6 @@ export function listRules(params: {
   return state.rules.filter((rule) => {
     if (rule.workspaceId !== params.workspaceId) return false;
     if (rule.projectId !== params.projectId) return false;
-    if (rule.status === 'archived') return false;
     if (params.type && rule.type !== params.type) return false;
     return true;
   });
@@ -495,6 +495,31 @@ export function resumeRuleRateLimit(ruleId: string): GrabberRule | GrabberMutati
 
 export function archiveRule(ruleId: string): GrabberRule | GrabberMutationError {
   return setStatus(ruleId, 'archived');
+}
+
+export function deleteArchivedRule(ruleId: string): true | GrabberMutationError {
+  const rule = findRule(ruleId);
+  if (!rule) {
+    return { status: 404, code: 'not_found', detail: 'Rule not found' };
+  }
+  if (rule.status !== 'archived') {
+    return { status: 409, code: 'conflict', detail: 'Only archived rules can be deleted' };
+  }
+  state.rules = state.rules.filter((item) => item.id !== ruleId);
+  state.items = state.items.filter((item) => item.ruleId !== ruleId);
+  state.runs = state.runs.filter((run) => run.ruleId !== ruleId);
+  return true;
+}
+
+export function restoreRule(ruleId: string): GrabberRule | GrabberMutationError {
+  const rule = findRule(ruleId);
+  if (!rule) {
+    return { status: 404, code: 'not_found', detail: 'Rule not found' };
+  }
+  if (rule.status !== 'archived') {
+    return { status: 409, code: 'conflict', detail: 'Only archived rules can be restored' };
+  }
+  return setStatus(ruleId, 'paused');
 }
 
 export function startRun(ruleId: string): GrabberRun | GrabberMutationError {

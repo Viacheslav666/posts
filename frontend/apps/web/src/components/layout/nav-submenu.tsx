@@ -91,7 +91,7 @@ export function NavSubmenu({ items, label, menuId, anchor, pathname, onClose }: 
             tabIndex={itemIndex === index ? 0 : -1}
             data-testid={`nav-child-${item.id}`}
             className={cn(
-              'block rounded-sm px-2 py-1.5 text-sm text-popover-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'block whitespace-normal break-words rounded-sm px-2 py-1.5 text-sm leading-snug text-popover-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               current && 'bg-primary/10 text-primary',
             )}
             onClick={onClose}

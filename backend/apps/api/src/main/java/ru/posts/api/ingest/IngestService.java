@@ -34,6 +34,12 @@ public interface IngestService {
 
     IngestDtos.GrabberRule archive(UUID userId, UUID ruleId, ClientRequestContext ctx);
 
+    /** Restores an archived rule to paused so it shows in the active list again. */
+    IngestDtos.GrabberRule restore(UUID userId, UUID ruleId, ClientRequestContext ctx);
+
+    /** Permanently removes an archived rule and its grabber history. */
+    void deleteArchived(UUID userId, UUID ruleId, ClientRequestContext ctx);
+
     IngestDtos.GrabberRun startRun(UUID userId, UUID ruleId, String idempotencyKey, ClientRequestContext ctx);
 
     CursorPage.GrabberRunPage listRuns(UUID userId, UUID ruleId, CursorPage.Params page);

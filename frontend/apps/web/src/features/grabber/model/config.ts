@@ -150,7 +150,7 @@ export function buildGrabberConfig(values: GrabberRuleFormValues): GrabberConfig
   };
 
   const config: GrabberConfig = {
-    configVersion: 3,
+    configVersion: 4,
     scanIntervalMinutes: values.scanIntervalMinutes,
     publishMode: values.publishMode,
     targetMode: values.targetMode,
@@ -242,7 +242,7 @@ export function formValuesFromRule(rule: GrabberRule): GrabberRuleFormValues {
 
     excludeAds: asBool(filters.exclude_ads, true),
     excludeReposts: asBool(filters.exclude_reposts, true),
-    excludeLinks: asBool(filters.exclude_links, false),
+    excludeLinks: asBool(filters.exclude_links, true),
     skipIfNoText: asBool(filters.skip_if_no_text, false),
     skipIfNoMedia: asBool(filters.skip_if_no_media, false),
     skipIfAnyText: asBool(filters.skip_if_any_text, false),
@@ -368,7 +368,7 @@ export function defaultFormValues(channelId?: string): GrabberRuleFormValues {
 
     excludeAds: true,
     excludeReposts: true,
-    excludeLinks: false,
+    excludeLinks: true,
     skipIfNoText: false,
     skipIfNoMedia: false,
     skipIfAnyText: false,

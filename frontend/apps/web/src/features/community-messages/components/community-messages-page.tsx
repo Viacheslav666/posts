@@ -1,6 +1,6 @@
 'use client';
 
-import type { CommunityConversation, CommunityMessageConnection } from '@posts/api-client';
+import type { Channel, CommunityConversation } from '@posts/api-client';
 import {
   Badge,
   Button,
@@ -19,6 +19,15 @@ import { MessageSquare, RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
+import {
+  CommunityPicker,
+  communityDisplayId,
+  communityLabel,
+  matchCommunities,
+  parseVkGroupId,
+  type CommunityPickerItem,
+} from '@/components/channels/community-picker';
+import { listChannels } from '@/features/channels/api/channels-api';
 import { queryKeys } from '@/shared/api-client';
 import { useCan } from '@/shared/hooks/use-can';
 import { getErrorMessage } from '@/shared/lib/errors';
@@ -68,6 +77,8 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
   const [connectOpen, setConnectOpen] = useState(false);
   const [token, setToken] = useState('');
   const [vkGroupId, setVkGroupId] = useState('');
+  const [communityQuery, setCommunityQuery] = useState('');
+  const [manualOpen, setManualOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const communitiesQuery = useQuery({
@@ -76,8 +87,13 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
     enabled: canView,
     refetchInterval: 15_000,
   });
+  const channelsQuery = useQuery({
+    queryKey: queryKeys.channels.list(workspaceId),
+    queryFn: () => listChannels({ workspaceId, limit: 100 }),
+    enabled: canView && connectOpen,
+  });
 
-  const communities = communitiesQuery.data?.items ?? [];
+  const communities = useMemo(() => communitiesQuery.data?.items ?? [], [communitiesQuery.data?.items]);
   const selected = communities.find((item) => item.id === connectionId) ?? communities[0];
 
   useEffect(() => {
@@ -128,8 +144,8 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
   });
 
   const oauthMutation = useMutation({
-    mutationFn: () => {
-      const parsedGroupId = Number.parseInt(vkGroupId.trim(), 10);
+    mutationFn: (groupId?: number) => {
+      const parsedGroupId = groupId ?? Number.parseInt(vkGroupId.trim(), 10);
       return startCommunityMessagesOauth(workspaceId, {
         redirectUri: `${window.location.origin}/app/${workspaceId}/messages/callback`,
         vkGroupId: Number.isFinite(parsedGroupId) && parsedGroupId > 0 ? parsedGroupId : undefined,
@@ -201,6 +217,21 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
   const emptyCommunities = !communitiesQuery.isLoading && communities.length === 0;
 
   const headerTitle = useMemo(() => selected?.title ?? t('title'), [selected?.title, t]);
+  const vkChannels = useMemo(
+    () =>
+      (channelsQuery.data?.items ?? []).filter(
+        (channel) => channel.network === 'vk' && channel.status !== 'disabled',
+      ),
+    [channelsQuery.data?.items],
+  );
+  const filteredVkChannels = useMemo(
+    () => matchCommunities(vkChannels, communityQuery),
+    [communityQuery, vkChannels],
+  );
+  const connectedGroupIds = useMemo(
+    () => new Set(communities.map((item) => item.vkGroupId).filter((value): value is number => value != null)),
+    [communities],
+  );
 
   if (!canView) {
     return (
@@ -262,25 +293,25 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
         <div className="grid min-h-0 flex-1 overflow-hidden rounded-lg border md:grid-cols-[22rem_1fr]">
           <aside className="flex min-h-0 flex-col border-b md:border-b-0 md:border-r">
             <div className="space-y-3 border-b p-3">
-              <label className="block text-xs font-medium text-muted-foreground" htmlFor="community-select">
+              <label className="block text-xs font-medium text-muted-foreground" htmlFor="community-messages-selector-search">
                 {t('community')}
               </label>
-              <select
-                id="community-select"
-                data-testid="community-messages-selector"
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              <CommunityPicker
+                communities={communities.map(
+                  (item): CommunityPickerItem => ({
+                    id: item.id,
+                    title: item.title,
+                    username: item.screenName,
+                    externalId: item.vkGroupId != null ? String(item.vkGroupId) : undefined,
+                  }),
+                )}
                 value={selected?.id ?? ''}
-                onChange={(event) => {
-                  setConnectionId(event.target.value);
+                onChange={(id) => {
+                  setConnectionId(id);
                   setPeerId(null);
                 }}
-              >
-                {communities.map((item: CommunityMessageConnection) => (
-                  <option key={item.id} value={item.id}>
-                    {item.title}
-                  </option>
-                ))}
-              </select>
+                testId="community-messages-selector"
+              />
               <div className="flex gap-2">
                 <Button
                   size="sm"
@@ -425,54 +456,142 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
         </div>
       )}
 
-      <Dialog open={connectOpen} onOpenChange={setConnectOpen}>
-        <DialogContent data-testid="community-messages-connect-dialog">
+      <Dialog
+        open={connectOpen}
+        onOpenChange={(open) => {
+          setConnectOpen(open);
+          if (!open) {
+            setCommunityQuery('');
+            setManualOpen(false);
+            setToken('');
+            setVkGroupId('');
+          }
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto" data-testid="community-messages-connect-dialog">
           <DialogHeader>
             <DialogTitle>{t('connectTitle')}</DialogTitle>
             <DialogDescription>{t('connectDescription')}</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
-            <label className="block text-sm font-medium" htmlFor="community-token">
-              {t('tokenLabel')}
+            <label className="block text-sm font-medium" htmlFor="community-messages-connect-search">
+              {t('searchCommunities')}
             </label>
             <Input
-              id="community-token"
-              data-testid="community-messages-token"
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-              placeholder={t('tokenPlaceholder')}
+              id="community-messages-connect-search"
+              data-testid="community-messages-connect-search"
+              type="search"
+              value={communityQuery}
+              onChange={(event) => setCommunityQuery(event.target.value)}
+              placeholder={t('searchCommunities')}
             />
-            <p className="text-xs text-muted-foreground">{t('tokenHint')}</p>
-            <label className="block text-sm font-medium" htmlFor="community-group-id">
-              {t('groupIdLabel')}
-            </label>
-            <Input
-              id="community-group-id"
-              data-testid="community-messages-group-id"
-              value={vkGroupId}
-              onChange={(event) => setVkGroupId(event.target.value)}
-              placeholder={t('groupIdPlaceholder')}
-              inputMode="numeric"
-            />
-            <p className="text-xs text-muted-foreground">{t('groupIdHint')}</p>
+            {channelsQuery.isLoading ? (
+              <Skeleton className="h-24 w-full" />
+            ) : vkChannels.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{t('noWorkspaceCommunities')}</p>
+            ) : (
+              <ul
+                className="max-h-56 divide-y divide-border overflow-y-auto rounded-md border border-border"
+                data-testid="community-messages-connect-list"
+              >
+                {filteredVkChannels.length === 0 ? (
+                  <li className="px-3 py-3 text-sm text-muted-foreground">{t('noSearchResults')}</li>
+                ) : (
+                  filteredVkChannels.map((channel: Channel) => {
+                    const groupId = parseVkGroupId(channel.externalId);
+                    const alreadyConnected = groupId != null && connectedGroupIds.has(groupId);
+                    return (
+                      <li
+                        key={channel.id}
+                        className="flex items-center justify-between gap-3 px-3 py-2"
+                        data-testid={`community-messages-connect-item-${channel.id}`}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">{communityLabel(channel)}</p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            ID {communityDisplayId(channel)}
+                          </p>
+                        </div>
+                        {alreadyConnected ? (
+                          <span className="shrink-0 text-xs text-muted-foreground">{t('alreadyConnected')}</span>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            data-testid={`community-messages-connect-${channel.id}`}
+                            disabled={!groupId || oauthMutation.isPending}
+                            title={!groupId ? t('missingGroupId') : undefined}
+                            onClick={() => {
+                              if (!groupId) {
+                                return;
+                              }
+                              setVkGroupId(String(groupId));
+                              oauthMutation.mutate(groupId);
+                            }}
+                          >
+                            {t('connectCommunity')}
+                          </Button>
+                        )}
+                      </li>
+                    );
+                  })
+                )}
+              </ul>
+            )}
+            <details
+              open={manualOpen}
+              onToggle={(event) => setManualOpen((event.target as HTMLDetailsElement).open)}
+            >
+              <summary className="cursor-pointer text-sm font-medium">{t('manualConnect')}</summary>
+              <div className="mt-3 space-y-3">
+                <label className="block text-sm font-medium" htmlFor="community-token">
+                  {t('tokenLabel')}
+                </label>
+                <Input
+                  id="community-token"
+                  data-testid="community-messages-token"
+                  value={token}
+                  onChange={(event) => setToken(event.target.value)}
+                  placeholder={t('tokenPlaceholder')}
+                />
+                <p className="text-xs text-muted-foreground">{t('tokenHint')}</p>
+                <label className="block text-sm font-medium" htmlFor="community-group-id">
+                  {t('groupIdLabel')}
+                </label>
+                <Input
+                  id="community-group-id"
+                  data-testid="community-messages-group-id"
+                  value={vkGroupId}
+                  onChange={(event) => setVkGroupId(event.target.value)}
+                  placeholder={t('groupIdPlaceholder')}
+                  inputMode="numeric"
+                />
+                <p className="text-xs text-muted-foreground">{t('groupIdHint')}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    data-testid="community-messages-oauth"
+                    onClick={() => oauthMutation.mutate(undefined)}
+                    disabled={oauthMutation.isPending}
+                  >
+                    {t('oauth')}
+                  </Button>
+                  <Button
+                    type="button"
+                    data-testid="community-messages-connect-submit"
+                    onClick={() => connectMutation.mutate()}
+                    disabled={!token.trim() || connectMutation.isPending}
+                  >
+                    {t('connectSubmit')}
+                  </Button>
+                </div>
+              </div>
+            </details>
           </div>
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              data-testid="community-messages-oauth"
-              onClick={() => oauthMutation.mutate()}
-              disabled={oauthMutation.isPending}
-            >
-              {t('oauth')}
-            </Button>
-            <Button
-              type="button"
-              data-testid="community-messages-connect-submit"
-              onClick={() => connectMutation.mutate()}
-              disabled={!token.trim() || connectMutation.isPending}
-            >
-              {t('connectSubmit')}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setConnectOpen(false)}>
+              {t('close')}
             </Button>
           </DialogFooter>
         </DialogContent>

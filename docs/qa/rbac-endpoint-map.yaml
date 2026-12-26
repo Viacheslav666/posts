@@ -457,22 +457,22 @@ endpoints:
     workspaceId: '{workspaceId}'
 - operationId: billingGetPayment
   method: GET
-  path: /api/v1/billing/payments/{id}
+  path: /api/v1/billing/payments/{paymentId}
   implementedHint: true
   rbac: matrix
   action: billing.view
   pathParams:
-    id: '{invoiceId}'
+    paymentId: '{paymentId}'
   query:
     workspaceId: '{workspaceId}'
 - operationId: billingCheckPayment
   method: POST
-  path: /api/v1/billing/payments/{id}/check
+  path: /api/v1/billing/payments/{paymentId}/check
   implementedHint: true
   rbac: matrix
   action: billing.view
   pathParams:
-    id: '{invoiceId}'
+    paymentId: '{paymentId}'
   query:
     workspaceId: '{workspaceId}'
 - operationId: billingChangePlan
@@ -1040,6 +1040,14 @@ endpoints:
   action: automations.view
   query:
     workspaceId: '{workspaceId}'
+- operationId: ingestRulesDelete
+  method: DELETE
+  path: /api/v1/ingest/rules/{ruleId}
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    ruleId: '{ruleId}'
 - operationId: ingestRulesGet
   method: GET
   path: /api/v1/ingest/rules/{ruleId}
@@ -1109,6 +1117,14 @@ endpoints:
 - operationId: ingestRulesRateLimitResume
   method: POST
   path: /api/v1/ingest/rules/{ruleId}/rate-limit-resume
+  implementedHint: true
+  rbac: matrix
+  action: automations.manage
+  pathParams:
+    ruleId: '{ruleId}'
+- operationId: ingestRulesRestore
+  method: POST
+  path: /api/v1/ingest/rules/{ruleId}/restore
   implementedHint: true
   rbac: matrix
   action: automations.manage

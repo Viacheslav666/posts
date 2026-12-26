@@ -12,6 +12,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
+import ru.posts.billing.BillingPaymentProcessor;
+import ru.posts.billing.PaymentChecks;
 import ru.posts.persistence.entity.BillingWebhookInboxEntity;
 import ru.posts.persistence.repository.BillingWebhookInboxRepository;
 import ru.posts.yookassa.PaymentResponse;
@@ -73,15 +75,17 @@ public class BillingWebhookProcessor {
         return switch (eventType) {
             case "payment.succeeded" -> {
                 PaymentResponse verified = fetchPayment(inbox.getProviderPaymentId());
-                if (!"succeeded".equals(verified.status()) && !Boolean.TRUE.equals(verified.paid())) {
-                    throw new YooKassaException("Provider payment not succeeded: " + verified.status());
-                }
+                PaymentChecks.requireSucceededAndPaid(verified);
                 paymentProcessor.onPaymentSucceeded(verified);
                 yield "processed";
             }
             case "payment.canceled", "payment.cancelled" -> {
                 PaymentResponse verified = fetchPayment(inbox.getProviderPaymentId());
-                paymentProcessor.onPaymentCanceled(verified);
+                if (PaymentChecks.isSucceededAndPaid(verified)) {
+                    paymentProcessor.onPaymentSucceeded(verified);
+                } else {
+                    paymentProcessor.onPaymentCanceled(verified);
+                }
                 yield "processed";
             }
             case "refund.succeeded" -> {

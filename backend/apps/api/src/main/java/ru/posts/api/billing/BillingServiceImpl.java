@@ -28,6 +28,8 @@ import ru.posts.api.web.dto.common.ApiEnums;
 import ru.posts.api.web.dto.common.CursorPage;
 import ru.posts.api.web.support.CursorPages;
 import ru.posts.api.workspace.WorkspaceAccessService;
+import ru.posts.billing.PaymentReconcileResult;
+import ru.posts.billing.PaymentReconcileService;
 import ru.posts.common.uuid.UuidV7;
 import ru.posts.persistence.entity.AutopaySettingsEntity;
 import ru.posts.persistence.entity.InvoiceEntity;
@@ -88,7 +90,7 @@ public class BillingServiceImpl implements BillingService {
     private final InvoicePdfRenderer invoicePdfRenderer;
     private final YooKassaClient yooKassaClient;
     private final YooKassaProperties yooKassaProperties;
-    private final BillingPaymentProcessor paymentProcessor;
+    private final PaymentReconcileService paymentReconcileService;
     private final TransactionTemplate writeTx;
     private final ImpersonationGuard impersonationGuard;
     private final ServiceAdminService serviceAdminService;
@@ -114,7 +116,7 @@ public class BillingServiceImpl implements BillingService {
             InvoicePdfRenderer invoicePdfRenderer,
             YooKassaClient yooKassaClient,
             YooKassaProperties yooKassaProperties,
-            BillingPaymentProcessor paymentProcessor,
+            PaymentReconcileService paymentReconcileService,
             PlatformTransactionManager transactionManager,
             ImpersonationGuard impersonationGuard,
             ServiceAdminService serviceAdminService) {
@@ -138,7 +140,7 @@ public class BillingServiceImpl implements BillingService {
         this.invoicePdfRenderer = invoicePdfRenderer;
         this.yooKassaClient = yooKassaClient;
         this.yooKassaProperties = yooKassaProperties;
-        this.paymentProcessor = paymentProcessor;
+        this.paymentReconcileService = paymentReconcileService;
         this.writeTx = new TransactionTemplate(transactionManager);
         this.impersonationGuard = impersonationGuard;
         this.serviceAdminService = serviceAdminService;
@@ -672,34 +674,33 @@ public class BillingServiceImpl implements BillingService {
     }
 
     @Override
-    @Transactional(readOnly = true)
-    public BillingDtos.PaymentListItem getPayment(UUID userId, UUID workspaceId, UUID paymentId) {
-        return toPaymentListItem(requirePayment(userId, workspaceId, paymentId));
+    public BillingDtos.PaymentCheckResponse checkPayment(UUID userId, UUID workspaceId, UUID paymentId) {
+        access.requirePermission(workspaceId, userId, "billing.view");
+        access.requireWorkspace(workspaceId);
+        PaymentEntity payment = paymentRepository.findById(paymentId).orElse(null);
+        if (payment == null || !workspaceId.equals(payment.getWorkspaceId())) {
+            throw new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Payment not found");
+        }
+        try {
+            PaymentReconcileResult result = paymentReconcileService.reconcile(payment);
+            return new BillingDtos.PaymentCheckResponse(
+                    result.paymentId(),
+                    result.workspaceId(),
+                    result.status(),
+                    result.providerStatus(),
+                    result.credited(),
+                    result.amountKopecks(),
+                    result.balanceKopecks());
+        } catch (YooKassaException ex) {
+            throw new ApiException(
+                    HttpStatus.BAD_GATEWAY, ProblemCodes.PAYMENT_PROVIDER_ERROR, "Payment provider check failed");
+        }
     }
 
     @Override
-    public BillingDtos.PaymentListItem checkPayment(UUID userId, UUID workspaceId, UUID paymentId) {
-        PaymentEntity payment = requirePayment(userId, workspaceId, paymentId);
-        if (isTerminalPaymentStatus(payment.getStatus())) {
-            return toPaymentListItem(payment);
-        }
-        String providerPaymentId = payment.getProviderPaymentId();
-        if (providerPaymentId == null || providerPaymentId.isBlank()) {
-            return toPaymentListItem(payment);
-        }
-        PaymentResponse verified;
-        try {
-            verified = yooKassaClient.getPayment(providerPaymentId);
-        } catch (YooKassaException ex) {
-            throw paymentProviderError(ex);
-        }
-        if ("succeeded".equals(verified.status()) && Boolean.TRUE.equals(verified.paid())) {
-            paymentProcessor.onPaymentSucceeded(verified);
-        } else if ("canceled".equals(verified.status()) || "cancelled".equals(verified.status())) {
-            paymentProcessor.onPaymentCanceled(verified);
-        }
-        PaymentEntity updated = paymentRepository.findById(paymentId).orElse(payment);
-        return toPaymentListItem(updated);
+    @Transactional(readOnly = true)
+    public BillingDtos.PaymentListItem getPayment(UUID userId, UUID workspaceId, UUID paymentId) {
+        return toPaymentListItem(requirePayment(userId, workspaceId, paymentId));
     }
 
     private PaymentEntity requirePayment(UUID userId, UUID workspaceId, UUID paymentId) {
@@ -711,13 +712,6 @@ public class BillingServiceImpl implements BillingService {
             throw new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Payment not found");
         }
         return payment;
-    }
-
-    private static boolean isTerminalPaymentStatus(String status) {
-        return "succeeded".equals(status)
-                || "canceled".equals(status)
-                || "cancelled".equals(status)
-                || "refunded".equals(status);
     }
 
     @Override

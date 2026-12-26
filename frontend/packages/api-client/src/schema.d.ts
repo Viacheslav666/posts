@@ -1070,7 +1070,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/billing/payments/{id}": {
+    "/api/v1/billing/payments/{paymentId}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1087,7 +1087,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/billing/payments/{id}/check": {
+    "/api/v1/billing/payments/{paymentId}/check": {
         parameters: {
             query?: never;
             header?: never;
@@ -1096,7 +1096,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Refresh payment status from YooKassa and credit if paid */
+        /** Reconcile a YooKassa payment and credit the wallet if it succeeded */
         post: operations["billingCheckPayment"];
         delete?: never;
         options?: never;
@@ -2149,7 +2149,8 @@ export interface paths {
         get: operations["ingestRulesGet"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Permanently delete an archived ingest rule */
+        delete: operations["ingestRulesDelete"];
         options?: never;
         head?: never;
         /** Update ingest rule config/name */
@@ -2269,6 +2270,23 @@ export interface paths {
         put?: never;
         /** Clear VK API rate-limit cooldown */
         post: operations["ingestRulesRateLimitResume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ingest/rules/{ruleId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore archived ingest rule */
+        post: operations["ingestRulesRestore"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6979,6 +6997,19 @@ export interface components {
             /** @description Token from email link */
             token: string;
         };
+        PaymentCheckResponse: {
+            /** Format: int64 */
+            amountKopecks?: number;
+            /** Format: int64 */
+            balanceKopecks?: number;
+            credited?: boolean;
+            /** Format: uuid */
+            paymentId?: string;
+            providerStatus?: string;
+            status?: string;
+            /** Format: uuid */
+            workspaceId?: string;
+        };
         PaymentListItem: {
             /** Format: int64 */
             amountKopecks?: number;
@@ -8264,6 +8295,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
             name?: string;
+            originalUrl?: string;
             /** Format: int64 */
             ownerId?: number;
             query?: string;
@@ -8273,15 +8305,52 @@ export interface components {
         };
         VkToolsScanFilters: {
             albumId?: string;
+            allowWords?: string[];
+            attachmentTypes?: string[];
+            authorFilter?: string;
+            checkRepostText?: boolean;
+            /** Format: int32 */
+            commentsFrom?: number;
+            /** Format: int32 */
+            commentsTo?: number;
+            /** Format: double */
+            commentsViewsFrom?: number;
+            /** Format: double */
+            commentsViewsTo?: number;
+            denyWords?: string[];
             /** Format: date-time */
             from?: string;
             keyword?: string;
             /** Format: int32 */
+            likesFrom?: number;
+            /** Format: int32 */
+            likesTo?: number;
+            /** Format: double */
+            likesViewsFrom?: number;
+            /** Format: double */
+            likesViewsTo?: number;
+            /** Format: int32 */
             limit?: number;
+            links?: string[];
+            /** Format: int32 */
+            offset?: number;
             onlyReposts?: boolean;
             onlyWithLinks?: boolean;
+            /** Format: int32 */
+            repostsFrom?: number;
+            /** Format: int32 */
+            repostsTo?: number;
+            /** Format: double */
+            repostsViewsFrom?: number;
+            /** Format: double */
+            repostsViewsTo?: number;
+            source?: string;
             /** Format: date-time */
             to?: string;
+            /** Format: int32 */
+            viewsFrom?: number;
+            /** Format: int32 */
+            viewsTo?: number;
         };
         Wallet: {
             /**
@@ -14517,7 +14586,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                id: string;
+                paymentId: string;
             };
             cookie?: never;
         };
@@ -14604,19 +14673,19 @@ export interface operations {
             };
             header?: never;
             path: {
-                id: string;
+                paymentId: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Payment after provider check */
+            /** @description Current payment and wallet state after provider check */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PaymentListItem"];
+                    "application/json": components["schemas"]["PaymentCheckResponse"];
                 };
             };
             /** @description Validation failed (`validation_failed`) */
@@ -20844,6 +20913,89 @@ export interface operations {
             };
         };
     };
+    ingestRulesDelete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ruleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Archived rule deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation failed (`validation_failed`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unauthorized (`unauthorized`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not found or IDOR (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`, `idempotency_conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Stub — not implemented yet (BE-3) */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     ingestRulesPatch: {
         parameters: {
             query?: never;
@@ -21474,6 +21626,91 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Cooldown cleared */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrabberRule"];
+                };
+            };
+            /** @description Validation failed (`validation_failed`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unauthorized (`unauthorized`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not found or IDOR (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`, `idempotency_conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Rate limited (`rate_limited`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Stub — not implemented yet (BE-3) */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    ingestRulesRestore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ruleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Restored rule */
             200: {
                 headers: {
                     [name: string]: unknown;

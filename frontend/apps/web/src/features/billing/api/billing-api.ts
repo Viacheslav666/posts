@@ -3,6 +3,7 @@ import type {
   CheckoutResponse,
   Invoice,
   InvoicePage,
+  PaymentCheckResponse,
   PaymentListItem,
   PaymentMethod,
   PaymentPage,
@@ -95,21 +96,24 @@ export async function listPayments(input: {
 export async function getPayment(input: { paymentId: string; workspaceId: string }): Promise<PaymentListItem> {
   const client = getApiClient();
   return unwrapApi(
-    await client.GET('/api/v1/billing/payments/{id}', {
+    await client.GET('/api/v1/billing/payments/{paymentId}', {
       params: {
-        path: { id: input.paymentId },
+        path: { paymentId: input.paymentId },
         query: { workspaceId: input.workspaceId },
       },
     }),
   );
 }
 
-export async function checkPayment(input: { paymentId: string; workspaceId: string }): Promise<PaymentListItem> {
+export async function checkPayment(input: {
+  paymentId: string;
+  workspaceId: string;
+}): Promise<PaymentCheckResponse> {
   const client = getApiClient();
   return unwrapApi(
-    await client.POST('/api/v1/billing/payments/{id}/check', {
+    await client.POST('/api/v1/billing/payments/{paymentId}/check', {
       params: {
-        path: { id: input.paymentId },
+        path: { paymentId: input.paymentId },
         query: { workspaceId: input.workspaceId },
       },
     }),

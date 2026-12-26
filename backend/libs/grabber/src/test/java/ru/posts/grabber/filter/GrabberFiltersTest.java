@@ -32,6 +32,39 @@ class GrabberFiltersTest {
     }
 
     @Test
+    @DisplayName("default config skips posts with any URL, VK wiki link or link attachment")
+    void defaultConfigSkipsAnyLink() {
+        Map<String, Object> config = GrabberConfigSupport.withDefaults(Map.of());
+        assertThat(GrabberFilters.skipReason(candidate("см. https://example.com/page", false, false), config))
+                .isEqualTo("exclude_links");
+        assertThat(GrabberFilters.skipReason(candidate("канал t.me/news", false, false), config))
+                .isEqualTo("exclude_links");
+        assertThat(GrabberFilters.skipReason(candidate("см. vk.ru/club1", false, false), config))
+                .isEqualTo("exclude_links");
+        assertThat(GrabberFilters.skipReason(candidate("читайте [https://vk.com/wall-1_2|тут]", false, false), config))
+                .isEqualTo("exclude_links");
+        assertThat(GrabberFilters.skipReason(candidate("для [club123|волонтёров]", false, false), config))
+                .isEqualTo("exclude_links");
+        assertThat(GrabberFilters.skipReason(
+                        withAtt("текст без url", List.of(Map.of("type", "link", "url", "https://example.com"))),
+                        config))
+                .isEqualTo("exclude_links");
+        assertThat(GrabberFilters.skipReason(candidate("просто текст без ссылок", false, false), config))
+                .isNull();
+    }
+
+    @Test
+    void versionFourCanTurnLinksFilterOff() {
+        Map<String, Object> config = GrabberConfigSupport.withDefaults(Map.of(
+                "config_version",
+                4,
+                "filters",
+                Map.of("exclude_ads", false, "exclude_reposts", false, "exclude_links", false)));
+        assertThat(GrabberFilters.skipReason(candidate("см. https://example.com/page", false, false), config))
+                .isNull();
+    }
+
+    @Test
     @DisplayName("exclude_ads also catches erid in the source text")
     void excludesAdsByEridMarker() {
         Map<String, Object> config = GrabberConfigSupport.withDefaults(Map.of());

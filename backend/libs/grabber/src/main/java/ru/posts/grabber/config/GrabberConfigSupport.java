@@ -17,7 +17,7 @@ public final class GrabberConfigSupport {
     public static final String PUBLISH_MODE_DRAFT = "draft";
 
     /** Config schema version. Older configs are migrated on read via {@link #withDefaults}. */
-    public static final int CURRENT_CONFIG_VERSION = 3;
+    public static final int CURRENT_CONFIG_VERSION = 4;
 
     public static final int MAX_SOURCES_PER_RULE = 20;
 
@@ -50,7 +50,7 @@ public final class GrabberConfigSupport {
         filters.putIfAbsent("require_attachments", false);
         filters.putIfAbsent("exclude_ads", true);
         filters.putIfAbsent("exclude_reposts", true);
-        filters.putIfAbsent("exclude_links", false);
+        filters.putIfAbsent("exclude_links", true);
         filters.putIfAbsent("skip_if_no_text", false);
         filters.putIfAbsent("skip_if_no_media", false);
         filters.putIfAbsent("skip_if_any_text", false);
@@ -170,6 +170,13 @@ public final class GrabberConfigSupport {
             return;
         }
         // v1 → v3: schedule / first_comment / similarity / target_mode defaults (applied by putIfAbsent)
+        // v4: posts with any URL, VK wiki link or link attachment are skipped unless the rule
+        // was saved after this version with the links filter turned off.
+        if (fromVersion < 4) {
+            Map<String, Object> filters = map(config.get("filters"));
+            filters.put("exclude_links", true);
+            config.put("filters", filters);
+        }
         config.put("config_version", CURRENT_CONFIG_VERSION);
     }
 
