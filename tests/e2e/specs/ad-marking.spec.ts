@@ -34,6 +34,9 @@ test.describe('Ad marking & ORD editor (FE-12)', () => {
       return;
     }
 
+    await expect(page.getByLabel('Ссылка для репоста')).toBeVisible();
+    await expect(editor.extrasToggle()).toHaveAttribute('aria-expanded', 'false');
+    await editor.openExtras();
     await expect(editor.optionsPanel()).toBeVisible();
     await expect(page.getByTestId('option-donut')).toBeVisible();
     await expect(page.getByTestId('option-poll')).toBeVisible();
@@ -141,6 +144,7 @@ test.describe('Ad marking & ORD editor (FE-12)', () => {
       return;
     }
     await expect(page.getByTestId('post-editor')).toBeVisible();
+    await editor.openExtras();
     await expect(editor.optionsPanel()).toBeVisible();
   });
 
