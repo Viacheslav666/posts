@@ -46,8 +46,6 @@ import ru.posts.api.workspace.AuditRecorder;
 import ru.posts.api.workspace.WorkspaceAccessService;
 import ru.posts.api.workspace.WorkspaceMembership;
 import ru.posts.common.uuid.UuidV7;
-import ru.posts.grabber.config.GrabberConfigSupport;
-import ru.posts.grabber.schedule.GroupStaggerSchedule;
 import ru.posts.content.ContentRenderRequest;
 import ru.posts.content.ContentRenderResult;
 import ru.posts.content.ContentRenderer;
@@ -55,6 +53,8 @@ import ru.posts.content.DefaultContentRenderer;
 import ru.posts.content.NetworkTextLimits;
 import ru.posts.content.VariableTemplateRenderer;
 import ru.posts.content.VkStringAttachmentValidator;
+import ru.posts.grabber.config.GrabberConfigSupport;
+import ru.posts.grabber.schedule.GroupStaggerSchedule;
 import ru.posts.ord.api.AdMarker;
 import ru.posts.ord.reporting.impressions.OrdImpressionsSnapshotService;
 import ru.posts.persistence.entity.ChannelEntity;
@@ -921,10 +921,7 @@ public class PostServiceImpl implements PostService {
             Instant base,
             Instant now,
             ClientRequestContext ctx) {
-        if (variants == null
-                || variants.size() <= 1
-                || base == null
-                || StorySupport.isStory(post.getContentKind())) {
+        if (variants == null || variants.size() <= 1 || base == null || StorySupport.isStory(post.getContentKind())) {
             return variants;
         }
         List<PostVariantEntity> ordered = new ArrayList<>(variants);

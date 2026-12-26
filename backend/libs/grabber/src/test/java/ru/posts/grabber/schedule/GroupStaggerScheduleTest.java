@@ -33,11 +33,10 @@ class GroupStaggerScheduleTest {
     @Test
     void zeroMaximumDisablesStagger() {
         Instant base = Instant.parse("2026-11-18T12:00:00Z");
-        Map<String, Object> config = GrabberConfigSupport.withDefaults(Map.of(
-                "schedule", Map.of("group_stagger_min_minutes", 0, "group_stagger_max_minutes", 0)));
+        Map<String, Object> config = GrabberConfigSupport.withDefaults(
+                Map.of("schedule", Map.of("group_stagger_min_minutes", 0, "group_stagger_max_minutes", 0)));
         assertThat(GroupStaggerSchedule.enabled(config)).isFalse();
-        assertThat(GroupStaggerSchedule.times(config, base, 3, new Random(1)))
-                .containsExactly(base, base, base);
+        assertThat(GroupStaggerSchedule.times(config, base, 3, new Random(1))).containsExactly(base, base, base);
     }
 
     @Test

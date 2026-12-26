@@ -100,6 +100,7 @@ function seed() {
         encodeURIComponent(
           `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="320"><rect fill="#2F4A3A" width="100%" height="100%"/><text x="50%" y="50%" fill="#E8F5EE" font-size="16" text-anchor="middle" dominant-baseline="middle">9:16</text></svg>`,
         ),
+      playbackUrl: 'https://cdn.example.com/story-reel.mp4',
       usedIn: [],
     },
     {

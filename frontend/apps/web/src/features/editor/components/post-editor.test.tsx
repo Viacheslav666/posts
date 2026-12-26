@@ -215,8 +215,13 @@ describe('PostEditor', () => {
       <PostEditor workspaceId={PERSONAL_WORKSPACE_ID} draftId="test-draft-ad" />,
     );
 
-    expect(await screen.findByTestId('post-options-panel')).toBeInTheDocument();
-    expect(screen.getByTestId('ad-marking-form')).toBeInTheDocument();
+    expect(await screen.findByTestId('ad-marking-form')).toBeInTheDocument();
+    expect(screen.getByTestId('editor-extra-attachments-toggle')).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    await user.click(screen.getByTestId('editor-extra-attachments-toggle'));
+    expect(screen.getByTestId('post-options-panel')).toBeInTheDocument();
     expect(screen.getByTestId('option-donut')).toBeInTheDocument();
 
     await user.click(screen.getByTestId('ad-is-ad-toggle'));
@@ -227,14 +232,56 @@ describe('PostEditor', () => {
   });
 
   it('shows rewrite controls, delete-task-at field and attachment toolbar', async () => {
+    const user = userEvent.setup();
     renderWithProviders(
       <PostEditor workspaceId={PERSONAL_WORKSPACE_ID} draftId="test-draft" />,
     );
 
     expect(await screen.findByTestId('post-rewrite-button')).toHaveTextContent('Рерайт');
-    expect(screen.getByTestId('option-delete-task-at')).toBeInTheDocument();
-    expect(screen.getByLabelText('Удалить задание в конкретную дату')).toBeInTheDocument();
     expect(screen.getByTestId('attachment-quick-toolbar')).toBeInTheDocument();
     expect(screen.getByTestId('attachment-quick-photo')).toHaveAttribute('aria-label', 'Фото');
+    expect(screen.queryByTestId('option-delete-task-at')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('editor-extra-attachments-toggle'));
+    expect(screen.getByTestId('option-delete-task-at')).toBeInTheDocument();
+    expect(screen.getByLabelText('Удалить задание в конкретную дату')).toBeInTheDocument();
+  });
+
+  it('keeps repost fields above a collapsed extras accordion', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <PostEditor workspaceId={PERSONAL_WORKSPACE_ID} draftId="test-draft" />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Posts — новости')).toBeInTheDocument();
+    });
+    await user.click(screen.getByText('Posts — новости'));
+
+    const repostUrl = await screen.findByLabelText('Ссылка для репоста');
+    const repostComment = screen.getByLabelText('Комментарий к репосту');
+    const toggle = screen.getByTestId('editor-extra-attachments-toggle');
+    expect(screen.getByText('Ссылка для репоста')).toHaveClass('text-base', 'font-semibold', 'text-primary');
+    expect(screen.getByText('Комментарий к репосту')).toHaveClass(
+      'text-base',
+      'font-semibold',
+      'text-primary',
+    );
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Дополнительные вложения и параметры')).toBeInTheDocument();
+    expect(repostUrl.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(repostComment.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByTestId('vk-string-attachments')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('option-poll')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('option-buttons')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('option-geo')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('option-action-button')).not.toBeInTheDocument();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('vk-string-attachments')).toBeInTheDocument();
+    expect(screen.getByTestId('option-poll')).toBeInTheDocument();
+    expect(screen.getByTestId('option-buttons')).toBeInTheDocument();
+    expect(screen.getByTestId('option-geo')).toBeInTheDocument();
+    expect(screen.getByTestId('option-action-button')).toBeInTheDocument();
   });
 });

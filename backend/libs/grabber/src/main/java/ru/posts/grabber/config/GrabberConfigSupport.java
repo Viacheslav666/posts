@@ -549,8 +549,7 @@ public final class GrabberConfigSupport {
         int staggerMin = staggerMinutes(schedule.get("group_stagger_min_minutes"), "минимум");
         int staggerMax = staggerMinutes(schedule.get("group_stagger_max_minutes"), "максимум");
         if (staggerMax > 0 && staggerMin > staggerMax) {
-            throw new IllegalArgumentException(
-                    "Разброс между группами: минимум не может быть больше максимума.");
+            throw new IllegalArgumentException("Разброс между группами: минимум не может быть больше максимума.");
         }
     }
 
@@ -569,10 +568,9 @@ public final class GrabberConfigSupport {
             }
         }
         if (value < 0 || value > ru.posts.grabber.schedule.GroupStaggerSchedule.MAX_MINUTES) {
-            throw new IllegalArgumentException(
-                    "Разброс между группами: " + label + " от 0 до "
-                            + ru.posts.grabber.schedule.GroupStaggerSchedule.MAX_MINUTES
-                            + " минут.");
+            throw new IllegalArgumentException("Разброс между группами: " + label + " от 0 до "
+                    + ru.posts.grabber.schedule.GroupStaggerSchedule.MAX_MINUTES
+                    + " минут.");
         }
         return value;
     }

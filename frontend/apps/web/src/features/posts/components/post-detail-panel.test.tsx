@@ -71,4 +71,26 @@ describe('PostDetailPanel scheduled actions', () => {
     expect(await screen.findByTestId('post-detail-panel')).toBeInTheDocument();
     expect(screen.queryByTestId('scheduled-post-actions')).not.toBeInTheDocument();
   });
+
+  it('renders attached photos, videos, and external media below the text', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <PostDetailPanel workspaceId={PERSONAL_WORKSPACE_ID} postId={POST_IDS.morning} />,
+    );
+
+    const text = await screen.findByText('Доброе утро! Новости бренда за сутки.');
+    const media = await screen.findByTestId('post-detail-media');
+    const actions = await screen.findByTestId('scheduled-post-actions');
+    expect(text.compareDocumentPosition(media) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(media.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const photos = await screen.findAllByTestId('post-detail-photo');
+    expect(photos.length).toBeGreaterThanOrEqual(2);
+    expect(await screen.findAllByTestId('media-playback')).toHaveLength(2);
+    expect(screen.getByText('https://cdn.example.com/digest-clip.mp4')).toBeInTheDocument();
+    expect(screen.getByText('photo-1_2')).toBeInTheDocument();
+
+    await user.click(photos[0]!);
+    expect(await screen.findByTestId('post-detail-photo-lightbox')).toBeInTheDocument();
+  });
 });

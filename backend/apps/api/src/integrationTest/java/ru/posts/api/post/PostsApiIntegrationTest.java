@@ -731,7 +731,9 @@ class PostsApiIntegrationTest {
 
         List<PostEntity> scheduled = postsTitled(workspaceId, "Stagger schedule");
         assertThat(scheduled).hasSize(3);
-        assertThat(scheduled).allMatch(post -> postVariantRepository.findByPostId(post.getId()).size() == 1);
+        assertThat(scheduled)
+                .allMatch(
+                        post -> postVariantRepository.findByPostId(post.getId()).size() == 1);
         assertStaggered(scheduled, scheduledAt);
         assertThat(UUID.fromString(created.get("id").asText()))
                 .isIn(scheduled.stream().map(PostEntity::getId).toList());
@@ -756,10 +758,12 @@ class PostsApiIntegrationTest {
                 .andExpect(jsonPath("$.status").value("scheduled"));
         List<PostEntity> immediate = postsTitled(workspaceId, "Stagger now");
         assertThat(immediate).hasSize(2);
-        List<Instant> nowTimes = immediate.stream().map(PostEntity::getScheduledAt).sorted().toList();
+        List<Instant> nowTimes =
+                immediate.stream().map(PostEntity::getScheduledAt).sorted().toList();
         assertThat(nowTimes.getFirst()).isAfterOrEqualTo(beforeNow.minusSeconds(5));
         assertThat(nowTimes.getFirst()).isBefore(beforeNow.plus(2, ChronoUnit.MINUTES));
-        assertThat(Duration.between(nowTimes.get(0), nowTimes.get(1)).toMinutes()).isBetween(3L, 5L);
+        assertThat(Duration.between(nowTimes.get(0), nowTimes.get(1)).toMinutes())
+                .isBetween(3L, 5L);
 
         PostEntity legacy = new PostEntity();
         legacy.setId(UuidV7.generate());
@@ -785,10 +789,12 @@ class PostsApiIntegrationTest {
                 .andExpect(status().isOk());
         List<PostEntity> afterNow = postsTitled(workspaceId, "Stagger publish now");
         assertThat(afterNow).hasSize(2);
-        List<Instant> publishTimes = afterNow.stream().map(PostEntity::getScheduledAt).sorted().toList();
+        List<Instant> publishTimes =
+                afterNow.stream().map(PostEntity::getScheduledAt).sorted().toList();
         assertThat(publishTimes.getFirst()).isAfterOrEqualTo(beforePublish.minusSeconds(5));
         assertThat(publishTimes.getFirst()).isBefore(beforePublish.plus(2, ChronoUnit.MINUTES));
-        assertThat(Duration.between(publishTimes.get(0), publishTimes.get(1)).toMinutes()).isBetween(3L, 5L);
+        assertThat(Duration.between(publishTimes.get(0), publishTimes.get(1)).toMinutes())
+                .isBetween(3L, 5L);
     }
 
     private void saveVariant(UUID postId, ChannelEntity channel) {
@@ -804,13 +810,7 @@ class PostsApiIntegrationTest {
     }
 
     private static Map<String, Object> variant(ChannelEntity channel, String text) {
-        return Map.of(
-                "channelId",
-                channel.getId().toString(),
-                "network",
-                "vk",
-                "content",
-                Map.of("text", text));
+        return Map.of("channelId", channel.getId().toString(), "network", "vk", "content", Map.of("text", text));
     }
 
     private List<PostEntity> postsTitled(UUID workspaceId, String title) {
@@ -820,7 +820,8 @@ class PostsApiIntegrationTest {
     }
 
     private void assertStaggered(List<PostEntity> posts, Instant base) {
-        List<Instant> times = posts.stream().map(PostEntity::getScheduledAt).sorted().toList();
+        List<Instant> times =
+                posts.stream().map(PostEntity::getScheduledAt).sorted().toList();
         assertThat(times.getFirst()).isEqualTo(base);
         for (int i = 1; i < times.size(); i++) {
             long gap = Duration.between(times.get(i - 1), times.get(i)).toMinutes();

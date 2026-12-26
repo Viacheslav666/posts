@@ -200,9 +200,8 @@ public class GrabberPostFactory {
             ordered = new ArrayList<>(ordered);
             Collections.shuffle(ordered, staggerRandom);
         }
-        Instant staggerBase = plan.vkPublishDateEpoch() == null
-                ? scheduledAt
-                : Instant.ofEpochSecond(plan.vkPublishDateEpoch());
+        Instant staggerBase =
+                plan.vkPublishDateEpoch() == null ? scheduledAt : Instant.ofEpochSecond(plan.vkPublishDateEpoch());
         List<Instant> slotTimes = stagger
                 ? GroupStaggerSchedule.times(rule.getConfig(), staggerBase, ordered.size(), staggerRandom)
                 : Collections.nCopies(ordered.size(), scheduledAt);
@@ -325,14 +324,25 @@ public class GrabberPostFactory {
         for (int index = 0; index < groups; index++) {
             List<ChannelEntity> postChannels = stagger ? List.of(channels.get(index)) : channels;
             Instant slotAt = stagger ? slotTimes.get(index) : scheduledAt;
-            Instant visibleAt = stagger && plan.vkPublishDateEpoch() != null ? slotAt : (stagger ? slotAt : scheduledAt);
+            Instant visibleAt =
+                    stagger && plan.vkPublishDateEpoch() != null ? slotAt : (stagger ? slotAt : scheduledAt);
             Instant runAt = plan.vkPublishDateEpoch() != null ? scheduledAt : visibleAt;
             Long vkPublishDate = plan.vkPublishDateEpoch() == null
                     ? null
                     : (stagger ? slotAt.getEpochSecond() : plan.vkPublishDateEpoch());
 
             PostEntity post = newPost(
-                    rule, item, actor, finalText, postChannels, resolved, repostObject, draft, visibleAt, sourceType, now);
+                    rule,
+                    item,
+                    actor,
+                    finalText,
+                    postChannels,
+                    resolved,
+                    repostObject,
+                    draft,
+                    visibleAt,
+                    sourceType,
+                    now);
             postRepository.save(post);
             if (firstPostId == null) {
                 firstPostId = post.getId();

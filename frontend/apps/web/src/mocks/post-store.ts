@@ -92,13 +92,35 @@ function createInitialState(): PostStoreState {
       updatedAt: now,
       channelIds: [CHANNEL_IDS.vkNews, CHANNEL_IDS.tgNews],
       networks: ['vk', 'tg'],
-      baseContent: { text: 'Доброе утро! Новости бренда за сутки.' },
+      baseContent: {
+        text: 'Доброе утро! Новости бренда за сутки.',
+        mediaIds: [
+          '019a0000-00m0-7000-8000-000000000001',
+          '019a0000-00m0-7000-8000-000000000002',
+        ],
+        stringAttachments: [
+          'https://cdn.example.com/digest-extra.jpg',
+          'https://cdn.example.com/digest-clip.mp4',
+          'photo-1_2',
+        ],
+      },
       variants: [
         {
           id: '019a0000-nvar-7000-8000-000000000001',
           channelId: CHANNEL_IDS.vkNews,
           network: 'vk',
-          content: { text: 'Доброе утро! Новости бренда за сутки.' },
+          content: {
+            text: 'Доброе утро! Новости бренда за сутки.',
+            mediaIds: [
+              '019a0000-00m0-7000-8000-000000000001',
+              '019a0000-00m0-7000-8000-000000000002',
+            ],
+            stringAttachments: [
+              'https://cdn.example.com/digest-extra.jpg',
+              'https://cdn.example.com/digest-clip.mp4',
+              'photo-1_2',
+            ],
+          },
         },
         {
           id: '019a0000-nvar-7000-8000-000000000002',

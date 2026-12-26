@@ -26,6 +26,7 @@ type PostOptionsPanelProps = {
   onDeleteAfterManualChange?: (manual: boolean) => void;
   unpinAtError?: string;
   part?: 'all' | 'publish' | 'task';
+  hideRepost?: boolean;
 };
 
 const PRESETS: RecurrencePresetId[] = [
@@ -66,6 +67,7 @@ export function PostOptionsPanel({
   onDeleteAfterManualChange,
   unpinAtError,
   part = 'all',
+  hideRepost = false,
 }: PostOptionsPanelProps) {
   const t = useTranslations('editor.options');
   const preset = presetFromRecurrence(options.recurrence);
@@ -401,51 +403,9 @@ export function PostOptionsPanel({
         />
       </OptionField>
 
-      <OptionField supported={isOptionSupported('repost', networks)} unsupportedHint={unsupported}>
-        <div className="grid gap-2 sm:grid-cols-2" data-testid="option-repost">
-          <label className="flex flex-col gap-1 text-sm sm:col-span-2">
-            <span>{t('repostUrl')}</span>
-            <Input
-              type="url"
-              value={options.repost?.url ?? ''}
-              aria-label={t('repostUrl')}
-              onChange={(event) => {
-                const url = event.target.value.trim();
-                onChange({
-                  ...options,
-                  repost: url
-                    ? {
-                        url,
-                        comment: options.repost?.comment ?? '',
-                        network: networks.includes('vk')
-                          ? 'vk'
-                          : networks.includes('tg')
-                            ? 'tg'
-                            : 'ok',
-                      }
-                    : null,
-                });
-              }}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm sm:col-span-2">
-            <span>{t('repostComment')}</span>
-            <Input
-              value={options.repost?.comment ?? ''}
-              aria-label={t('repostComment')}
-              disabled={!options.repost?.url}
-              onChange={(event) =>
-                onChange({
-                  ...options,
-                  repost: options.repost
-                    ? { ...options.repost, comment: event.target.value }
-                    : null,
-                })
-              }
-            />
-          </label>
-        </div>
-      </OptionField>
+      {hideRepost ? null : (
+        <RepostFields options={options} networks={networks} onChange={onChange} />
+      )}
 
       <OptionField supported={isOptionSupported('buttons', networks)} unsupportedHint={unsupported}>
         <label className="flex flex-col gap-1 text-sm">
@@ -631,6 +591,68 @@ export function PostOptionsPanel({
         </OptionField>
       ) : null}
     </section>
+  );
+}
+
+export function RepostFields({
+  options,
+  networks,
+  onChange,
+}: {
+  options: EditorPostOptions;
+  networks: NetworkId[];
+  onChange: (next: EditorPostOptions) => void;
+}) {
+  const t = useTranslations('editor.options');
+  return (
+    <OptionField
+      supported={isOptionSupported('repost', networks)}
+      unsupportedHint={t('unsupportedNetwork')}
+    >
+      <div className="grid gap-2 sm:grid-cols-2" data-testid="option-repost">
+        <label className="flex flex-col gap-1 sm:col-span-2">
+          <span className="text-base font-semibold text-primary">{t('repostUrl')}</span>
+          <Input
+            type="url"
+            value={options.repost?.url ?? ''}
+            aria-label={t('repostUrl')}
+            onChange={(event) => {
+              const url = event.target.value.trim();
+              onChange({
+                ...options,
+                repost: url
+                  ? {
+                      url,
+                      comment: options.repost?.comment ?? '',
+                      network: networks.includes('vk')
+                        ? 'vk'
+                        : networks.includes('tg')
+                          ? 'tg'
+                          : 'ok',
+                    }
+                  : null,
+              });
+            }}
+          />
+        </label>
+        <label className="flex flex-col gap-1 sm:col-span-2">
+          <span className="text-base font-semibold text-primary">{t('repostComment')}</span>
+          <Input
+            value={options.repost?.comment ?? ''}
+            aria-label={t('repostComment')}
+            disabled={!options.repost?.url}
+            onChange={(event) =>
+              onChange({
+                ...options,
+                repost: options.repost
+                  ? { ...options.repost, comment: event.target.value }
+                  : null,
+              })
+            }
+          />
+        </label>
+      </div>
+    </OptionField>
   );
 }
 

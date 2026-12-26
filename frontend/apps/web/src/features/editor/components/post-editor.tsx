@@ -85,7 +85,7 @@ import {
 import { AutosaveIndicator } from './autosave-indicator';
 import { ChannelPicker } from './channel-picker';
 import { CollapsiblePreview } from './collapsible-preview';
-import { PostOptionsPanel } from './post-options-panel';
+import { PostOptionsPanel, RepostFields } from './post-options-panel';
 import { PostRewriteControls } from './post-rewrite-controls';
 import { PreviewPanel } from './preview-panel';
 import { TipTapEditor, type TipTapEditorHandle } from './tip-tap-editor';
@@ -254,6 +254,7 @@ export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorP
   const mediaRef = useRef<EditorMediaBlockHandle>(null);
   const rewriteUndoRef = useRef<{ html: string; doc: TiptapNode } | null>(null);
   const [canUndoRewrite, setCanUndoRewrite] = useState(false);
+  const [extrasOpen, setExtrasOpen] = useState(false);
   const capabilitiesQuery = useNetworkCapabilities();
   const { channels, isLoading: channelsLoading } = useWorkspaceChannels(workspaceId);
   const ordConnections = useOrdConnections(workspaceId, true);
@@ -915,30 +916,36 @@ export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorP
                 mediaRef.current?.openFilePicker('application/pdf,.pdf');
                 return;
               }
+              const revealExtra = (elementId: string) => {
+                setExtrasOpen(true);
+                window.requestAnimationFrame(() => {
+                  window.requestAnimationFrame(() => focusEditorSection(elementId));
+                });
+              };
               if (action === 'audio') {
                 mediaRef.current?.openFilePicker('audio/mpeg,audio/mp4,.mp3,.m4a');
                 if (hasVkChannel) {
-                  focusEditorSection('editor-vk-string-attachments-input');
+                  revealExtra('editor-vk-string-attachments-input');
                 }
                 return;
               }
               if (action === 'poll') {
-                focusEditorSection('editor-poll');
+                revealExtra('editor-poll');
                 return;
               }
               if (action === 'geo') {
-                focusEditorSection('editor-geo');
+                revealExtra('editor-geo');
                 return;
               }
               if (action === 'copyright') {
-                focusEditorSection('editor-copyright-url');
+                revealExtra('editor-copyright-url');
                 return;
               }
               if (action === 'firstComment') {
-                focusEditorSection('editor-first-comment');
+                revealExtra('editor-first-comment');
                 return;
               }
-              focusEditorSection('editor-vk-string-attachments-input');
+              revealExtra('editor-vk-string-attachments-input');
             }}
           />
 
@@ -957,28 +964,9 @@ export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorP
             }
           />
 
-          <VkStringAttachmentsField
-            visible={hasVkChannel}
-            value={draft.stringAttachments}
-            onChange={(stringAttachments) =>
-              setDraft((current) =>
-                current
-                  ? { ...current, stringAttachments, updatedAt: new Date().toISOString() }
-                  : current,
-              )
-            }
-          />
-
-          <PostOptionsPanel
-            part="task"
+          <RepostFields
             options={draft.options}
             networks={selectedNetworks}
-            isAd={draft.options.isAd}
-            adAutoDeleteEnabled={draft.options.ad.autoDeleteAfterPeriod !== false}
-            unpinAtError={unpinAtError}
-            onDeleteAfterManualChange={(manual) => {
-              deleteAfterManualRef.current = manual;
-            }}
             onChange={(options) =>
               setDraft((current) =>
                 current
@@ -987,6 +975,59 @@ export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorP
               )
             }
           />
+
+          <section
+            className="rounded-lg border border-border bg-card/40 p-3"
+            data-testid="editor-extra-attachments"
+          >
+            <button
+              type="button"
+              className="flex w-full items-center justify-between gap-2 text-left text-sm font-semibold"
+              aria-expanded={extrasOpen}
+              data-testid="editor-extra-attachments-toggle"
+              onClick={() => setExtrasOpen((value) => !value)}
+            >
+              <span className="min-w-0 text-left">{t('options.extraAttachments')}</span>
+              <span className="text-xs font-medium text-primary">
+                {extrasOpen ? t('options.extraAttachmentsHide') : t('options.extraAttachmentsShow')}
+              </span>
+            </button>
+            {extrasOpen ? (
+              <div className="mt-3 space-y-4">
+                <VkStringAttachmentsField
+                  visible={hasVkChannel}
+                  value={draft.stringAttachments}
+                  onChange={(stringAttachments) =>
+                    setDraft((current) =>
+                      current
+                        ? { ...current, stringAttachments, updatedAt: new Date().toISOString() }
+                        : current,
+                    )
+                  }
+                />
+
+                <PostOptionsPanel
+                  part="task"
+                  hideRepost
+                  options={draft.options}
+                  networks={selectedNetworks}
+                  isAd={draft.options.isAd}
+                  adAutoDeleteEnabled={draft.options.ad.autoDeleteAfterPeriod !== false}
+                  unpinAtError={unpinAtError}
+                  onDeleteAfterManualChange={(manual) => {
+                    deleteAfterManualRef.current = manual;
+                  }}
+                  onChange={(options) =>
+                    setDraft((current) =>
+                      current
+                        ? { ...current, options, updatedAt: new Date().toISOString() }
+                        : current,
+                    )
+                  }
+                />
+              </div>
+            ) : null}
+          </section>
 
           <ValidationPanel issues={issues} charCount={charCount} />
         </div>

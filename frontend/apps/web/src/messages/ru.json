@@ -823,7 +823,17 @@
       "rescheduleSuccess": "Время публикации обновлено",
       "rescheduleError": "Не удалось изменить время публикации",
       "cancel": "Отмена",
-      "scheduledAtInput": "Дата и время публикации"
+      "scheduledAtInput": "Дата и время публикации",
+      "media": "Вложения",
+      "mediaPhoto": "Фото",
+      "mediaVideo": "Видео",
+      "mediaDoc": "Документ",
+      "mediaAttachment": "Вложение",
+      "mediaExternal": "Внешняя ссылка",
+      "mediaFile": "Файл",
+      "mediaLoading": "Загрузка…",
+      "mediaUnavailable": "Файл недоступен",
+      "openPhoto": "Открыть фото {name}"
     },
     "batchHub": {
       "title": "Пакетная загрузка",
@@ -1203,6 +1213,9 @@
       "title": "Опции поста",
       "publishTitle": "Параметры публикации",
       "taskTitle": "Дополнительно",
+      "extraAttachments": "Дополнительные вложения и параметры",
+      "extraAttachmentsShow": "Показать",
+      "extraAttachmentsHide": "Скрыть",
       "titleField": "Название поста",
       "publishMode": "Режим публикации",
       "mode": {
