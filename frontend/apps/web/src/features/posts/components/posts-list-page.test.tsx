@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
@@ -20,6 +20,19 @@ vi.mock('@/shared/hooks/use-can', () => ({
 
 vi.mock('@/shared/ws/use-publication-updates', () => ({
   usePublicationUpdates: () => 'idle',
+}));
+
+vi.mock('@tanstack/react-virtual', () => ({
+  useVirtualizer: ({ count }: { count: number }) => ({
+    getTotalSize: () => count * 64,
+    getVirtualItems: () =>
+      Array.from({ length: count }, (_, index) => ({
+        index,
+        start: index * 64,
+        size: 64,
+        key: index,
+      })),
+  }),
 }));
 
 import { PostsListPage } from './posts-list-page';
@@ -56,5 +69,25 @@ describe('PostsListPage', () => {
     await waitFor(() => {
       expect(screen.getByTestId('posts-filter-status')).toHaveTextContent('Запланирован');
     });
+  });
+
+  it('shows the target community column for single and multi-channel posts', async () => {
+    renderWithProviders(<PostsListPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+
+    expect(await screen.findByTestId('posts-community-header')).toHaveTextContent('Сообщество');
+    expect(await screen.findByText('Акция недели')).toBeInTheDocument();
+
+    const singleRow = screen.getByText('Акция недели').closest('[data-testid="posts-row"]');
+    expect(singleRow).not.toBeNull();
+    const singleCommunity = within(singleRow as HTMLElement).getByTestId('posts-row-community');
+    expect(singleCommunity).toHaveTextContent('Posts — новости');
+    expect(singleCommunity).toHaveAttribute('title', 'Posts — новости');
+    expect(singleCommunity).not.toHaveTextContent('+');
+
+    const multiRow = screen.getByText('Утренний дайджест').closest('[data-testid="posts-row"]');
+    expect(multiRow).not.toBeNull();
+    const multiCommunity = within(multiRow as HTMLElement).getByTestId('posts-row-community');
+    expect(multiCommunity).toHaveTextContent('Posts — новости +1');
+    expect(multiCommunity).toHaveAttribute('title', 'Posts — новости, @posts_news');
   });
 });

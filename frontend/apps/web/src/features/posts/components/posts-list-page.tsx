@@ -1,7 +1,7 @@
 'use client';
 
 import { AdLabel } from './ad-label';
-import type { Post } from '@posts/api-client';
+import type { Channel, Post } from '@posts/api-client';
 import {
   Button,
   EmptyState,
@@ -116,11 +116,12 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
   });
 
   const posts = useMemo(() => listQuery.data?.items ?? [], [listQuery.data?.items]);
+  const channels = useMemo(() => channelsQuery.data?.items ?? [], [channelsQuery.data?.items]);
   const parentRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: posts.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 64,
+    estimateSize: () => 72,
     overscan: 8,
   });
 
@@ -290,7 +291,7 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
           }}
           options={[
             { value: 'all', label: t('filters.allChannels') },
-            ...(channelsQuery.data?.items ?? []).map((ch) => ({
+            ...channels.map((ch) => ({
               value: ch.id!,
               label: ch.title ?? ch.id!,
             })),
@@ -388,38 +389,55 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
             </span>
           </div>
 
-          <div
-            ref={parentRef}
-            className="h-[min(70vh,36rem)] overflow-auto rounded-md border border-border"
-            data-testid="posts-virtual-list"
-          >
+          <div className="overflow-hidden rounded-md border border-border">
             <div
-              style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}
+              className="flex items-center gap-3 border-b border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+              data-testid="posts-list-header"
             >
-              {virtualizer.getVirtualItems().map((row) => {
-                const post = posts[row.index]!;
-                return (
-                  <PostListRow
-                    key={post.id}
-                    post={post}
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      width: '100%',
-                      height: row.size,
-                      transform: `translateY(${row.start}px)`,
-                    }}
-                    selected={Boolean(post.id && selected.has(post.id))}
-                    onToggle={() => post.id && setSelected((s) => toggleSelection(s, post.id!))}
-                    onOpen={() =>
-                      post.id && router.push(`/app/${workspaceId}/posts/${post.id}`)
-                    }
-                    statusLabel={t(`status.${post.status ?? 'draft'}`)}
-                    untitled={t('untitled')}
-                  />
-                );
-              })}
+              <span className="w-4 shrink-0" aria-hidden />
+              <span className="min-w-0 flex-1">{t('columns.post')}</span>
+              <span
+                className="hidden w-[9.5rem] shrink-0 truncate sm:block"
+                data-testid="posts-community-header"
+              >
+                {t('community')}
+              </span>
+              <span className="shrink-0 text-right">{t('filters.status')}</span>
+            </div>
+            <div
+              ref={parentRef}
+              className="h-[min(70vh,36rem)] overflow-auto overflow-x-hidden"
+              data-testid="posts-virtual-list"
+            >
+              <div
+                style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}
+              >
+                {virtualizer.getVirtualItems().map((row) => {
+                  const post = posts[row.index]!;
+                  return (
+                    <PostListRow
+                      key={post.id}
+                      post={post}
+                      channels={channels}
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        height: row.size,
+                        transform: `translateY(${row.start}px)`,
+                      }}
+                      selected={Boolean(post.id && selected.has(post.id))}
+                      onToggle={() => post.id && setSelected((s) => toggleSelection(s, post.id!))}
+                      onOpen={() =>
+                        post.id && router.push(`/app/${workspaceId}/posts/${post.id}`)
+                      }
+                      statusLabel={t(`status.${post.status ?? 'draft'}`)}
+                      untitled={t('untitled')}
+                    />
+                  );
+                })}
+              </div>
             </div>
           </div>
 
@@ -493,6 +511,7 @@ function FilterSelect({ label, value, onChange, options, testId }: FilterSelectP
 
 type PostListRowProps = {
   post: Post;
+  channels: Channel[];
   selected: boolean;
   onToggle: () => void;
   onOpen: () => void;
@@ -501,8 +520,48 @@ type PostListRowProps = {
   style: CSSProperties;
 };
 
+export function targetChannelIds(post: Post): string[] {
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const variant of post.variants ?? []) {
+    const id = variant.channelId;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+  }
+  return ids;
+}
+
+export function resolveCommunityNames(channelIds: string[], channels: Channel[]): string[] {
+  const byId = new Map(
+    channels
+      .filter((channel) => channel.id)
+      .map((channel) => [
+        channel.id!,
+        channel.title?.trim() || channel.username?.trim() || channel.id!,
+      ]),
+  );
+  return channelIds
+    .map((id) => byId.get(id))
+    .filter((name): name is string => Boolean(name));
+}
+
+export function formatCommunityLabel(names: string[]): { label: string; title: string } {
+  if (names.length === 0) {
+    return { label: '', title: '' };
+  }
+  if (names.length === 1) {
+    return { label: names[0]!, title: names[0]! };
+  }
+  return {
+    label: `${names[0]} +${names.length - 1}`,
+    title: names.join(', '),
+  };
+}
+
 function PostListRow({
   post,
+  channels,
   selected,
   onToggle,
   onOpen,
@@ -510,10 +569,14 @@ function PostListRow({
   untitled,
   style,
 }: PostListRowProps) {
+  const communityNames = resolveCommunityNames(targetChannelIds(post), channels);
+  const community = formatCommunityLabel(communityNames);
+  const extraCommunities = Math.max(communityNames.length - 1, 0);
+
   return (
     <div
       style={style}
-      className="flex items-center gap-3 border-b border-border px-3 hover:bg-muted/40"
+      className="flex items-center gap-3 overflow-hidden border-b border-border px-3 hover:bg-muted/40"
       data-testid="posts-row"
       data-post-id={post.id}
     >
@@ -526,7 +589,7 @@ function PostListRow({
       />
       <button
         type="button"
-        className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={onOpen}
       >
         <div className="min-w-0 flex-1">
@@ -536,9 +599,26 @@ function PostListRow({
               ? format(new Date(post.scheduledAt), 'd MMM yyyy, HH:mm', { locale: ru })
               : '—'}
           </div>
+          <div
+            className="truncate text-xs text-muted-foreground sm:hidden"
+            title={community.title || undefined}
+            data-testid="posts-row-community-mobile"
+          >
+            {community.label}
+          </div>
         </div>
+        <span
+          className="hidden w-[9.5rem] min-w-0 shrink-0 items-center text-sm text-muted-foreground sm:flex"
+          title={community.title || undefined}
+          data-testid="posts-row-community"
+        >
+          {communityNames[0] ? <span className="truncate">{communityNames[0]}</span> : null}
+          {extraCommunities > 0 ? <span className="shrink-0">{` +${extraCommunities}`}</span> : null}
+        </span>
         <AdLabel ad={post.ad} />
-        <PostStatusBadge status={post.status ?? 'draft'} label={statusLabel} />
+        <span className="shrink-0 whitespace-nowrap">
+          <PostStatusBadge status={post.status ?? 'draft'} label={statusLabel} />
+        </span>
       </button>
     </div>
   );
