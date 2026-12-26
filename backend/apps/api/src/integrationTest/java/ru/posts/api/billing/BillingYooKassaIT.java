@@ -47,6 +47,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import ru.posts.api.auth.mail.LoggingAuthMailSender;
+import ru.posts.billing.BillingPaymentProcessor;
 import ru.posts.common.uuid.UuidV7;
 import ru.posts.persistence.entity.PaymentEntity;
 import ru.posts.persistence.entity.PromoCodeEntity;
@@ -150,7 +151,75 @@ class BillingYooKassaIT {
 
         yookassa.verify(postRequestedFor(urlPathEqualTo("/payments"))
                 .withRequestBody(notContaining("save_payment_method"))
-                .withRequestBody(containing(workspaceId.toString())));
+                .withRequestBody(containing(workspaceId.toString()))
+                .withRequestBody(containing("/billing/return?paymentId=" + paymentId))
+                .withRequestBody(containing("workspaceId=" + workspaceId)));
+    }
+
+    @Test
+    @DisplayName("GET payment returns the checkout row for the owner workspace")
+    void getPaymentById() throws Exception {
+        String providerPaymentId = "test-yoo-payment-get-0001";
+        stubCreatePayment(providerPaymentId, "500.00");
+        String token = registerVerifyLogin("bill-get-pay-" + UUID.randomUUID() + "@example.com", "Owner");
+        UUID workspaceId = firstWorkspaceId(token);
+
+        JsonNode body = readJson(mockMvc.perform(post("/api/v1/billing/checkout")
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .header("Idempotency-Key", "checkout-get-" + UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("workspaceId", workspaceId.toString(), "amountKopecks", 50_000))))
+                .andExpect(status().isOk())
+                .andReturn());
+        UUID paymentId = UUID.fromString(body.path("paymentId").asText());
+
+        mockMvc.perform(get("/api/v1/billing/payments/" + paymentId)
+                        .param("workspaceId", workspaceId.toString())
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(paymentId.toString()))
+                .andExpect(jsonPath("$.status").value("pending"));
+    }
+
+    @Test
+    @DisplayName("check payment credits wallet when YooKassa reports succeeded")
+    void checkPaymentCreditsWallet() throws Exception {
+        String providerPaymentId = "test-yoo-payment-check-0001";
+        stubCreatePayment(providerPaymentId, "500.00");
+        stubGetPayment(providerPaymentId, "succeeded", true, "pm-check-1", "500.00");
+
+        String token = registerVerifyLogin("bill-check-" + UUID.randomUUID() + "@example.com", "Owner");
+        UUID workspaceId = firstWorkspaceId(token);
+        JsonNode body = readJson(mockMvc.perform(post("/api/v1/billing/checkout")
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .header("Idempotency-Key", "idem-" + providerPaymentId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("workspaceId", workspaceId.toString(), "amountKopecks", 50_000))))
+                .andExpect(status().isOk())
+                .andReturn());
+        UUID paymentId = UUID.fromString(body.path("paymentId").asText());
+
+        mockMvc.perform(post("/api/v1/billing/payments/" + paymentId + "/check")
+                        .param("workspaceId", workspaceId.toString())
+                        .with(csrf())
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("succeeded"));
+
+        assertThat(walletLedgerService.getOrCreate(workspaceId).balanceKopecks())
+                .isEqualTo(50_000L);
+        mockMvc.perform(post("/api/v1/billing/payments/" + paymentId + "/check")
+                        .param("workspaceId", workspaceId.toString())
+                        .with(csrf())
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("succeeded"));
+        assertThat(walletLedgerService.getOrCreate(workspaceId).balanceKopecks())
+                .isEqualTo(50_000L);
     }
 
     @Test
@@ -158,7 +227,7 @@ class BillingYooKassaIT {
     void webhookCreditsWallet() throws Exception {
         String providerPaymentId = "test-yoo-payment-be12-success";
         stubCreatePayment(providerPaymentId, "500.00");
-        stubGetPayment(providerPaymentId, "succeeded", true, "pm-saved-1");
+        stubGetPayment(providerPaymentId, "succeeded", true, "pm-saved-1", "500.00");
 
         String token = registerVerifyLogin("bill-wh-ok-" + UUID.randomUUID() + "@example.com", "Owner");
         UUID workspaceId = firstWorkspaceId(token);
@@ -189,7 +258,7 @@ class BillingYooKassaIT {
     void duplicateWebhookIdempotent() throws Exception {
         String providerPaymentId = "test-yoo-payment-be12-dup";
         stubCreatePayment(providerPaymentId, "500.00");
-        stubGetPayment(providerPaymentId, "succeeded", true, "pm-dup");
+        stubGetPayment(providerPaymentId, "succeeded", true, "pm-dup", "500.00");
 
         String token = registerVerifyLogin("bill-wh-dup-" + UUID.randomUUID() + "@example.com", "Owner");
         UUID workspaceId = firstWorkspaceId(token);
@@ -221,7 +290,7 @@ class BillingYooKassaIT {
     void concurrentWebhooksSingleActivation() throws Exception {
         String providerPaymentId = "test-yoo-payment-be12-race";
         stubCreatePayment(providerPaymentId, "500.00");
-        stubGetPayment(providerPaymentId, "succeeded", true, "pm-race");
+        stubGetPayment(providerPaymentId, "succeeded", true, "pm-race", "500.00");
 
         String token = registerVerifyLogin("bill-wh-race-" + UUID.randomUUID() + "@example.com", "Owner");
         UUID workspaceId = firstWorkspaceId(token);
@@ -275,7 +344,7 @@ class BillingYooKassaIT {
     void paymentCanceledLeavesPlan() throws Exception {
         String providerPaymentId = "test-yoo-payment-be12-cancel";
         stubCreatePayment(providerPaymentId, "390.00");
-        stubGetPayment(providerPaymentId, "canceled", false, null);
+        stubGetPayment(providerPaymentId, "canceled", false, null, "390.00");
 
         String token = registerVerifyLogin("bill-wh-cancel-" + UUID.randomUUID() + "@example.com", "Owner");
         UUID workspaceId = firstWorkspaceId(token);
@@ -299,6 +368,164 @@ class BillingYooKassaIT {
         WorkspaceEntity after = workspaceRepository.findById(workspaceId).orElseThrow();
         assertThat(after.getPlanId()).isEqualTo(planBefore);
         assertThat(after.getBillingStatus()).isEqualTo(statusBefore);
+    }
+
+    @Test
+    @DisplayName("waiting_for_capture with paid=true does not credit wallet")
+    void waitingForCaptureDoesNotCredit() throws Exception {
+        String providerPaymentId = "test-yoo-payment-be12-capture";
+        stubCreatePayment(providerPaymentId, "500.00");
+        stubGetPayment(providerPaymentId, "waiting_for_capture", true, null, "500.00");
+
+        String token = registerVerifyLogin("bill-wh-capture-" + UUID.randomUUID() + "@example.com", "Owner");
+        UUID workspaceId = firstWorkspaceId(token);
+        checkoutTopup(token, workspaceId, providerPaymentId, 50_000);
+
+        mockMvc.perform(post("/webhooks/yookassa")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(webhookPayload("payment.succeeded", providerPaymentId, "500.00")))
+                .andExpect(status().isOk());
+
+        Awaitility.await().atMost(10, TimeUnit.SECONDS).untilAsserted(() -> assertThat(paymentRepository
+                        .findByProviderPaymentId(providerPaymentId)
+                        .orElseThrow()
+                        .getStatus())
+                .isEqualTo("pending"));
+        assertThat(walletLedgerService.getOrCreate(workspaceId).balanceKopecks())
+                .isEqualTo(0L);
+    }
+
+    @Test
+    @DisplayName("amount mismatch does not credit wallet")
+    void amountMismatchDoesNotCredit() throws Exception {
+        String providerPaymentId = "test-yoo-payment-be12-amount";
+        stubCreatePayment(providerPaymentId, "500.00");
+        stubGetPayment(providerPaymentId, "succeeded", true, null, "100.00");
+
+        String token = registerVerifyLogin("bill-wh-amount-" + UUID.randomUUID() + "@example.com", "Owner");
+        UUID workspaceId = firstWorkspaceId(token);
+        checkoutTopup(token, workspaceId, providerPaymentId, 50_000);
+
+        mockMvc.perform(post("/webhooks/yookassa")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(webhookPayload("payment.succeeded", providerPaymentId, "500.00")))
+                .andExpect(status().isOk());
+
+        Awaitility.await().atMost(10, TimeUnit.SECONDS).untilAsserted(() -> assertThat(paymentRepository
+                        .findByProviderPaymentId(providerPaymentId)
+                        .orElseThrow()
+                        .getStatus())
+                .isEqualTo("pending"));
+        assertThat(walletLedgerService.getOrCreate(workspaceId).balanceKopecks())
+                .isEqualTo(0L);
+    }
+
+    @Test
+    @DisplayName("succeeded payment without ledger is credited by webhook")
+    void succeededWithoutLedgerIsCredited() throws Exception {
+        String providerPaymentId = "test-yoo-payment-be12-noleger";
+        stubCreatePayment(providerPaymentId, "500.00");
+        stubGetPayment(providerPaymentId, "succeeded", true, null, "500.00");
+
+        String token = registerVerifyLogin("bill-wh-noleger-" + UUID.randomUUID() + "@example.com", "Owner");
+        UUID workspaceId = firstWorkspaceId(token);
+        checkoutTopup(token, workspaceId, providerPaymentId, 50_000);
+
+        PaymentEntity payment =
+                paymentRepository.findByProviderPaymentId(providerPaymentId).orElseThrow();
+        payment.setStatus("succeeded");
+        paymentRepository.save(payment);
+
+        mockMvc.perform(post("/webhooks/yookassa")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(webhookPayload("payment.succeeded", providerPaymentId, "500.00")))
+                .andExpect(status().isOk());
+
+        Awaitility.await().atMost(10, TimeUnit.SECONDS).untilAsserted(() -> assertThat(
+                        walletLedgerService.getOrCreate(workspaceId).balanceKopecks())
+                .isEqualTo(50_000L));
+    }
+
+    @Test
+    @DisplayName("manual payment check credits succeeded payment for owner workspace")
+    void manualCheckCreditsOwnedPayment() throws Exception {
+        String providerPaymentId = "test-yoo-payment-be12-check";
+        stubCreatePayment(providerPaymentId, "500.00");
+        stubGetPayment(providerPaymentId, "succeeded", true, null, "500.00");
+
+        String token = registerVerifyLogin("bill-check-" + UUID.randomUUID() + "@example.com", "Owner");
+        UUID workspaceId = firstWorkspaceId(token);
+        checkoutTopup(token, workspaceId, providerPaymentId, 50_000);
+        UUID paymentId = paymentRepository
+                .findByProviderPaymentId(providerPaymentId)
+                .orElseThrow()
+                .getId();
+
+        mockMvc.perform(post("/api/v1/billing/payments/" + paymentId + "/check")
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .param("workspaceId", workspaceId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("succeeded"))
+                .andExpect(jsonPath("$.credited").value(true))
+                .andExpect(jsonPath("$.balanceKopecks").value(50_000));
+    }
+
+    @Test
+    @DisplayName("manual payment check hides foreign workspace payment")
+    void manualCheckForeignPaymentNotFound() throws Exception {
+        String providerPaymentId = "test-yoo-payment-be12-foreign";
+        stubCreatePayment(providerPaymentId, "500.00");
+        stubGetPayment(providerPaymentId, "succeeded", true, null, "500.00");
+
+        String owner = registerVerifyLogin("bill-check-owner-" + UUID.randomUUID() + "@example.com", "Owner");
+        UUID ownerWs = firstWorkspaceId(owner);
+        checkoutTopup(owner, ownerWs, providerPaymentId, 50_000);
+        UUID paymentId = paymentRepository
+                .findByProviderPaymentId(providerPaymentId)
+                .orElseThrow()
+                .getId();
+
+        String stranger = registerVerifyLogin("bill-check-stranger-" + UUID.randomUUID() + "@example.com", "Other");
+        UUID strangerWs = firstWorkspaceId(stranger);
+
+        mockMvc.perform(post("/api/v1/billing/payments/" + paymentId + "/check")
+                        .with(csrf())
+                        .header("Authorization", bearer(stranger))
+                        .param("workspaceId", strangerWs.toString()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/v1/billing/payments/" + paymentId + "/check")
+                        .with(csrf())
+                        .header("Authorization", bearer(stranger))
+                        .param("workspaceId", ownerWs.toString()))
+                .andExpect(status().isNotFound());
+        assertThat(walletLedgerService.getOrCreate(ownerWs).balanceKopecks()).isEqualTo(0L);
+    }
+
+    @Test
+    @DisplayName("manual payment check records cancellation")
+    void manualCheckCancelsPayment() throws Exception {
+        String providerPaymentId = "test-yoo-payment-be12-check-cancel";
+        stubCreatePayment(providerPaymentId, "500.00");
+        stubGetPayment(providerPaymentId, "canceled", false, null, "500.00");
+
+        String token = registerVerifyLogin("bill-check-cancel-" + UUID.randomUUID() + "@example.com", "Owner");
+        UUID workspaceId = firstWorkspaceId(token);
+        checkoutTopup(token, workspaceId, providerPaymentId, 50_000);
+        UUID paymentId = paymentRepository
+                .findByProviderPaymentId(providerPaymentId)
+                .orElseThrow()
+                .getId();
+
+        mockMvc.perform(post("/api/v1/billing/payments/" + paymentId + "/check")
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .param("workspaceId", workspaceId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("cancelled"))
+                .andExpect(jsonPath("$.credited").value(false));
+        assertThat(walletLedgerService.getOrCreate(workspaceId).balanceKopecks())
+                .isEqualTo(0L);
     }
 
     @Test
@@ -415,7 +642,7 @@ class BillingYooKassaIT {
                                         .formatted(paymentId, amount, paymentId))));
     }
 
-    private void stubGetPayment(String paymentId, String status, boolean paid, String paymentMethodId) {
+    private void stubGetPayment(String paymentId, String status, boolean paid, String paymentMethodId, String amount) {
         String paymentMethodJson = paymentMethodId == null
                 ? "null"
                 : "{\"type\":\"bank_card\",\"id\":\"%s\",\"saved\":true}".formatted(paymentMethodId);
@@ -428,12 +655,12 @@ class BillingYooKassaIT {
                                   "id": "%s",
                                   "status": "%s",
                                   "paid": %s,
-                                  "amount": {"value": "990.00", "currency": "RUB"},
+                                  "amount": {"value": "%s", "currency": "RUB"},
                                   "payment_method": %s,
                                   "metadata": {}
                                 }
                                 """
-                                        .formatted(paymentId, status, paid, paymentMethodJson))));
+                                        .formatted(paymentId, status, paid, amount, paymentMethodJson))));
     }
 
     private static String webhookPayload(String event, String paymentId) {

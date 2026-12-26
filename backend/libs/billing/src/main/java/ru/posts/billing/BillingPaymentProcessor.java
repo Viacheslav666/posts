@@ -1,4 +1,4 @@
-package ru.posts.api.billing;
+package ru.posts.billing;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -20,6 +20,7 @@ import ru.posts.persistence.entity.PlanEntity;
 import ru.posts.persistence.entity.PromoRedemptionEntity;
 import ru.posts.persistence.entity.SubscriptionEntity;
 import ru.posts.persistence.entity.WorkspaceEntity;
+import ru.posts.persistence.jdbc.WalletLedgerJdbc;
 import ru.posts.persistence.repository.AutopaySettingsRepository;
 import ru.posts.persistence.repository.InvoiceRepository;
 import ru.posts.persistence.repository.PaymentRepository;
@@ -29,7 +30,13 @@ import ru.posts.persistence.repository.PromoRedemptionRepository;
 import ru.posts.persistence.repository.SubscriptionRepository;
 import ru.posts.persistence.repository.WorkspaceRepository;
 import ru.posts.yookassa.PaymentResponse;
+import ru.posts.yookassa.YooKassaException;
+import ru.posts.yookassa.YooKassaProperties;
 
+/**
+ * Single idempotent settlement path for YooKassa payments: webhook, autopay, reconcile job, and
+ * manual check all credit the wallet through this service.
+ */
 @Service
 @Profile("!openapi")
 public class BillingPaymentProcessor {
@@ -45,8 +52,9 @@ public class BillingPaymentProcessor {
     private final PromoRedemptionRepository promoRedemptionRepository;
     private final AutopaySettingsRepository autopaySettingsRepository;
     private final BillingFreezeService freezeService;
-    private final WalletLedgerService walletLedgerService;
-    private final BillingProperties billingProperties;
+    private final WalletLedgerJdbc walletLedgerJdbc;
+    private final BillingSettlementProperties billingProperties;
+    private final YooKassaProperties yooKassaProperties;
 
     public BillingPaymentProcessor(
             PaymentRepository paymentRepository,
@@ -58,8 +66,9 @@ public class BillingPaymentProcessor {
             PromoRedemptionRepository promoRedemptionRepository,
             AutopaySettingsRepository autopaySettingsRepository,
             BillingFreezeService freezeService,
-            WalletLedgerService walletLedgerService,
-            BillingProperties billingProperties) {
+            WalletLedgerJdbc walletLedgerJdbc,
+            BillingSettlementProperties billingProperties,
+            YooKassaProperties yooKassaProperties) {
         this.paymentRepository = paymentRepository;
         this.subscriptionRepository = subscriptionRepository;
         this.workspaceRepository = workspaceRepository;
@@ -69,18 +78,18 @@ public class BillingPaymentProcessor {
         this.promoRedemptionRepository = promoRedemptionRepository;
         this.autopaySettingsRepository = autopaySettingsRepository;
         this.freezeService = freezeService;
-        this.walletLedgerService = walletLedgerService;
+        this.walletLedgerJdbc = walletLedgerJdbc;
         this.billingProperties = billingProperties;
+        this.yooKassaProperties = yooKassaProperties;
     }
 
     @Transactional
     public void onPaymentSucceeded(PaymentResponse verified) {
+        PaymentChecks.requireSucceededAndPaid(verified);
         PaymentEntity payment = paymentRepository
                 .findByProviderPaymentId(verified.id())
                 .orElseGet(() -> createPaymentFromProvider(verified));
-        if ("succeeded".equals(payment.getStatus())) {
-            return;
-        }
+        PaymentChecks.requireMatchesStoredPayment(payment, verified, yooKassaProperties.shopId());
 
         WorkspaceEntity workspace =
                 workspaceRepository.findByIdForUpdate(payment.getWorkspaceId()).orElse(null);
@@ -90,7 +99,11 @@ public class BillingPaymentProcessor {
         }
 
         payment = paymentRepository.findById(payment.getId()).orElse(payment);
-        if ("succeeded".equals(payment.getStatus())) {
+        PaymentChecks.requireMatchesStoredPayment(payment, verified, yooKassaProperties.shopId());
+
+        boolean alreadySucceeded = "succeeded".equals(payment.getStatus());
+        if (alreadySucceeded) {
+            recoverSucceededSideEffects(payment, workspace, verified);
             return;
         }
 
@@ -101,7 +114,6 @@ public class BillingPaymentProcessor {
         }
         String paymentMethodId = null;
         String cardMask = null;
-        // A payment_method id with saved=false/absent cannot be charged again. Ignore it.
         if (reusablePaymentMethod(verified)) {
             paymentMethodId = verified.paymentMethod().id();
             Map<String, Object> metadata =
@@ -134,7 +146,6 @@ public class BillingPaymentProcessor {
             return;
         }
 
-        // Legacy subscription activation
         PlanEntity plan = resolvePlan(payment, verified);
         if (plan == null) {
             log.warn("Payment {} succeeded but plan unresolved", payment.getId());
@@ -178,7 +189,6 @@ public class BillingPaymentProcessor {
         redeemPromoIfNeeded(payment, workspace.getId());
         ensureInvoice(payment, "Subscription payment");
 
-        // Migration path: when flipping to balance model via feature flag, leftover period credited separately.
         if (billingProperties.isBalanceModel() && !"balance".equals(workspace.getBillingModel())) {
             workspace.setBillingModel("balance");
             workspaceRepository.save(workspace);
@@ -187,6 +197,12 @@ public class BillingPaymentProcessor {
 
     @Transactional
     public void onPaymentCanceled(PaymentResponse verified) {
+        if (verified == null || verified.id() == null) {
+            return;
+        }
+        if (PaymentChecks.isSucceededAndPaid(verified)) {
+            throw new YooKassaException("Refusing to cancel a succeeded payment: " + verified.id());
+        }
         paymentRepository.findByProviderPaymentId(verified.id()).ifPresent(payment -> {
             if ("succeeded".equals(payment.getStatus()) || "cancelled".equals(payment.getStatus())) {
                 return;
@@ -212,16 +228,46 @@ public class BillingPaymentProcessor {
         paymentRepository.save(payment);
 
         long kopecks = refundAmount != null ? MoneyKopecks.toKopecks(refundAmount) : payment.getAmountKopecks();
-        var wallet = walletLedgerService.getOrCreate(payment.getWorkspaceId());
+        var wallet = walletLedgerJdbc
+                .find(payment.getWorkspaceId())
+                .orElseGet(() -> walletLedgerJdbc.lockOrCreate(payment.getWorkspaceId()));
         long debit = Math.min(kopecks, Math.max(0L, wallet.balanceKopecks()));
         if (debit > 0) {
-            walletLedgerService.debit(
+            walletLedgerJdbc.debit(
                     payment.getWorkspaceId(),
                     debit,
                     "refund",
                     "refund:" + payment.getId(),
                     payment.getId(),
                     "YooKassa refund");
+        }
+    }
+
+    public boolean hasWalletCredit(UUID paymentId) {
+        return walletLedgerJdbc.hasPaymentCredit(paymentId);
+    }
+
+    private void recoverSucceededSideEffects(
+            PaymentEntity payment, WorkspaceEntity workspace, PaymentResponse verified) {
+        creditWallet(payment);
+        if (reusablePaymentMethod(verified)) {
+            savePaymentMethod(
+                    workspace.getId(),
+                    verified.paymentMethod().id(),
+                    verified.paymentMethod().type(),
+                    payment.getId());
+        }
+        String purpose = payment.getPurpose() == null ? "subscription" : payment.getPurpose();
+        boolean balanceTopup = "topup".equals(purpose) || "autopay".equals(purpose) || "invoice".equals(purpose);
+        if (balanceTopup || "balance".equalsIgnoreCase(workspace.getBillingModel())) {
+            workspace.setBillingStatus("active");
+            workspace.setUpdatedAt(Instant.now());
+            workspaceRepository.save(workspace);
+            freezeService.unfreeze(workspace.getId());
+            redeemPromoIfNeeded(payment, workspace.getId());
+            ensureInvoice(payment, balanceTopup ? "Balance top-up" : "Payment");
+        } else {
+            ensureInvoice(payment, "Subscription payment");
         }
     }
 
@@ -232,12 +278,12 @@ public class BillingPaymentProcessor {
         if (kopecks <= 0) {
             return;
         }
-        walletLedgerService.credit(
+        walletLedgerJdbc.credit(
                 payment.getWorkspaceId(),
                 kopecks,
                 "payment",
                 false,
-                "payment:" + payment.getId() + ":credit",
+                WalletLedgerJdbc.paymentCreditKey(payment.getId()),
                 payment.getId(),
                 "YooKassa " + (payment.getPurpose() == null ? "payment" : payment.getPurpose()));
     }
@@ -277,10 +323,7 @@ public class BillingPaymentProcessor {
         PaymentEntity payment = new PaymentEntity();
         payment.setId(UuidV7.generate());
         Map<String, String> meta = verified.metadata() == null ? Map.of() : verified.metadata();
-        UUID workspaceId = parseUuid(meta.get("workspaceId"));
-        if (workspaceId == null) {
-            workspaceId = parseUuid(meta.get("workspace_id"));
-        }
+        UUID workspaceId = PaymentChecks.workspaceFromMetadata(meta);
         if (workspaceId == null) {
             throw new IllegalStateException("YooKassa payment missing workspace metadata: " + verified.id());
         }
@@ -298,7 +341,7 @@ public class BillingPaymentProcessor {
         payment.setPurpose(meta.getOrDefault("purpose", "subscription"));
         payment.setBillingPeriod(meta.getOrDefault("period", meta.get("billingPeriod")));
         payment.setPromoCode(meta.get("promoCode"));
-        UUID planId = parseUuid(meta.get("planId"));
+        UUID planId = PaymentChecks.parseUuid(meta.get("planId"));
         if (planId != null) {
             payment.setPlanId(planId);
         } else {
@@ -376,16 +419,5 @@ public class BillingPaymentProcessor {
             return zdt.plusYears(1).toInstant();
         }
         return zdt.plusMonths(1).toInstant();
-    }
-
-    private static UUID parseUuid(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        try {
-            return UUID.fromString(raw);
-        } catch (IllegalArgumentException ex) {
-            return null;
-        }
     }
 }

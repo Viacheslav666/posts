@@ -1,22 +1,10 @@
+import { Clapperboard, FileText } from 'lucide-react';
 import type { ButtonHTMLAttributes } from 'react';
 import { forwardRef } from 'react';
 
 import { cn } from '../lib/utils';
 
 import { NetworkIcon, type SocialNetwork } from './network-icon';
-
-const STATUS_ACCENT: Record<string, string> = {
-  draft: 'border-l-[hsl(var(--status-draft))]',
-  scheduled: 'border-l-[hsl(var(--status-scheduled))]',
-  publishing: 'border-l-[hsl(var(--status-publishing))]',
-  published: 'border-l-[hsl(var(--status-published))]',
-  failed: 'border-l-[hsl(var(--status-failed))]',
-  paused: 'border-l-[hsl(var(--status-paused))]',
-  review: 'border-l-[hsl(var(--status-review))]',
-  partially_published: 'border-l-[hsl(var(--status-publishing))]',
-  pending_approval: 'border-l-[hsl(var(--status-review))]',
-  archived: 'border-l-[hsl(var(--status-draft))]',
-};
 
 const STATUS_DOT: Record<string, string> = {
   draft: 'bg-[hsl(var(--status-draft))]',
@@ -58,6 +46,7 @@ export type CalendarEventCardProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   contentKind?: 'post' | 'story';
   selected?: boolean;
   badge?: React.ReactNode;
+  storyLabel?: string;
 };
 
 export const CalendarEventCard = forwardRef<HTMLButtonElement, CalendarEventCardProps>(
@@ -71,18 +60,19 @@ export const CalendarEventCard = forwardRef<HTMLButtonElement, CalendarEventCard
       contentKind = 'post',
       selected = false,
       badge,
+      storyLabel = 'История',
       className,
       type = 'button',
       ...props
     },
     ref,
   ) {
-    const accent = STATUS_ACCENT[status] ?? STATUS_ACCENT.draft;
     const dot = STATUS_DOT[status] ?? STATUS_DOT.draft;
     const icons = networks
       .map(toSocialNetwork)
       .filter((n): n is SocialNetwork => n !== null);
     const isStory = contentKind === 'story';
+    const KindIcon = isStory ? Clapperboard : FileText;
 
     return (
       <button
@@ -94,22 +84,31 @@ export const CalendarEventCard = forwardRef<HTMLButtonElement, CalendarEventCard
         className={cn(
           'flex w-full flex-col gap-0.5 rounded-md border border-border border-l-4 bg-background px-2 py-1.5 text-left text-xs shadow-sm transition-colors',
           'hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          accent,
-          isStory && 'bg-violet-500/5',
+          isStory
+            ? 'border-l-indigo-500 bg-indigo-500/10'
+            : 'border-l-emerald-500 bg-emerald-500/5',
           selected && 'ring-2 ring-ring',
           className,
         )}
         {...props}
       >
         <span className="flex items-center gap-1.5">
+          <KindIcon
+            className={cn(
+              'h-3 w-3 shrink-0',
+              isStory ? 'text-indigo-600 dark:text-indigo-300' : 'text-emerald-600 dark:text-emerald-300',
+            )}
+            aria-hidden
+            data-testid={isStory ? 'calendar-story-icon' : 'calendar-post-icon'}
+          />
           <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', dot)} aria-hidden />
           <span className="font-medium tabular-nums text-muted-foreground">{time}</span>
           {isStory ? (
             <span
-              className="rounded bg-violet-500/15 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-violet-700 dark:text-violet-300"
+              className="rounded bg-indigo-500/15 px-1 py-0.5 text-[9px] font-semibold tracking-wide text-indigo-700 dark:text-indigo-300"
               data-testid="calendar-story-badge"
             >
-              Story
+              {storyLabel}
             </span>
           ) : null}
           {icons.length > 0 ? (

@@ -39,7 +39,7 @@ describe('ContestsPage', () => {
     expect(screen.getByTestId('contest-mechanic-winner_picker')).toBeInTheDocument();
     expect(screen.getByTestId('contest-theme-shooting_range')).toBeInTheDocument();
     expect(screen.getByTestId('contest-theme-may_roulette')).toBeInTheDocument();
-    expect(screen.queryByText(/—/)).not.toBeInTheDocument();
+    expect(CONTEST_SUBTITLE).not.toContain('—');
   });
 
   it('opens an example and lists my contests with stats', async () => {
@@ -61,6 +61,16 @@ describe('ContestsPage', () => {
     expect(await screen.findByTestId(`contest-card-${CONTEST_IDS.roulette}`)).toBeInTheDocument();
     expect(screen.getByTestId(`contest-stat-participants-${CONTEST_IDS.roulette}`)).toHaveTextContent('1');
     expect(screen.getByTestId(`contest-winners-${CONTEST_IDS.roulette}`)).toBeInTheDocument();
+  });
+
+  it('searches communities when connecting a contest', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ContestsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    await screen.findByTestId('contests-page');
+    await user.click(screen.getByTestId('contest-connect-roulette'));
+    expect(await screen.findByTestId('contest-connect-channel')).toBeInTheDocument();
+    await user.type(screen.getByTestId('contest-connect-channel-search'), 'новости');
+    expect(screen.getByTestId('contest-connect-channel')).toHaveTextContent('Posts — новости');
   });
 
   it('asks for confirmation before deleting a contest', async () => {

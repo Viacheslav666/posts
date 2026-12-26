@@ -1,6 +1,5 @@
 'use client';
 
-import type { Channel } from '@posts/api-client';
 import {
   Button,
   Dialog,
@@ -32,6 +31,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
+import { CommunityPicker } from '@/components/channels/community-picker';
 import { listChannels } from '@/features/channels/api/channels-api';
 import { queryKeys } from '@/shared/api-client';
 import { useCan } from '@/shared/hooks/use-can';
@@ -227,21 +227,13 @@ export function AutopubModulesPage({ workspaceId }: ModulesPageProps) {
               {vkChannels.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Сначала подключите сообщество VK в разделе Группы.</p>
               ) : (
-                vkChannels.map((channel: Channel) => (
-                  <label key={channel.id} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={selectedChannels.includes(channel.id ?? '')}
-                      onChange={(event) => {
-                        const id = channel.id ?? '';
-                        setSelectedChannels((current) =>
-                          event.target.checked ? [...current, id] : current.filter((item) => item !== id),
-                        );
-                      }}
-                    />
-                    {channel.title}
-                  </label>
-                ))
+                <CommunityPicker
+                  mode="multiple"
+                  communities={vkChannels}
+                  value={selectedChannels}
+                  onChange={setSelectedChannels}
+                  testId="autopub-community-picker"
+                />
               )}
             </fieldset>
             <label className="block space-y-1 text-sm">

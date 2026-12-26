@@ -256,13 +256,31 @@ public class VkToolsServiceImpl implements VkToolsService {
         }
         try {
             VkToolsTokenResolver.Token token = tokens.requireWorkspaceToken(workspaceId);
-            JsonNode response = vk.call(
-                    token.accessToken(),
-                    token.rateKey(),
-                    "groups.get",
-                    Map.of("extended", "1", "filter", "admin", "count", "1000"));
-            JsonNode groups = itemsNode(response);
-            if (groups.isArray()) {
+            int offset = 0;
+            int reportedTotal = Integer.MAX_VALUE;
+            while (items.size() < 10_000 && offset < reportedTotal) {
+                JsonNode response = vk.call(
+                        token.accessToken(),
+                        token.rateKey(),
+                        "groups.get",
+                        Map.of(
+                                "extended",
+                                "1",
+                                "filter",
+                                "admin",
+                                "count",
+                                "1000",
+                                "offset",
+                                Integer.toString(offset)));
+                Integer count = countOf(response);
+                if (count != null && count > 0) {
+                    reportedTotal = count;
+                }
+                JsonNode groups = itemsNode(response);
+                int itemCount = groups.isArray() ? groups.size() : 0;
+                if (itemCount == 0) {
+                    break;
+                }
                 for (JsonNode group : groups) {
                     String id = "-" + group.path("id").asText();
                     boolean known = items.stream().anyMatch(item -> id.equals(item.id()));
@@ -275,6 +293,16 @@ public class VkToolsServiceImpl implements VkToolsService {
                             : "https://vk.com/" + screen;
                     items.add(new VkToolsDtos.GroupExportItem(
                             id, group.path("name").asText("Группа"), screen, url, "admin"));
+                    if (items.size() >= 10_000) {
+                        break;
+                    }
+                }
+                offset += 1000;
+                if (itemCount < 1000) {
+                    break;
+                }
+                if (reportedTotal <= offset) {
+                    reportedTotal = 10_000;
                 }
             }
         } catch (ApiException ex) {

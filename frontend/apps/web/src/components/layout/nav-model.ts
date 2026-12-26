@@ -10,7 +10,6 @@ export type NavIcon =
   | 'calendar'
   | 'inbox'
   | 'messenger'
-  | 'create-story'
   | 'posts'
   | 'clips'
   | 'stories'
@@ -178,52 +177,6 @@ export function buildNav(workspaceId: string): NavItem[] {
       synonyms: ['диалоги', 'сообщения', 'messenger', 'сообщения сообществ', 'инбокс'],
     },
     {
-      id: 'create-story',
-      label: 'Создать историю',
-      href: path(workspaceId, '/stories/new'),
-      priority: 'p0',
-      icon: 'create-story',
-      permission: 'posts.view',
-      synonyms: ['новая история', 'сторис'],
-      children: [
-        {
-          id: 'story-now',
-          label: 'История сейчас',
-          href: path(workspaceId, '/stories/new'),
-          permission: 'posts.create',
-          synonyms: ['опубликовать историю'],
-        },
-        {
-          id: 'story-schedule',
-          label: 'Запланировать историю',
-          href: path(workspaceId, '/stories/new'),
-          permission: 'posts.schedule',
-          synonyms: ['отложить историю'],
-        },
-        {
-          id: 'story-drafts',
-          label: 'Черновики',
-          href: `${stories}?status=draft`,
-          permission: 'posts.view',
-          synonyms: ['черновики историй'],
-        },
-        {
-          id: 'story-templates',
-          label: 'Шаблоны',
-          href: soon(workspaceId, 'story-templates'),
-          permission: 'posts.view',
-          synonyms: ['шаблон истории'],
-        },
-        {
-          id: 'story-history',
-          label: 'История публикаций',
-          href: `${stories}?status=published`,
-          permission: 'posts.view',
-          synonyms: ['опубликованные истории'],
-        },
-      ],
-    },
-    {
       id: 'posts',
       label: 'Посты',
       href: posts,
@@ -300,8 +253,29 @@ export function buildNav(workspaceId: string): NavItem[] {
       priority: 'p0',
       icon: 'stories',
       permission: 'posts.view',
-      synonyms: ['stories', 'сторис'],
+      synonyms: ['stories', 'сторис', 'создать историю', 'новая история'],
       children: [
+        {
+          id: 'stories-create',
+          label: 'Создать историю',
+          href: path(workspaceId, '/stories/new'),
+          permission: 'posts.create',
+          synonyms: ['новая история', 'опубликовать историю'],
+        },
+        {
+          id: 'story-now',
+          label: 'История сейчас',
+          href: path(workspaceId, '/stories/new'),
+          permission: 'posts.create',
+          synonyms: ['опубликовать историю'],
+        },
+        {
+          id: 'story-schedule',
+          label: 'Запланировать историю',
+          href: path(workspaceId, '/stories/new'),
+          permission: 'posts.schedule',
+          synonyms: ['отложить историю'],
+        },
         { id: 'stories-all', label: 'Все истории', href: stories, permission: 'posts.view' },
         {
           id: 'stories-scheduled',
@@ -314,9 +288,23 @@ export function buildNav(workspaceId: string): NavItem[] {
           label: 'Опубликованные',
           href: `${stories}?status=published`,
           permission: 'posts.view',
+          synonyms: ['опубликованные истории', 'история публикаций'],
         },
-        { id: 'stories-drafts', label: 'Черновики', href: `${stories}?status=draft`, permission: 'posts.view' },
+        {
+          id: 'stories-drafts',
+          label: 'Черновики',
+          href: `${stories}?status=draft`,
+          permission: 'posts.view',
+          synonyms: ['черновики историй'],
+        },
         { id: 'stories-failed', label: 'Ошибки публикации', href: `${stories}?status=failed`, permission: 'posts.view' },
+        {
+          id: 'story-templates',
+          label: 'Шаблоны',
+          href: soon(workspaceId, 'story-templates'),
+          permission: 'posts.view',
+          synonyms: ['шаблон истории'],
+        },
       ],
     },
     {
@@ -894,6 +882,102 @@ export function requestOpenCommandPalette(): void {
 
 export function requestCreateWorkspace(): void {
   window.dispatchEvent(new Event(OPEN_CREATE_WORKSPACE_EVENT));
+}
+
+export type NavLocation = {
+  pathname: string;
+  search?: string;
+  hash?: string;
+};
+
+type HrefParts = {
+  path: string;
+  params: URLSearchParams;
+  hash: string;
+};
+
+function hrefParts(href: string): HrefParts {
+  const url = new URL(href, 'https://posts.local');
+  return { path: url.pathname, params: url.searchParams, hash: url.hash };
+}
+
+function readSearch(search: string | undefined): URLSearchParams {
+  const raw = search ?? '';
+  return new URLSearchParams(raw.startsWith('?') ? raw.slice(1) : raw);
+}
+
+function queryValue(params: URLSearchParams, key: string): string {
+  return params.get(key)?.trim() ?? '';
+}
+
+function siblingsOnPath(children: NavNode[], pathname: string): NavNode[] {
+  return children.filter((child) => hrefParts(child.href).path === pathname);
+}
+
+function isDefaultQueryMatch(child: NavNode, siblings: NavNode[], key: string): boolean {
+  const anyWithoutKey = siblings.some((sibling) => !queryValue(hrefParts(sibling.href).params, key));
+  if (anyWithoutKey) {
+    return false;
+  }
+  return siblings.find((sibling) => queryValue(hrefParts(sibling.href).params, key))?.id === child.id;
+}
+
+function childIsActive(
+  child: NavNode,
+  children: NavNode[],
+  pathname: string,
+  current: URLSearchParams,
+  hash: string,
+): boolean {
+  const parts = hrefParts(child.href);
+  if (parts.path !== pathname) {
+    return false;
+  }
+  const siblings = siblingsOnPath(children, pathname);
+  const keys = new Set<string>();
+  for (const sibling of siblings) {
+    for (const key of hrefParts(sibling.href).params.keys()) {
+      keys.add(key);
+    }
+  }
+  for (const key of keys) {
+    const expected = queryValue(parts.params, key);
+    const actual = queryValue(current, key);
+    if (expected) {
+      if (actual === expected) {
+        continue;
+      }
+      if (!actual && isDefaultQueryMatch(child, siblings, key)) {
+        continue;
+      }
+      return false;
+    }
+    if (actual) {
+      return false;
+    }
+  }
+
+  const hashedSiblings = siblings.filter((sibling) => hrefParts(sibling.href).hash);
+  if (parts.hash) {
+    if (hash) {
+      return hash === parts.hash;
+    }
+    return hashedSiblings[0]?.id === child.id;
+  }
+  if (hash && hashedSiblings.some((sibling) => hrefParts(sibling.href).hash === hash)) {
+    return false;
+  }
+  return true;
+}
+
+/** Exactly one submenu child: pathname plus the query and hash that distinguish siblings. */
+export function activeChildId(children: NavNode[] | undefined, location: NavLocation): string | null {
+  if (!children?.length) {
+    return null;
+  }
+  const current = readSearch(location.search);
+  const hash = location.hash ?? '';
+  return children.find((child) => childIsActive(child, children, location.pathname, current, hash))?.id ?? null;
 }
 
 /** Longest matching path wins so nested routes highlight the owning section. */

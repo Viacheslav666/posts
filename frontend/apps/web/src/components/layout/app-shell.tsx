@@ -15,7 +15,7 @@ export function AppShell({ workspaceId, children }: AppShellProps) {
       <CommandPalette workspaceId={workspaceId} />
       <AppHeader workspaceId={workspaceId} />
       <div className="flex min-h-0 flex-1">
-        <div className="hidden md:block">
+        <div className="hidden shrink-0 md:block">
           <div className="sticky top-header h-[calc(100vh-var(--header-height))]">
             <AppSidebar workspaceId={workspaceId} />
           </div>

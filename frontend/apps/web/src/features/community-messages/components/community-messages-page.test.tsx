@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CHANNEL_IDS } from '@/mocks/channel-store';
 import {
   resetCommunityMessagesStore,
   seedCommunityMessagesStore,
@@ -65,5 +66,32 @@ describe('CommunityMessagesPage', () => {
     renderWithProviders(<CommunityMessagesPage workspaceId={PERSONAL_WORKSPACE_ID} />);
     expect(await screen.findByTestId('community-messages-empty')).toBeInTheDocument();
     expect(screen.getByText('Сообщества ещё не подключены')).toBeInTheDocument();
+  });
+
+  it('lists workspace communities with search and starts oauth from Connect', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<CommunityMessagesPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+
+    await user.click(await screen.findByTestId('community-messages-connect'));
+    expect(await screen.findByTestId('community-messages-connect-dialog')).toBeInTheDocument();
+    expect(await screen.findByTestId(`community-messages-connect-item-${CHANNEL_IDS.vkNews}`)).toBeInTheDocument();
+    expect(screen.getByText('Подключено')).toBeInTheDocument();
+
+    await user.type(screen.getByTestId('community-messages-connect-search'), '503');
+    expect(screen.getByTestId('community-messages-connect-item-019a0000-chan-7000-8000-000000000008')).toBeInTheDocument();
+    expect(screen.queryByTestId(`community-messages-connect-item-${CHANNEL_IDS.vkNews}`)).not.toBeInTheDocument();
+
+    const assign = vi.fn();
+    vi.stubGlobal('location', {
+      assign,
+      origin: 'http://localhost:3000',
+      href: 'http://localhost:3000/',
+    });
+    await user.click(screen.getByTestId('community-messages-connect-019a0000-chan-7000-8000-000000000008'));
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalled();
+    });
+    expect(String(assign.mock.calls[0]?.[0])).toContain('group_ids=503');
+    vi.unstubAllGlobals();
   });
 });

@@ -42,7 +42,7 @@ import {
   slotDropId,
   type PendingMove,
 } from '../model/dnd';
-import { calendarItemAt, channelTitlesForItem } from '../model/filters';
+import { calendarContentKind, calendarItemAt, channelTitlesForItem } from '../model/filters';
 
 export type CalendarGhost = {
   id: string;
@@ -57,6 +57,7 @@ export type CalendarBoardProps = {
   canMove: boolean;
   onMoveRequest: (pending: PendingMove) => void;
   onEventClick: (id: string) => void;
+  onDayOpen?: (dayKey: string) => void;
   ghosts?: CalendarGhost[];
   selectedId?: string | null;
   channelTitlesById?: Map<string, string>;
@@ -93,12 +94,14 @@ function DraggableEvent({
   selected,
   onClick,
   channelTitlesById,
+  storyLabel,
 }: {
   item: CalendarItem;
   canDrag: boolean;
   selected?: boolean;
   onClick: () => void;
   channelTitlesById: Map<string, string>;
+  storyLabel: string;
 }) {
   const id = item.id!;
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
@@ -123,7 +126,8 @@ function DraggableEvent({
       networks={item.networks}
       groups={channelTitlesForItem(item, channelTitlesById)}
       status={item.status}
-      contentKind={item.contentKind === 'story' ? 'story' : 'post'}
+      contentKind={calendarContentKind(item)}
+      storyLabel={storyLabel}
       selected={selected}
       onClick={onClick}
       {...(canDrag ? { ...listeners, ...attributes } : {})}
@@ -142,9 +146,12 @@ function DayCell({
   onFocusDay,
   onKeyDown,
   onEventClick,
+  onDayOpen,
   selectedId,
   droppableId,
   channelTitlesById,
+  storyLabel,
+  openDayLabel,
 }: {
   day: Date;
   items: CalendarItem[];
@@ -154,14 +161,18 @@ function DayCell({
   focused: boolean;
   tabIndex: number;
   onFocusDay: () => void;
-  onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   onEventClick: (id: string) => void;
+  onDayOpen?: (dayKey: string) => void;
   selectedId?: string | null;
   droppableId: string;
   channelTitlesById: Map<string, string>;
+  storyLabel: string;
+  openDayLabel: string;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: droppableId });
   const label = format(day, 'd MMMM yyyy', { locale: ru });
+  const key = dayKey(day);
 
   return (
     <div
@@ -182,14 +193,22 @@ function DayCell({
       )}
     >
       <div className="mb-1 flex items-center justify-between px-0.5">
-        <span
+        <button
+          type="button"
           className={cn(
-            'inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium',
-            isToday(day) && 'bg-primary text-primary-foreground',
+            'inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium hover:bg-accent',
+            isToday(day) && 'bg-primary text-primary-foreground hover:bg-primary/90',
           )}
+          aria-label={openDayLabel}
+          data-testid="calendar-day-open"
+          data-day={key}
+          onClick={(event) => {
+            event.stopPropagation();
+            onDayOpen?.(key);
+          }}
         >
           {format(day, 'd')}
-        </span>
+        </button>
       </div>
       <div className="flex flex-col gap-1">
         {ghosts.map((ghost) => (
@@ -209,6 +228,7 @@ function DayCell({
             selected={selectedId === item.id}
             onClick={() => item.id && onEventClick(item.id)}
             channelTitlesById={channelTitlesById}
+            storyLabel={storyLabel}
           />
         ))}
       </div>
@@ -224,6 +244,7 @@ function HourSlot({
   onEventClick,
   selectedId,
   channelTitlesById,
+  storyLabel,
 }: {
   day: Date;
   hour: number;
@@ -232,6 +253,7 @@ function HourSlot({
   onEventClick: (id: string) => void;
   selectedId?: string | null;
   channelTitlesById: Map<string, string>;
+  storyLabel: string;
 }) {
   const key = dayKey(day);
   const dropId = slotDropId(key, hour);
@@ -260,6 +282,7 @@ function HourSlot({
             selected={selectedId === item.id}
             onClick={() => item.id && onEventClick(item.id)}
             channelTitlesById={channelTitlesById}
+            storyLabel={storyLabel}
           />
         ))}
       </div>
@@ -274,11 +297,13 @@ export function CalendarBoard({
   canMove,
   onMoveRequest,
   onEventClick,
+  onDayOpen,
   ghosts = [],
   selectedId,
   channelTitlesById = new Map(),
 }: CalendarBoardProps) {
   const t = useTranslations('calendar');
+  const storyLabel = t('storyBadge');
   const byDay = useMemo(() => groupByDay(items), [items]);
   const monthDays = useMemo(() => buildMonthGrid(anchor), [anchor]);
   const weekDays = useMemo(() => buildWeekDays(anchor), [anchor]);
@@ -305,7 +330,7 @@ export function CalendarBoard({
   const focusDays = mode === 'month' ? monthDays : dayColumns;
 
   const handleKeyDown = useCallback(
-    (index: number, event: KeyboardEvent<HTMLDivElement>) => {
+    (index: number, event: KeyboardEvent<HTMLElement>) => {
       const cols = mode === 'month' ? 7 : dayColumns.length;
       let next = index;
       if (event.key === 'ArrowRight') next = index + 1;
@@ -392,9 +417,12 @@ export function CalendarBoard({
                     onFocusDay={() => setFocusIndex(index)}
                     onKeyDown={(event) => handleKeyDown(index, event)}
                     onEventClick={onEventClick}
+                    onDayOpen={onDayOpen}
                     selectedId={selectedId}
                     droppableId={slotDropId(key)}
                     channelTitlesById={channelTitlesById}
+                    storyLabel={storyLabel}
+                    openDayLabel={t('board.openDay', { date: format(day, 'd MMMM yyyy', { locale: ru }) })}
                   />
                 );
               })}
@@ -412,15 +440,19 @@ export function CalendarBoard({
             >
               <div className="px-1 py-2" />
               {dayColumns.map((day, index) => (
-                <div
+                <button
                   key={dayKey(day)}
+                  type="button"
                   role="columnheader"
                   tabIndex={focusIndex === index ? 0 : -1}
-                  aria-label={format(day, 'd MMMM yyyy', { locale: ru })}
+                  aria-label={t('board.openDay', { date: format(day, 'd MMMM yyyy', { locale: ru }) })}
+                  data-testid="calendar-day-open"
+                  data-day={dayKey(day)}
                   onFocus={() => setFocusIndex(index)}
                   onKeyDown={(event) => handleKeyDown(index, event)}
+                  onClick={() => onDayOpen?.(dayKey(day))}
                   className={cn(
-                    'px-2 py-2 text-center text-sm font-medium outline-none',
+                    'px-2 py-2 text-center text-sm font-medium outline-none hover:bg-accent/40',
                     isToday(day) && 'text-[hsl(var(--status-scheduled))]',
                   )}
                 >
@@ -428,7 +460,7 @@ export function CalendarBoard({
                     {format(day, 'EEEEEE', { locale: ru })}
                   </div>
                   <div>{format(day, 'd MMM', { locale: ru })}</div>
-                </div>
+                </button>
               ))}
             </div>
             <div
@@ -468,6 +500,7 @@ export function CalendarBoard({
                         onEventClick={onEventClick}
                         selectedId={selectedId}
                         channelTitlesById={channelTitlesById}
+                        storyLabel={storyLabel}
                       />
                     ))}
                   </div>
@@ -486,7 +519,8 @@ export function CalendarBoard({
             networks={activeItem.networks}
             groups={channelTitlesForItem(activeItem, channelTitlesById)}
             status={activeItem.status}
-            contentKind={activeItem.contentKind === 'story' ? 'story' : 'post'}
+            contentKind={calendarContentKind(activeItem)}
+            storyLabel={storyLabel}
             className="shadow-lg"
           />
         ) : null}

@@ -52,7 +52,8 @@ test.describe('Billing balance (FE-10b)', () => {
     await expect(page.getByTestId('billing-checkout-return')).toBeVisible();
     await expect(page.getByTestId('billing-return-success')).toBeVisible({ timeout: 15_000 });
     await page.getByTestId('billing-return-back').click();
-    await expect(page.getByTestId('billing-page')).toBeVisible({ timeout: 15_000 });
+    await page.waitForURL(new RegExp(`/app/${demoWorkspace}/account\\?tab=plans`), { timeout: 15_000 });
+    await expect(page.locator('div[data-testid="account-tab-plans"]')).toBeVisible({ timeout: 15_000 });
   });
 
   test('billing page usable at 360px without serious axe issues', async ({ page }) => {

@@ -23,6 +23,7 @@ import { Trophy } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 
+import { CommunityPicker } from '@/components/channels/community-picker';
 import { listChannels } from '@/features/channels/api/channels-api';
 import { queryKeys } from '@/shared/api-client';
 import { useCan } from '@/shared/hooks/use-can';
@@ -363,21 +364,15 @@ function ConnectDialog({
               data-testid="contest-connect-title"
             />
           </label>
-          <label className="block text-sm">
-            Сообщество
-            <select
-              className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm"
+          <div className="block text-sm">
+            <p className="mb-1">Сообщество</p>
+            <CommunityPicker
+              communities={channels}
               value={channelId || channels[0]?.id || ''}
-              onChange={(event) => setChannelId(event.target.value)}
-              data-testid="contest-connect-channel"
-            >
-              {channels.map((channel) => (
-                <option key={channel.id} value={channel.id}>
-                  {channel.title}
-                </option>
-              ))}
-            </select>
-          </label>
+              onChange={setChannelId}
+              testId="contest-connect-channel"
+            />
+          </div>
           {draft?.contestType !== 'winner_picker' ? (
             <label className="block text-sm">
               Номер записи VK
@@ -556,6 +551,7 @@ function MyContests({
 }
 
 function WinnerPickerPanel({ workspaceId, channels }: { workspaceId: string; channels: Channel[] }) {
+  const [channelId, setChannelId] = useState(channels[0]?.id ?? '');
   const [postUrl, setPostUrl] = useState('https://vk.com/wall-1_2');
   const [winnerCount, setWinnerCount] = useState(1);
   const [requireLike, setRequireLike] = useState(true);
@@ -567,7 +563,7 @@ function WinnerPickerPanel({ workspaceId, channels }: { workspaceId: string; cha
     mutationFn: () =>
       pickContestWinner({
         workspaceId,
-        channelId: channels[0]?.id,
+        channelId: channelId || channels[0]?.id,
         postUrl,
         winnerCount,
         requireLike,
@@ -584,6 +580,15 @@ function WinnerPickerPanel({ workspaceId, channels }: { workspaceId: string; cha
       <p className="text-sm text-muted-foreground">
         Укажите ссылку на пост, условия участия и число победителей. Протокол выбора сохраняется в ответе.
       </p>
+      <div className="block text-sm">
+        <p className="mb-1">Сообщество</p>
+        <CommunityPicker
+          communities={channels}
+          value={channelId || channels[0]?.id || ''}
+          onChange={setChannelId}
+          testId="contest-pick-channel"
+        />
+      </div>
       <label className="block text-sm">
         Ссылка на пост VK
         <Input
