@@ -165,7 +165,11 @@ public class CommunityMessagesApiController {
                 return false;
             }
             String path = uri.getPath() == null ? "" : uri.getPath();
-            if (!path.matches(".*/app/[^/]+/messages/callback/?")) {
+            boolean messagesCallback = path.matches(".*/app/[^/]+/messages/callback/?");
+            boolean channelCallback = path.matches(".*/app/[^/]+/channels/connect/vk/callback/?")
+                    || path.equals("/channels/connect/vk/callback")
+                    || path.equals("/channels/connect/vk/callback/");
+            if (!messagesCallback && !channelCallback) {
                 return false;
             }
             String origin = uri.getScheme() + "://" + uri.getHost() + (uri.getPort() > 0 ? ":" + uri.getPort() : "");

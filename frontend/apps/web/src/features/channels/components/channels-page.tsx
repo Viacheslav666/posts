@@ -95,7 +95,9 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
   }, [channelsQuery.data?.items, search]);
   const projects = projectsQuery.data?.items ?? [];
   const grouped = useMemo(() => groupByNetwork(channels), [channels]);
-  const used = (channelsQuery.data?.items ?? []).filter((channel) => channel.status !== 'disabled').length;
+  const allChannels = channelsQuery.data?.items ?? [];
+  const used = allChannels.filter((channel) => channel.status !== 'disabled').length;
+  const connectedCount = allChannels.filter((channel) => channel.status === 'active').length;
   const plans = useBillingPlans(canView);
   const plan = plans.data?.find((item) => item.code === workspaceQuery.data?.planCode);
   const limit = readPlanLimit(plan, 'channels');
@@ -133,6 +135,21 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
           </Button>
         ) : null}
       </header>
+
+      <div className="grid gap-3 sm:grid-cols-2" data-testid="channels-summary">
+        <div className="rounded-lg border border-border bg-card px-4 py-3">
+          <p className="text-sm text-muted-foreground">{t('summaryTotal')}</p>
+          <p className="text-3xl font-semibold tracking-tight" data-testid="channels-summary-total">
+            {allChannels.length}
+          </p>
+        </div>
+        <div className="rounded-lg border border-border bg-card px-4 py-3">
+          <p className="text-sm text-muted-foreground">{t('summaryConnected')}</p>
+          <p className="text-3xl font-semibold tracking-tight" data-testid="channels-summary-connected">
+            {connectedCount}
+          </p>
+        </div>
+      </div>
 
       <input
         type="search"

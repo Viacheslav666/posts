@@ -42,6 +42,11 @@ describe('ChannelsPage', () => {
     });
 
     expect(screen.getByRole('heading', { name: 'Группы' })).toBeInTheDocument();
+    expect(screen.getByTestId('channels-summary-total')).toBeInTheDocument();
+    expect(screen.getByText('Всего групп')).toBeInTheDocument();
+    expect(screen.getByText('Подключённые')).toBeInTheDocument();
+    expect(Number(screen.getByTestId('channels-summary-total').textContent)).toBeGreaterThan(0);
+    expect(Number(screen.getByTestId('channels-summary-connected').textContent)).toBeGreaterThan(0);
     expect(await screen.findByTestId('vk-connection-panel')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Подключение ВКонтакте' })).toBeInTheDocument();
     expect(screen.getByTestId('plan-limit-banner')).toBeInTheDocument();

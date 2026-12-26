@@ -9,6 +9,12 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 
+import { finishCommunityMessagesOauth } from '@/features/community-messages/api/community-messages-api';
+import {
+  clearCommunityMessagesOauthSession,
+  readCommunityMessagesOauthSession,
+  readImplicitOauthParams,
+} from '@/features/community-messages/lib/oauth-session';
 import { queryKeys } from '@/shared/api-client';
 import {
   getErrorMessage,
@@ -33,6 +39,10 @@ export function OauthCallbackPage({ workspaceId, network }: OauthCallbackPagePro
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const started = useRef(false);
+  const communityStarted = useRef(false);
+  const implicit = typeof window === 'undefined' ? { accessToken: null, state: null } : readImplicitOauthParams();
+  const communitySession = typeof window === 'undefined' ? null : readCommunityMessagesOauthSession();
+  const communityOauth = Boolean(implicit.accessToken && implicit.state);
 
   const code = searchParams.get('code') ?? '';
   const state = searchParams.get('state') ?? '';
@@ -45,6 +55,28 @@ export function OauthCallbackPage({ workspaceId, network }: OauthCallbackPagePro
     isConnectableNetwork(network) && isOauthNetwork(network)
       ? (network as Extract<ConnectableNetwork, 'vk' | 'ok'>)
       : null;
+
+  const communityMutation = useMutation({
+    mutationFn: () => {
+      const session = readCommunityMessagesOauthSession();
+      const resolvedWorkspace = workspaceId ?? session?.workspaceId;
+      const params = readImplicitOauthParams();
+      if (!resolvedWorkspace || !params.accessToken || !params.state) {
+        throw new Error('Community messages OAuth callback is incomplete');
+      }
+      return finishCommunityMessagesOauth(resolvedWorkspace, {
+        accessToken: params.accessToken,
+        state: params.state,
+      });
+    },
+    onSuccess: (created) => {
+      const resolvedWorkspace = workspaceId ?? created.workspaceId ?? communitySession?.workspaceId;
+      clearCommunityMessagesOauthSession();
+      if (resolvedWorkspace) {
+        router.replace(`/app/${resolvedWorkspace}/messages`);
+      }
+    },
+  });
 
   const mutation = useMutation({
     mutationFn: () => {
@@ -70,15 +102,48 @@ export function OauthCallbackPage({ workspaceId, network }: OauthCallbackPagePro
   const resolvedWorkspaceId = resolveWorkspaceId(workspaceId, mutation.data);
 
   useEffect(() => {
-    if (started.current || !validNetwork || !code || !state) {
+    if (!communityOauth || communityStarted.current) {
+      return;
+    }
+    communityStarted.current = true;
+    communityMutation.mutate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount with callback params
+  }, [communityOauth]);
+
+  useEffect(() => {
+    if (communityOauth || started.current || !validNetwork || !code || !state) {
       return;
     }
     started.current = true;
     mutation.mutate();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount with callback params
-  }, [validNetwork, code, state]);
+  }, [validNetwork, code, state, communityOauth]);
 
   const backHref = resolvedWorkspaceId ? `/app/${resolvedWorkspaceId}/channels` : '/login';
+
+  if (communityOauth) {
+    if (communityMutation.isError) {
+      return (
+        <EmptyState
+          icon={<XCircle className="h-6 w-6" aria-hidden />}
+          title={t('callback.errorTitle')}
+          description={getErrorMessage(communityMutation.error)}
+          action={
+            <Button asChild>
+              <Link href={backHref}>{t('callback.back')}</Link>
+            </Button>
+          }
+        />
+      );
+    }
+    return (
+      <div className="mx-auto flex max-w-lg flex-col gap-3" data-testid="community-messages-oauth-callback-loading">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-20 w-full" />
+        <p className="text-sm text-muted-foreground">{t('callback.loading')}</p>
+      </div>
+    );
+  }
 
   if (oauthError) {
     return (

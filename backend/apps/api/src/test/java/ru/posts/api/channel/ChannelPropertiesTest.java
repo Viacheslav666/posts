@@ -18,6 +18,17 @@ class ChannelPropertiesTest {
     }
 
     @Test
+    void communityMessagesOauthUsesTheChannelConnectRedirect() {
+        ChannelProperties props = new ChannelProperties();
+        props.setAppBaseUrl("http://100.102.9.56:3000");
+        UUID ws = UUID.fromString("11111111-1111-7111-8111-111111111111");
+        assertThat(props.communityMessagesOauthRedirectUri(ws)).isEqualTo(props.channelConnectRedirectUri("vk", ws));
+        props.setVkRedirectUri("https://example.test/channels/connect/vk/callback");
+        assertThat(props.communityMessagesOauthRedirectUri(ws))
+                .isEqualTo("https://example.test/channels/connect/vk/callback");
+    }
+
+    @Test
     void usesExplicitRedirectOverrideWhenSet() {
         ChannelProperties props = new ChannelProperties();
         props.setVkRedirectUri("http://example.test/callback");
