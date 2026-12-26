@@ -3,7 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { archiveRule, ITEM_IDS, resetGrabberStore, RULE_IDS } from '@/mocks/grabber-store';
-import { PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
+import {
+  clearProjects,
+  PERSONAL_WORKSPACE_ID,
+  resetWorkspaceStore,
+} from '@/mocks/workspace-store';
 import { setAccessToken } from '@/shared/api-client';
 import { renderWithProviders } from '@/test/render';
 
@@ -19,6 +23,7 @@ vi.mock('next/navigation', () => ({
 describe('GrabberPage (FE-14 / TC-GRAB)', () => {
   beforeEach(() => {
     resetGrabberStore();
+    resetWorkspaceStore();
     setAccessToken('msw.access.token');
   });
 
@@ -51,6 +56,15 @@ describe('GrabberPage (FE-14 / TC-GRAB)', () => {
     await waitFor(() => {
       expect(screen.queryByTestId(`grabber-approve-${ITEM_IDS.pending1}`)).not.toBeInTheDocument();
     });
+  });
+
+  it('renders the create form when the workspace starts with zero projects', async () => {
+    resetWorkspaceStore();
+    clearProjects(PERSONAL_WORKSPACE_ID);
+    renderWithProviders(<GrabberPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+
+    expect(await screen.findByTestId('grabber-rule-form')).toBeInTheDocument();
+    expect(screen.queryByText('Создание граббера сейчас недоступно.')).not.toBeInTheDocument();
   });
 
   it('lists active/paused rules with edit and hides archived (TC-GRAB-01)', async () => {
