@@ -61,6 +61,8 @@ describe('PageCollectionsPage', () => {
     await user.click(screen.getByTestId('page-collection-create'));
     expect(await screen.findByTestId('page-collection-editor')).toBeInTheDocument();
     await user.type(screen.getByTestId('page-collection-search'), 'Личная');
-    expect(screen.getByText('Личная страница')).toBeInTheDocument();
+    expect(screen.getAllByText('Личная страница').length).toBeGreaterThan(0);
+    expect(screen.getByText('Моя страница VK')).toBeInTheDocument();
+    expect(screen.getByText('Никита Галкин')).toBeInTheDocument();
   });
 });
