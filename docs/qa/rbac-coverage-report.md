@@ -8,12 +8,12 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 299 |
-| В матрице RBAC | 230 |
+| OpenAPI operationId | 300 |
+| В матрице RBAC | 231 |
 | Вне RBAC (auth/me/public) | 69 |
 | Роли | 5 |
-| Ячейки роль×эндпоинт | 1150 |
-| Реализованы (hint) | 229 |
+| Ячейки роль×эндпоинт | 1155 |
+| Реализованы (hint) | 230 |
 | Stub / 501 (hint) | 1 — HTTP skip до реализации |
 
 ## Матрица (ожидание HTTP)
@@ -52,6 +52,7 @@
 | `billingDeletePaymentMethod` | `billing.manage` | yes | A | D | D | D | D |
 | `billingGetPaymentMethod` | `billing.view` | yes | A | D | D | D | D |
 | `billingListPayments` | `billing.view` | yes | A | D | D | D | D |
+| `billingCheckPayment` | `billing.view` | yes | A | D | D | D | D |
 | `billingChangePlan` | `billing.manage` | yes | A | D | D | D | D |
 | `billingApplyPromo` | `billing.apply_promo` | yes | A | D | D | D | D |
 | `billingGetSubscription` | `billing.view` | yes | A | D | D | D | D |

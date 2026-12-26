@@ -15,7 +15,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import ru.posts.billing.PaymentChecks;
+import ru.posts.billing.PaymentReconcileService;
 import ru.posts.common.uuid.UuidV7;
+import ru.posts.persistence.entity.PaymentEntity;
+import ru.posts.persistence.repository.PaymentRepository;
 import ru.posts.yookassa.Amount;
 import ru.posts.yookassa.PaymentResponse;
 import ru.posts.yookassa.Receipt;
@@ -27,6 +31,8 @@ import ru.posts.yookassa.YooKassaProperties;
  * Autopay: when wallet balance &lt; threshold, charge saved YooKassa payment method (BE-31).
  *
  * <p>Idempotence key {@code autopay:{workspaceId}:{yyyy-MM-dd}} prevents double charges per day.
+ * Successful charges are settled through {@link PaymentReconcileService} so a later webhook cannot
+ * skip the wallet credit.
  */
 @Component
 public class BillingAutopayScheduler {
@@ -37,16 +43,22 @@ public class BillingAutopayScheduler {
     private final JdbcClient jdbc;
     private final YooKassaClient yooKassaClient;
     private final YooKassaProperties yooKassaProperties;
+    private final PaymentRepository paymentRepository;
+    private final PaymentReconcileService reconcileService;
     private final int batchSize;
 
     public BillingAutopayScheduler(
             JdbcClient jdbcClient,
             YooKassaClient yooKassaClient,
             YooKassaProperties yooKassaProperties,
+            PaymentRepository paymentRepository,
+            PaymentReconcileService reconcileService,
             @Value("${posts.billing.autopay-batch-size:200}") int batchSize) {
         this.jdbc = jdbcClient;
         this.yooKassaClient = yooKassaClient;
         this.yooKassaProperties = yooKassaProperties;
+        this.paymentRepository = paymentRepository;
+        this.reconcileService = reconcileService;
         this.batchSize = batchSize;
     }
 
@@ -96,18 +108,15 @@ public class BillingAutopayScheduler {
         log.info("Billing autopay: candidates={}, succeeded={}, failed={}", due.size(), ok, fail);
     }
 
-    private boolean charge(AutopayRow row, LocalDate today) {
+    boolean charge(AutopayRow row, LocalDate today) {
         if (!SavedPaymentMethods.present(row.providerPaymentMethodId())) {
             return true;
         }
         String idempotenceKey = "autopay:" + row.workspaceId() + ":" + today;
-        // Skip if payment with this idempotence already exists
-        Integer exists = jdbc.sql("SELECT 1 FROM payments WHERE idempotence_key = :k LIMIT 1")
-                .param("k", idempotenceKey)
-                .query(Integer.class)
-                .optional()
-                .orElse(null);
-        if (exists != null) {
+        PaymentEntity existing =
+                paymentRepository.findByIdempotenceKey(idempotenceKey).orElse(null);
+        if (existing != null) {
+            settleQuietly(existing);
             return true;
         }
 
@@ -123,10 +132,6 @@ public class BillingAutopayScheduler {
             PaymentResponse response = yooKassaClient.createRecurringPayment(
                     yooAmount, row.providerPaymentMethodId(), description, metadata, receipt, idempotenceKey);
             UUID paymentId = UuidV7.generate();
-            String status = response.status() == null ? "pending" : response.status();
-            if ("succeeded".equals(status) || Boolean.TRUE.equals(response.paid())) {
-                status = "succeeded";
-            }
             jdbc.sql(
                             """
                             INSERT INTO payments (
@@ -134,7 +139,7 @@ public class BillingAutopayScheduler {
                                 currency, status, purpose, metadata, idempotence_key, created_at, updated_at
                             ) VALUES (
                                 :id, :workspaceId, 'yookassa', :providerPaymentId, :amount, :amountKopecks,
-                                'RUB', :status, 'autopay', CAST(:metadata AS jsonb), :idempotenceKey, now(), now()
+                                'RUB', 'pending', 'autopay', CAST(:metadata AS jsonb), :idempotenceKey, now(), now()
                             )
                             ON CONFLICT (provider_payment_id) DO NOTHING
                             """)
@@ -143,10 +148,14 @@ public class BillingAutopayScheduler {
                     .param("providerPaymentId", response.id())
                     .param("amount", amount)
                     .param("amountKopecks", row.topupAmountKopecks())
-                    .param("status", status)
-                    .param("metadata", "{\"purpose\":\"autopay\"}")
+                    .param("metadata", "{\"purpose\":\"autopay\",\"workspaceId\":\"" + row.workspaceId() + "\"}")
                     .param("idempotenceKey", idempotenceKey)
                     .update();
+            PaymentEntity stored = paymentRepository
+                    .findByProviderPaymentId(response.id())
+                    .or(() -> paymentRepository.findByIdempotenceKey(idempotenceKey))
+                    .orElse(null);
+            UUID storedId = stored == null ? paymentId : stored.getId();
             jdbc.sql(
                             """
                             UPDATE autopay_settings
@@ -154,10 +163,12 @@ public class BillingAutopayScheduler {
                             WHERE workspace_id = :workspaceId
                             """)
                     .param("now", Instant.now())
-                    .param("paymentId", paymentId)
+                    .param("paymentId", storedId)
                     .param("workspaceId", row.workspaceId())
                     .update();
-            // Wallet credit happens in API webhook processor on payment.succeeded
+            if (stored != null) {
+                settleProviderResponse(stored, response);
+            }
             return true;
         } catch (YooKassaException ex) {
             log.warn("Autopay failed for workspace {}: {}", row.workspaceId(), ex.getMessage());
@@ -165,7 +176,27 @@ public class BillingAutopayScheduler {
         }
     }
 
-    private record AutopayRow(
+    private void settleProviderResponse(PaymentEntity stored, PaymentResponse response) {
+        try {
+            if (PaymentChecks.isSucceededAndPaid(response)) {
+                reconcileService.reconcile(stored);
+            } else if (PaymentChecks.isCanceled(response)) {
+                reconcileService.reconcile(stored);
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Autopay settlement deferred for payment {}: {}", stored.getId(), ex.getMessage());
+        }
+    }
+
+    private void settleQuietly(PaymentEntity existing) {
+        try {
+            reconcileService.reconcile(existing);
+        } catch (RuntimeException ex) {
+            log.warn("Autopay existing payment {} reconcile failed: {}", existing.getId(), ex.getMessage());
+        }
+    }
+
+    record AutopayRow(
             UUID workspaceId,
             long thresholdKopecks,
             long topupAmountKopecks,

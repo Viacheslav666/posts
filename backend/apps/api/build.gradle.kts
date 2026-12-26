@@ -33,6 +33,7 @@ dependencies {
     implementation(project(":libs:social-telegram"))
     implementation(project(":libs:social-max"))
     implementation(project(":libs:yookassa"))
+    implementation(project(":libs:billing"))
 
     implementation(libs.spring.boot.starter.web)
     implementation(libs.spring.boot.starter.validation)
