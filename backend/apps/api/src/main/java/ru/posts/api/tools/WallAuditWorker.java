@@ -1,6 +1,7 @@
 package ru.posts.api.tools;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.annotation.PreDestroy;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -8,7 +9,15 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
@@ -24,7 +33,7 @@ import ru.posts.persistence.repository.ChannelRepository;
 import ru.posts.persistence.repository.WallAuditFindingRepository;
 import ru.posts.persistence.repository.WallAuditJobRepository;
 
-/** Incremental wall audit: one VK page or one delete per tick, with VK limit pauses. */
+/** Incremental wall audit: one VK page per job per tick, with parallel scans across workspaces. */
 @Component
 @Profile("!openapi")
 public class WallAuditWorker {
@@ -40,6 +49,9 @@ public class WallAuditWorker {
     private final VkToolsTokenResolver tokens;
     private final VkToolsVkClient vk;
     private final VkToolsProperties properties;
+    private final ExecutorService scanPool;
+    private final Set<UUID> inFlight = ConcurrentHashMap.newKeySet();
+    private final AtomicInteger roundRobin = new AtomicInteger();
 
     public WallAuditWorker(
             WallAuditJobRepository jobRepository,
@@ -54,6 +66,7 @@ public class WallAuditWorker {
         this.tokens = tokens;
         this.vk = vk;
         this.properties = properties;
+        this.scanPool = Executors.newFixedThreadPool(workerThreads(properties), scanThreadFactory());
     }
 
     @Scheduled(fixedDelay = 400)
@@ -61,7 +74,10 @@ public class WallAuditWorker {
         if (!properties.isWorkerEnabled()) {
             return;
         }
-        processOnce();
+        processDelete();
+        autoResumeDailyLimits();
+        autoResumeDisconnected();
+        dispatchActiveScans(true);
     }
 
     public void processOnce() {
@@ -70,11 +86,91 @@ public class WallAuditWorker {
         }
         autoResumeDailyLimits();
         autoResumeDisconnected();
-        List<WallAuditJobEntity> active = jobRepository.findByStatusInOrderByCreatedAtAsc(List.of("queued", "running"));
-        if (active.isEmpty()) {
+        dispatchActiveScans(false);
+    }
+
+    @PreDestroy
+    void shutdown() {
+        scanPool.shutdownNow();
+        try {
+            scanPool.awaitTermination(2, TimeUnit.SECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    void dispatchActiveScans(boolean parallel) {
+        List<UUID> jobIds = fairActiveJobIds();
+        if (jobIds.isEmpty()) {
             return;
         }
-        processScan(active.get(0).getId());
+        if (!parallel || jobIds.size() == 1) {
+            for (UUID jobId : jobIds) {
+                runScan(jobId);
+            }
+            return;
+        }
+        List<Future<?>> futures = new ArrayList<>();
+        for (UUID jobId : jobIds) {
+            futures.add(scanPool.submit(() -> runScan(jobId)));
+        }
+        for (Future<?> future : futures) {
+            try {
+                future.get();
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (Exception ex) {
+                log.warn("Wall audit parallel scan failed: {}", ex.getMessage());
+            }
+        }
+    }
+
+    List<UUID> fairActiveJobIds() {
+        List<WallAuditJobEntity> active = jobRepository.findByStatusInOrderByUpdatedAtAsc(List.of("queued", "running"));
+        List<UUID> ids = new ArrayList<>();
+        for (WallAuditJobEntity job : active) {
+            if (job.getId() != null && !inFlight.contains(job.getId())) {
+                ids.add(job.getId());
+            }
+        }
+        if (ids.size() <= 1) {
+            return ids;
+        }
+        int start = Math.floorMod(roundRobin.getAndIncrement(), ids.size());
+        List<UUID> rotated = new ArrayList<>(ids.size());
+        for (int i = 0; i < ids.size(); i++) {
+            rotated.add(ids.get((start + i) % ids.size()));
+        }
+        return rotated;
+    }
+
+    private void runScan(UUID jobId) {
+        if (!inFlight.add(jobId)) {
+            return;
+        }
+        try {
+            processScan(jobId);
+        } finally {
+            inFlight.remove(jobId);
+        }
+    }
+
+    static int workerThreads(VkToolsProperties properties) {
+        int configured = properties == null ? 12 : properties.getWallAuditWorkerThreads();
+        if (configured <= 0) {
+            return 12;
+        }
+        return Math.min(32, configured);
+    }
+
+    private static ThreadFactory scanThreadFactory() {
+        AtomicInteger seq = new AtomicInteger();
+        return runnable -> {
+            Thread thread = new Thread(runnable, "wall-audit-scan-" + seq.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        };
     }
 
     private void autoResumeDailyLimits() {

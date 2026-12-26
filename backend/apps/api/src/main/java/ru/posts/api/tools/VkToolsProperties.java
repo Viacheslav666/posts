@@ -15,6 +15,7 @@ public class VkToolsProperties {
     private int pageSize = 100;
     private boolean workerEnabled = true;
     private int maxBackoffAttempts = 5;
+    private int wallAuditWorkerThreads = 12;
 
     public long getMinIntervalMs() {
         return minIntervalMs;
@@ -62,6 +63,14 @@ public class VkToolsProperties {
 
     public void setMaxBackoffAttempts(int maxBackoffAttempts) {
         this.maxBackoffAttempts = maxBackoffAttempts;
+    }
+
+    public int getWallAuditWorkerThreads() {
+        return wallAuditWorkerThreads;
+    }
+
+    public void setWallAuditWorkerThreads(int wallAuditWorkerThreads) {
+        this.wallAuditWorkerThreads = wallAuditWorkerThreads;
     }
 
     public int getWallDeleteMax() {

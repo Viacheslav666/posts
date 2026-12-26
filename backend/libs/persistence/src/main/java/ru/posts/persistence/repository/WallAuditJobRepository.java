@@ -18,5 +18,7 @@ public interface WallAuditJobRepository extends JpaRepository<WallAuditJobEntity
 
     List<WallAuditJobEntity> findByStatusInOrderByCreatedAtAsc(Collection<String> statuses);
 
+    List<WallAuditJobEntity> findByStatusInOrderByUpdatedAtAsc(Collection<String> statuses);
+
     List<WallAuditJobEntity> findByDeleteRequestedTrueAndStatusIn(Collection<String> statuses);
 }

@@ -17,6 +17,10 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -73,6 +77,12 @@ class WallAuditWorkerTest {
         job.setDailyLimit(100);
         job.setCommunitiesTotal(2);
         job.setPostedFrom(LocalDate.now(ZoneOffset.UTC).minusYears(1));
+        job.setUpdatedAt(Instant.parse("2026-12-01T00:00:00Z"));
+    }
+
+    @AfterEach
+    void tearDown() {
+        worker.shutdown();
     }
 
     @Test
@@ -202,6 +212,110 @@ class WallAuditWorkerTest {
     }
 
     @Test
+    void processOnceAdvancesEveryActiveWorkspaceJob() {
+        WallAuditJobEntity other =
+                job("019a0000-2222-7000-8000-000000000002", "019a0000-3333-7000-8000-000000000002", second);
+        ChannelEntity thirdChannel = channel("019a0000-1111-7000-8000-000000000003", "789", "Анонсы");
+        WallAuditJobEntity third =
+                job("019a0000-2222-7000-8000-000000000003", "019a0000-3333-7000-8000-000000000003", thirdChannel);
+        stubScanLookups(job, channel, "token-a", "rate-a");
+        stubScanLookups(other, second, "token-b", "rate-b");
+        stubScanLookups(third, thirdChannel, "token-c", "rate-c");
+        when(findingRepository.findByStatusOrderByUpdatedAtAsc(eq("delete_queued"), any()))
+                .thenReturn(List.of());
+        when(jobRepository.findByStatusInOrderByUpdatedAtAsc(List.of("queued", "running")))
+                .thenReturn(List.of(job, other, third));
+        when(jobRepository.findByStatusInOrderByCreatedAtAsc(List.of("paused_daily_limit")))
+                .thenReturn(List.of());
+        when(jobRepository.findByStatusInOrderByCreatedAtAsc(List.of("paused"))).thenReturn(List.of());
+        when(jobRepository.findByDeleteRequestedTrueAndStatusIn(any())).thenReturn(List.of());
+        ObjectNode empty = mapper.createObjectNode();
+        empty.putArray("items");
+        when(vk.call(eq("token-a"), eq("rate-a"), eq("wall.get"), anyMap())).thenReturn(empty);
+        when(vk.call(eq("token-b"), eq("rate-b"), eq("wall.get"), anyMap())).thenReturn(empty);
+        when(vk.call(eq("token-c"), eq("rate-c"), eq("wall.get"), anyMap())).thenReturn(empty);
+
+        worker.processOnce();
+
+        assertThat(job.getCommunitiesChecked()).isEqualTo(1);
+        assertThat(other.getCommunitiesChecked()).isEqualTo(1);
+        assertThat(third.getCommunitiesChecked()).isEqualTo(1);
+        verify(vk).call(eq("token-a"), eq("rate-a"), eq("wall.get"), anyMap());
+        verify(vk).call(eq("token-b"), eq("rate-b"), eq("wall.get"), anyMap());
+        verify(vk).call(eq("token-c"), eq("rate-c"), eq("wall.get"), anyMap());
+    }
+
+    @Test
+    void parallelDispatchRunsDifferentWorkspaceJobsTogether() throws Exception {
+        VkToolsProperties properties = new VkToolsProperties();
+        properties.setWallAuditWorkerThreads(2);
+        worker.shutdown();
+        worker = new WallAuditWorker(jobRepository, findingRepository, channelRepository, tokens, vk, properties);
+        WallAuditJobEntity other =
+                job("019a0000-2222-7000-8000-000000000002", "019a0000-3333-7000-8000-000000000002", second);
+        stubScanLookups(job, channel, "token-a", "rate-a");
+        stubScanLookups(other, second, "token-b", "rate-b");
+        when(jobRepository.findByStatusInOrderByUpdatedAtAsc(List.of("queued", "running")))
+                .thenReturn(List.of(job, other));
+        CountDownLatch bothStarted = new CountDownLatch(2);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger inCall = new AtomicInteger();
+        AtomicInteger maxConcurrent = new AtomicInteger();
+        when(vk.call(any(), any(), eq("wall.get"), anyMap())).thenAnswer(invocation -> {
+            int now = inCall.incrementAndGet();
+            maxConcurrent.accumulateAndGet(now, Math::max);
+            bothStarted.countDown();
+            if (!release.await(2, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("parallel scan timed out");
+            }
+            inCall.decrementAndGet();
+            ObjectNode empty = mapper.createObjectNode();
+            empty.putArray("items");
+            return empty;
+        });
+
+        Thread dispatcher = new Thread(() -> worker.dispatchActiveScans(true));
+        dispatcher.start();
+        assertThat(bothStarted.await(2, TimeUnit.SECONDS)).isTrue();
+        release.countDown();
+        dispatcher.join(2000);
+
+        assertThat(maxConcurrent.get()).isGreaterThanOrEqualTo(2);
+        assertThat(job.getCommunitiesChecked()).isEqualTo(1);
+        assertThat(other.getCommunitiesChecked()).isEqualTo(1);
+    }
+
+    @Test
+    void skipsJobAlreadyInFlight() throws Exception {
+        stubScanLookups(job, channel, "token-a", "rate-a");
+        when(jobRepository.findByStatusInOrderByUpdatedAtAsc(List.of("queued", "running")))
+                .thenReturn(List.of(job));
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger calls = new AtomicInteger();
+        when(vk.call(eq("token-a"), eq("rate-a"), eq("wall.get"), anyMap())).thenAnswer(invocation -> {
+            calls.incrementAndGet();
+            started.countDown();
+            if (!release.await(2, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("in-flight scan timed out");
+            }
+            ObjectNode empty = mapper.createObjectNode();
+            empty.putArray("items");
+            return empty;
+        });
+
+        Thread first = new Thread(() -> worker.dispatchActiveScans(true));
+        first.start();
+        assertThat(started.await(2, TimeUnit.SECONDS)).isTrue();
+        worker.dispatchActiveScans(false);
+        release.countDown();
+        first.join(2000);
+
+        assertThat(calls.get()).isEqualTo(1);
+        assertThat(job.getCommunitiesChecked()).isEqualTo(1);
+    }
+
+    @Test
     void deletesQueuedFindingThroughVkWallDelete() {
         WallAuditFindingEntity finding = new WallAuditFindingEntity();
         finding.setId(UUID.fromString("019a0000-4444-7000-8000-000000000001"));
@@ -224,6 +338,29 @@ class WallAuditWorkerTest {
         verify(vk).call(eq("token"), eq("rate"), eq("wall.delete"), params.capture());
         assertThat(params.getValue()).containsEntry("owner_id", "-123").containsEntry("post_id", "10");
         assertThat(finding.getStatus()).isEqualTo("deleted");
+    }
+
+    private void stubScanLookups(WallAuditJobEntity scanJob, ChannelEntity scanChannel, String token, String rateKey) {
+        when(jobRepository.findById(scanJob.getId())).thenReturn(Optional.of(scanJob));
+        when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(channelRepository.findByIdAndDeletedAtIsNull(scanChannel.getId())).thenReturn(Optional.of(scanChannel));
+        when(tokens.requireChannelToken(scanChannel))
+                .thenReturn(new VkToolsTokenResolver.Token(token, rateKey, UUID.randomUUID()));
+    }
+
+    private WallAuditJobEntity job(String id, String workspaceId, ChannelEntity scanChannel) {
+        WallAuditJobEntity entity = new WallAuditJobEntity();
+        entity.setId(UUID.fromString(id));
+        entity.setWorkspaceId(UUID.fromString(workspaceId));
+        entity.setStatus("queued");
+        entity.setChannelIds(List.of(scanChannel.getId().toString()));
+        entity.setTriggerWords(List.of("займ"));
+        entity.setSearchAds(true);
+        entity.setDailyLimit(100);
+        entity.setCommunitiesTotal(1);
+        entity.setPostedFrom(LocalDate.now(ZoneOffset.UTC).minusYears(1));
+        entity.setUpdatedAt(Instant.parse("2026-12-01T00:00:00Z"));
+        return entity;
     }
 
     private static ChannelEntity channel(String id, String externalId, String title) {

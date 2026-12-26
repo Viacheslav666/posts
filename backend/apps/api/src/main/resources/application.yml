@@ -103,6 +103,7 @@ posts:
       page-size: 100
       worker-enabled: true
       max-backoff-attempts: 5
+      wall-audit-worker-threads: 12
       wall-delete-max: 1000
       photos-delete-max: 1000
       videos-delete-max: 200
