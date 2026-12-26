@@ -195,8 +195,9 @@ export const communityMessagesHandlers: HttpHandler[] = [
     const denied = requirePermission(request, 'channels.manage');
     if (denied) return denied;
     const body = (await request.json()) as { redirectUri?: string; vkGroupId?: number };
+    const groupSuffix = body.vkGroupId ? `&group_ids=${body.vkGroupId}` : '';
     return HttpResponse.json({
-      authorizationUrl: `${body.redirectUri ?? `/app/${params.workspaceId}/messages/callback`}#access_token=vk-community-messages&state=msw-state`,
+      authorizationUrl: `${body.redirectUri ?? `/app/${params.workspaceId}/messages/callback`}#access_token=vk-community-messages&state=msw-state${groupSuffix}`,
       state: 'msw-state',
     });
   }),
