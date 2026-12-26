@@ -1,6 +1,6 @@
 # Отчёт покрытия роль × эндпоинт (QA-6)
 
-Обновлено: 2026-12-25. Генератор: `docs/qa/generate_rbac_coverage_report.py`.
+Обновлено: 2026-12-26. Генератор: `docs/qa/generate_rbac_coverage_report.py`.
 
 Источник прав: `docs/product/roles-permissions.yaml`. Карта: `docs/qa/rbac-endpoint-map.yaml`.
 
@@ -8,12 +8,12 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 307 |
-| В матрице RBAC | 238 |
+| OpenAPI operationId | 309 |
+| В матрице RBAC | 240 |
 | Вне RBAC (auth/me/public) | 69 |
 | Роли | 5 |
-| Ячейки роль×эндпоинт | 1190 |
-| Реализованы (hint) | 237 |
+| Ячейки роль×эндпоинт | 1200 |
+| Реализованы (hint) | 239 |
 | Stub / 501 (hint) | 1 — HTTP skip до реализации |
 
 ## Матрица (ожидание HTTP)
@@ -52,6 +52,8 @@
 | `billingDeletePaymentMethod` | `billing.manage` | yes | A | D | D | D | D |
 | `billingGetPaymentMethod` | `billing.view` | yes | A | D | D | D | D |
 | `billingListPayments` | `billing.view` | yes | A | D | D | D | D |
+| `billingGetPayment` | `billing.view` | yes | A | D | D | D | D |
+| `billingCheckPayment` | `billing.view` | yes | A | D | D | D | D |
 | `billingChangePlan` | `billing.manage` | yes | A | D | D | D | D |
 | `billingApplyPromo` | `billing.apply_promo` | yes | A | D | D | D | D |
 | `billingGetSubscription` | `billing.view` | yes | A | D | D | D | D |

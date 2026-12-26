@@ -117,7 +117,7 @@ public class WallAuditWorker {
             finding.setUpdatedAt(Instant.now());
             findingRepository.save(finding);
         } catch (VkToolsVkException ex) {
-            if (ex.captchaNeeded() || ex.tooManyRequests()) {
+            if (ex.shouldStopJob()) {
                 pauseJobsForDelete(finding.getWorkspaceId(), ex);
                 return true;
             }
@@ -233,7 +233,7 @@ public class WallAuditWorker {
                         "VK запросил капчу. Обход остановлен, прогресс сохранён.");
                 return;
             }
-            if (ex.tooManyRequests()) {
+            if (ex.shouldStopJob()) {
                 pause(job, "paused_rate_limit", "rate_limited", "VK ограничил частоту запросов. Обход приостановлен.");
                 return;
             }

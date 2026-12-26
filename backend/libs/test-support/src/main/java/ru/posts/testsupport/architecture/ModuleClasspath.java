@@ -37,6 +37,7 @@ public final class ModuleClasspath {
         "libs/vk-cover/build/classes/java/main",
         "libs/crosspost/build/classes/java/main",
         "libs/yookassa/build/classes/java/main",
+        "libs/billing/build/classes/java/main",
         "apps/api/build/classes/java/main",
         "apps/scheduler/build/classes/java/main",
         "apps/publisher/build/classes/java/main",

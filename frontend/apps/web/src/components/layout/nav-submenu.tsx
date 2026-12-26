@@ -14,16 +14,29 @@ type NavSubmenuProps = {
   anchor: HTMLElement;
   pathname: string;
   search?: string;
+  hash?: string;
   onClose: () => void;
+  onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
 };
 
-export function NavSubmenu({ items, label, menuId, anchor, pathname, search = '', onClose }: NavSubmenuProps) {
+export function NavSubmenu({
+  items,
+  label,
+  menuId,
+  anchor,
+  pathname,
+  search = '',
+  hash = '',
+  onClose,
+  onMouseEnter,
+  onMouseLeave,
+}: NavSubmenuProps) {
   const [placement, setPlacement] = useState(() =>
     placeMenu(anchor.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }, items.length),
   );
   const [index, setIndex] = useState(0);
   const links = useRef<Array<HTMLAnchorElement | null>>([]);
-  const currentId = activeChildId({ children: items }, pathname, search);
 
   useLayoutEffect(() => {
     const update = () => {
@@ -60,6 +73,8 @@ export function NavSubmenu({ items, label, menuId, anchor, pathname, search = ''
       data-testid={`nav-menu-${label}`}
       className="fixed z-50 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md"
       style={{ top: placement.top, left: placement.left, width: 240, maxHeight: placement.maxHeight }}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       onKeyDown={(event) => {
         if (event.key === 'ArrowDown') {
           event.preventDefault();
@@ -80,7 +95,7 @@ export function NavSubmenu({ items, label, menuId, anchor, pathname, search = ''
       }}
     >
       {items.map((item, itemIndex) => {
-        const current = item.id === currentId;
+        const current = activeChildId(items, { pathname, search, hash }) === item.id;
         return (
           <Link
             key={item.id}
@@ -90,11 +105,11 @@ export function NavSubmenu({ items, label, menuId, anchor, pathname, search = ''
             href={item.href}
             role="menuitem"
             tabIndex={itemIndex === index ? 0 : -1}
-            data-testid={`nav-child-${item.id}`}
             aria-current={current ? 'page' : undefined}
+            data-testid={`nav-child-${item.id}`}
             className={cn(
-              'block rounded-sm px-2 py-1.5 text-sm text-popover-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              current && 'bg-primary/10 font-medium text-primary',
+              'block whitespace-normal break-words rounded-sm px-2 py-1.5 text-sm leading-snug text-popover-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              current && 'bg-primary/10 text-primary',
             )}
             onClick={onClose}
           >

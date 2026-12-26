@@ -23,7 +23,7 @@ describe('NotificationItem', () => {
               postId,
               errorCode: 'no_permissions',
               errorMessage:
-                'VK не разрешает публикацию с этим типом подключения. Переподключите канал.',
+                'Публикация на личную страницу ВКонтакте недоступна при подключении через VK ID. Личную страницу можно отключить. Сообщества это не затрагивает.',
             },
           } as unknown as Notification
         }
@@ -32,7 +32,9 @@ describe('NotificationItem', () => {
 
     expect(screen.getByText('Ошибка публикации')).toBeInTheDocument();
     expect(
-      screen.getByText('VK не разрешает публикацию с этим типом подключения. Переподключите канал.'),
+      screen.getByText(
+        'Публикация на личную страницу ВКонтакте недоступна при подключении через VK ID. Личную страницу можно отключить. Сообщества это не затрагивает.',
+      ),
     ).toBeInTheDocument();
     expect(screen.getByRole('link')).toHaveAttribute('href', `/app/${workspaceId}/posts/${postId}`);
   });

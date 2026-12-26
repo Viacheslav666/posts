@@ -6,6 +6,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -340,6 +341,22 @@ class SocialInboundIT {
                         .header("X-Max-Bot-Api-Secret", "nope")
                         .content(objectMapper.writeValueAsBytes(body)))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("GET event-subscription without row → 200 not_configured")
+    void eventSubscriptionMissingIsNotConfigured() throws Exception {
+        Fixture fx = seedWorkspace();
+        ChannelEntity channel = tgChannel(fx.workspaceId(), null, "-42");
+        channelRepository.save(channel);
+
+        mockMvc.perform(get("/api/v1/channels/" + channel.getId() + "/event-subscription")
+                        .header("Authorization", "Bearer " + fx.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.configured").value(false))
+                .andExpect(jsonPath("$.status").value("not_configured"))
+                .andExpect(jsonPath("$.channelId").value(channel.getId().toString()))
+                .andExpect(jsonPath("$.workspaceId").value(fx.workspaceId().toString()));
     }
 
     @Test

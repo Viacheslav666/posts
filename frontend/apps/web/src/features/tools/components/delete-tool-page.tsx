@@ -25,6 +25,7 @@ import {
   previewWall,
   resumeVkToolJob,
 } from '../api/tools-api';
+import { clampLimitInput, parseLimit, VK_TOOL_LIMITS, vkLimitHint } from '../model/vk-limits';
 import { JobProgressCard } from './job-progress-card';
 import { VkChannelSelect } from './vk-channel-select';
 
@@ -56,6 +57,13 @@ const COPY: Record<
   },
 };
 
+const LIMIT_BY_KIND: Record<DeleteToolKind, number> = {
+  wall: VK_TOOL_LIMITS.wall,
+  photos: VK_TOOL_LIMITS.photos,
+  videos: VK_TOOL_LIMITS.videos,
+  members: VK_TOOL_LIMITS.members,
+};
+
 type DeleteToolPageProps = {
   workspaceId: string;
   kind: DeleteToolKind;
@@ -63,6 +71,7 @@ type DeleteToolPageProps = {
 
 export function DeleteToolPage({ workspaceId, kind }: DeleteToolPageProps) {
   const copy = COPY[kind];
+  const maxLimit = LIMIT_BY_KIND[kind];
   const me = useMe();
   const canView = useCan('channels.view', workspaceId);
   const canManage = useCan('channels.manage', workspaceId);
@@ -100,7 +109,7 @@ export function DeleteToolPage({ workspaceId, kind }: DeleteToolPageProps) {
     from: from ? new Date(from).toISOString() : undefined,
     to: to ? new Date(`${to}T23:59:59`).toISOString() : undefined,
     keyword: keyword.trim() || undefined,
-    limit: limit ? Number(limit) : undefined,
+    limit: parseLimit(limit, maxLimit),
     albumId: kind === 'photos' ? albumId : undefined,
     onlyReposts: kind === 'wall' ? onlyReposts : undefined,
     onlyWithLinks: kind === 'wall' ? onlyWithLinks : undefined,
@@ -200,10 +209,15 @@ export function DeleteToolPage({ workspaceId, kind }: DeleteToolPageProps) {
             <Input
               type="number"
               min={1}
+              max={maxLimit}
               value={limit}
-              onChange={(event) => setLimit(event.target.value)}
-              placeholder="Без лимита"
+              onChange={(event) => setLimit(clampLimitInput(event.target.value, maxLimit))}
+              placeholder={`До ${maxLimit}`}
+              data-testid="tools-limit"
             />
+            <span className="text-xs text-muted-foreground" data-testid="tools-limit-hint">
+              {vkLimitHint(maxLimit)} Если поле пустое, за запуск берётся не больше {maxLimit}.
+            </span>
           </label>
           {kind === 'wall' ? (
             <div className="space-y-2 text-sm">

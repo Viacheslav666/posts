@@ -59,10 +59,15 @@ public class VkToolsVkClient {
             if (code == VkToolsVkException.CAPTCHA_NEEDED) {
                 throw new VkToolsVkException(code, method, "VK запросил капчу. Задача остановлена.");
             }
-            if ((code == VkToolsVkException.TOO_MANY_REQUESTS
-                            || code == VkToolsVkException.FLOOD_CONTROL
-                            || code == VkToolsVkException.RATE_LIMIT)
-                    && attempt < properties.getMaxBackoffAttempts()) {
+            if (code == VkToolsVkException.FLOOD_CONTROL) {
+                throw new VkToolsVkException(code, method, "Сработал flood-лимит VK. Задача остановлена.");
+            }
+            if (code == VkToolsVkException.RATE_LIMIT_REACHED) {
+                throw new VkToolsVkException(
+                        code, method, "Достигнут количественный лимит метода VK. Задача остановлена.");
+            }
+            if (code == VkToolsVkException.TOO_MANY_REQUESTS && attempt < properties.getMaxBackoffAttempts()) {
+                rateLimiter.penalize(rateKey);
                 rateLimiter.backoff(attempt);
                 attempt++;
                 continue;

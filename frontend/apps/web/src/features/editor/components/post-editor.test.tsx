@@ -2,11 +2,14 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CHANNEL_IDS } from '@/mocks/channel-store';
 import { PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
 import { setAccessToken } from '@/shared/api-client';
 import { renderWithProviders } from '@/test/render';
 
-import { clearDraft } from '../model/draft-db';
+import { clearDraft, loadDraft } from '../model/draft-db';
+import { createDefaultPostOptions } from '../model/defaults';
+import { EMPTY_DOC } from '../model/types';
 import { PostEditor } from './post-editor';
 
 vi.mock('./tip-tap-editor', async () => {
@@ -49,11 +52,23 @@ vi.mock('next/navigation', () => ({
   useParams: () => ({ workspace: PERSONAL_WORKSPACE_ID }),
 }));
 
+vi.mock('../model/draft-db', async () => {
+  const actual = await vi.importActual<typeof import('../model/draft-db')>('../model/draft-db');
+  return {
+    ...actual,
+    loadDraft: vi.fn(actual.loadDraft),
+  };
+});
+
 describe('PostEditor', () => {
   beforeEach(async () => {
     setAccessToken('msw.access.token');
     await clearDraft(PERSONAL_WORKSPACE_ID, 'test-draft');
     await clearDraft(PERSONAL_WORKSPACE_ID, 'test-draft-ad');
+    await clearDraft(PERSONAL_WORKSPACE_ID, 'test-draft-saved');
+    await clearDraft(PERSONAL_WORKSPACE_ID, 'new');
+    vi.mocked(loadDraft).mockReset();
+    vi.mocked(loadDraft).mockImplementation(async () => undefined);
   });
 
   it('loads channel picker from /channels, variants and preview', async () => {
@@ -62,14 +77,63 @@ describe('PostEditor', () => {
     );
 
     expect(await screen.findByRole('heading', { name: 'Редактор поста' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Каналы публикации')).toBeInTheDocument();
+    expect(screen.getByLabelText('Сообщества')).toBeInTheDocument();
+    expect(screen.getByText('Куда публиковать')).toBeInTheDocument();
     expect(screen.getByLabelText('Предпросмотр')).toBeInTheDocument();
     expect(screen.getByLabelText('Текст поста')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Общий текст' })).toBeInTheDocument();
+    expect(screen.getByTestId('post-editor-columns')).toHaveClass('lg:grid-cols-12');
+    expect(screen.getByTestId('editor-main-column')).toBeInTheDocument();
+    expect(screen.getByTestId('editor-side-column')).toBeInTheDocument();
 
     await waitFor(() => {
       expect(screen.getByText('Posts — новости')).toBeInTheDocument();
     });
+  });
+
+  it('opens a new post with zero communities selected', async () => {
+    renderWithProviders(
+      <PostEditor workspaceId={PERSONAL_WORKSPACE_ID} draftId="new" />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Posts — новости')).toBeInTheDocument();
+    });
+    expect(screen.getByText('Выбрано: 0')).toBeInTheDocument();
+    const picker = screen.getByLabelText('Сообщества');
+    const boxes = picker.querySelectorAll('input[type="checkbox"]');
+    expect([...boxes].some((box) => (box as HTMLInputElement).checked)).toBe(false);
+    expect(screen.getByPlaceholderText('Поиск сообществ')).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Поиск каналов')).not.toBeInTheDocument();
+    expect(screen.queryByText('Каналы')).not.toBeInTheDocument();
+  });
+
+  it('keeps saved communities when opening an existing draft', async () => {
+    vi.mocked(loadDraft).mockResolvedValue({
+      id: 'test-draft-saved',
+      workspaceId: PERSONAL_WORKSPACE_ID,
+      updatedAt: new Date().toISOString(),
+      baseHtml: '',
+      baseDoc: EMPTY_DOC,
+      selectedChannelIds: [CHANNEL_IDS.vkNews],
+      variants: [],
+      previewNetwork: 'tg',
+      activeVariant: 'base',
+      media: [],
+      stringAttachments: [],
+      publicationKind: 'post',
+      options: createDefaultPostOptions(),
+    });
+
+    renderWithProviders(
+      <PostEditor workspaceId={PERSONAL_WORKSPACE_ID} draftId="test-draft-saved" />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Выбрано: 1')).toBeInTheDocument();
+    });
+    const news = screen.getByText('Posts — новости').closest('label')?.querySelector('input');
+    expect(news).toBeChecked();
   });
 
   it('supports keyboard navigation across toolbar and channel search', async () => {
@@ -82,7 +146,7 @@ describe('PostEditor', () => {
     await waitFor(() => {
       expect(screen.getByText('Posts — новости')).toBeInTheDocument();
     });
-    const search = screen.getByPlaceholderText('Поиск каналов');
+    const search = screen.getByPlaceholderText('Поиск сообществ');
     search.focus();
     expect(search).toHaveFocus();
 
@@ -104,6 +168,7 @@ describe('PostEditor', () => {
     await waitFor(() => {
       expect(screen.getByText('Posts — новости')).toBeInTheDocument();
     });
+    await user.click(screen.getByText('@posts_news'));
     await screen.findByText('Ошибок нет — можно планировать.');
 
     const editor = screen.getByTestId('mock-tiptap');
@@ -127,6 +192,7 @@ describe('PostEditor', () => {
     await user.click(screen.getByTestId('ad-is-ad-toggle'));
     expect(await screen.findByTestId('ad-schedule-block')).toBeInTheDocument();
     expect(screen.getByTestId('editor-schedule')).toBeDisabled();
+    await user.click(screen.getByTestId('preview-toggle'));
     expect(screen.getByTestId('ad-marking-slot')).toBeInTheDocument();
   });
 

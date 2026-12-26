@@ -1,5 +1,6 @@
 'use client';
 
+import type { Channel } from '@posts/api-client';
 import {
   Button,
   EmptyState,
@@ -16,6 +17,7 @@ import { Image as ImageIcon, ShieldOff } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
+import { CommunityPicker } from '@/components/channels/community-picker';
 import { ChannelEventStatus } from '@/features/automations-common';
 import { listChannels } from '@/features/channels/api/channels-api';
 import { queryKeys } from '@/shared/api-client';
@@ -198,7 +200,7 @@ export function CoversPage({ workspaceId }: CoversPageProps) {
               workspaceId={workspaceId}
               draft={draft}
               canManage={canManage}
-              vkChannels={vkChannels.map((channel) => ({ id: channel.id ?? '', title: channel.title ?? channel.id ?? '' }))}
+              vkChannels={vkChannels}
               selectedWidgetId={selectedWidgetId}
               previewUrl={previewUrl}
               templates={templatesQuery.data ?? []}
@@ -237,8 +239,6 @@ export function CoversPage({ workspaceId }: CoversPageProps) {
   );
 }
 
-type ChannelOption = { id: string; title: string };
-
 function CoverEditor({
   workspaceId,
   draft,
@@ -258,7 +258,7 @@ function CoverEditor({
   workspaceId: string;
   draft: CoverConfig;
   canManage: boolean;
-  vkChannels: ChannelOption[];
+  vkChannels: Channel[];
   selectedWidgetId: string | null;
   previewUrl: string | null;
   templates: { id: string; name: string; description: string; document: CoverDocument }[];
@@ -315,18 +315,14 @@ function CoverEditor({
               ))}
             </SelectContent>
           </Select>
-          <Select value={draft.channelId} onValueChange={(value) => onChange({ ...draft, channelId: value })}>
-            <SelectTrigger className="w-56" data-testid="covers-channel">
-              <SelectValue placeholder={t('community')} />
-            </SelectTrigger>
-            <SelectContent>
-              {vkChannels.map((channel) => (
-                <SelectItem key={channel.id} value={channel.id}>
-                  {channel.title}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="min-w-[16rem] flex-1" data-testid="covers-channel">
+            <CommunityPicker
+              communities={vkChannels}
+              value={draft.channelId}
+              onChange={(channelId) => onChange({ ...draft, channelId })}
+              testId="covers-community-picker"
+            />
+          </div>
           <div data-testid="covers-callback-status">
             <ChannelEventStatus workspaceId={workspaceId} channelId={draft.channelId} compact />
           </div>

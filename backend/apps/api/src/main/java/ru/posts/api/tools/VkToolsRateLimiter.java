@@ -25,6 +25,7 @@ public class VkToolsRateLimiter {
     private final Sleeper sleeper;
     private final ConcurrentHashMap<String, Object> locks = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Long> lastCallAt = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Long> extraIntervalMs = new ConcurrentHashMap<>();
 
     @Autowired
     public VkToolsRateLimiter(
@@ -48,7 +49,8 @@ public class VkToolsRateLimiter {
             long wait = 0;
             if (last != null) {
                 long jitter = jitterMs == 0 ? 0 : ThreadLocalRandom.current().nextLong(jitterMs + 1);
-                wait = minIntervalMs + jitter - (now - last);
+                long extra = extraIntervalMs.getOrDefault(bucket, 0L);
+                wait = minIntervalMs + extra + jitter - (now - last);
             }
             if (wait > 0) {
                 sleep(wait);
@@ -61,6 +63,17 @@ public class VkToolsRateLimiter {
         long base = Math.min(30_000L, 1000L * (1L << Math.min(attempt, 5)));
         long jitter = jitterMs == 0 ? 0 : ThreadLocalRandom.current().nextLong(Math.max(1, jitterMs));
         sleep(base + jitter);
+    }
+
+    /** After VK error 6, slow this token further instead of keeping the original pace. */
+    public void penalize(String key) {
+        String bucket = key == null || key.isBlank() ? "vk-tools" : key;
+        extraIntervalMs.merge(bucket, Math.max(minIntervalMs, 350L), (current, add) -> Math.min(2_000L, current + add));
+    }
+
+    long extraIntervalMs(String key) {
+        String bucket = key == null || key.isBlank() ? "vk-tools" : key;
+        return extraIntervalMs.getOrDefault(bucket, 0L);
     }
 
     private void sleep(long millis) {

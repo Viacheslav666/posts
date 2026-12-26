@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  isConnectableStatus,
+  isNotConfiguredSubscription,
   isRepairableStatus,
   networkHintKey,
   normalizeEventSubscriptionStatus,
@@ -14,6 +16,8 @@ describe('event-subscription model', () => {
     expect(normalizeEventSubscriptionStatus('failed')).toBe('failed');
     expect(normalizeEventSubscriptionStatus('degraded')).toBe('degraded');
     expect(normalizeEventSubscriptionStatus('disabled')).toBe('disabled');
+    expect(normalizeEventSubscriptionStatus('not_configured')).toBe('not_configured');
+    expect(normalizeEventSubscriptionStatus('NOT_CONFIGURED')).toBe('not_configured');
   });
 
   it('maps unknown status to unknown', () => {
@@ -27,6 +31,7 @@ describe('event-subscription model', () => {
     expect(toEventSubscriptionUiStatus('failed')).toBe('failed');
     expect(toEventSubscriptionUiStatus('degraded')).toBe('failed');
     expect(toEventSubscriptionUiStatus('disabled')).toBe('disabled');
+    expect(toEventSubscriptionUiStatus('not_configured')).toBe('not_configured');
   });
 
   it('marks failed/pending/disabled as repairable', () => {
@@ -35,6 +40,15 @@ describe('event-subscription model', () => {
     expect(isRepairableStatus('pending')).toBe(true);
     expect(isRepairableStatus('disabled')).toBe(true);
     expect(isRepairableStatus('active')).toBe(false);
+    expect(isRepairableStatus('not_configured')).toBe(false);
+  });
+
+  it('treats missing callback subscription as connectable', () => {
+    expect(isConnectableStatus('not_configured')).toBe(true);
+    expect(isConnectableStatus('active')).toBe(false);
+    expect(isNotConfiguredSubscription({ status: 'not_configured' })).toBe(true);
+    expect(isNotConfiguredSubscription({ status: 'active', configured: false })).toBe(true);
+    expect(isNotConfiguredSubscription({ status: 'active', configured: true })).toBe(false);
   });
 
   it('resolves network hint keys', () => {

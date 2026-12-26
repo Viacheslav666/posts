@@ -15,6 +15,8 @@ import {
   repairEventSubscription,
 } from '../api/event-subscription-api';
 import {
+  isConnectableStatus,
+  isNotConfiguredSubscription,
   isRepairableStatus,
   networkHintKey,
   toEventSubscriptionUiStatus,
@@ -29,6 +31,7 @@ const BADGE_VARIANT: Record<
   pending: 'review',
   failed: 'failed',
   disabled: 'paused',
+  not_configured: 'outline',
   unknown: 'outline',
 };
 
@@ -90,9 +93,11 @@ export function ChannelEventStatus({
   }
 
   const sub = query.data;
-  const uiStatus = toEventSubscriptionUiStatus(sub.status);
+  const notConfigured = isNotConfiguredSubscription(sub);
+  const uiStatus = notConfigured ? 'not_configured' : toEventSubscriptionUiStatus(sub.status);
   const hintKey = networkHintKey(sub.network);
   const showRepair = canManage && isRepairableStatus(sub.status);
+  const showConnect = canManage && (notConfigured || isConnectableStatus(sub.status));
   const lastEventLabel = sub.lastEventAt
     ? formatDistanceToNow(new Date(sub.lastEventAt), { addSuffix: true, locale: ru })
     : t('never');
@@ -119,7 +124,7 @@ export function ChannelEventStatus({
         ) : null}
       </div>
 
-      {!compact ? (
+      {!compact && !notConfigured ? (
         <dl className="mt-3 space-y-1 text-sm">
           <div className="flex flex-wrap gap-x-2">
             <dt className="text-muted-foreground">{t('lastEvent')}</dt>
@@ -143,8 +148,28 @@ export function ChannelEventStatus({
       ) : null}
 
       <p className="mt-3 text-sm text-muted-foreground" data-testid="channel-event-hint">
-        {t(`hints.${hintKey}`)}
+        {notConfigured ? t('notConfiguredHint') : t(`hints.${hintKey}`)}
       </p>
+
+      {showConnect ? (
+        <div className="mt-3">
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={repair.isPending}
+            data-testid="channel-event-connect"
+            onClick={() => repair.mutate()}
+          >
+            {repair.isPending ? t('connecting') : t('connect')}
+          </Button>
+          {repair.isError ? (
+            <p className="mt-2 text-sm text-destructive" role="alert">
+              {t('connectError')}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {showRepair ? (
         <div className="mt-3">

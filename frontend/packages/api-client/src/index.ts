@@ -230,6 +230,7 @@ export type Wallet = components['schemas']['Wallet'];
 export type Transaction = components['schemas']['Transaction'];
 export type TransactionPage = components['schemas']['TransactionPage'];
 export type PaymentListItem = components['schemas']['PaymentListItem'];
+export type PaymentCheckResponse = components['schemas']['PaymentCheckResponse'];
 export type PaymentPage = components['schemas']['PaymentPage'];
 export type PaymentMethod = components['schemas']['PaymentMethod'];
 export type AutopaySettings = components['schemas']['AutopaySettings'];

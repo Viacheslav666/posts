@@ -45,6 +45,10 @@ export function calendarItemAt(item: { publishedAt?: string; scheduledAt?: strin
   return item.publishedAt ?? item.scheduledAt;
 }
 
+export function calendarContentKind(item: { contentKind?: string }): 'post' | 'story' {
+  return item.contentKind === 'story' ? 'story' : 'post';
+}
+
 export function channelTitlesForItem(
   item: { channelIds?: string[]; channelTitles?: string[] },
   titlesById: Map<string, string>,

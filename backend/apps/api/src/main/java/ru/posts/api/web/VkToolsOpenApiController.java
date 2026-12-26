@@ -93,7 +93,7 @@ public class VkToolsOpenApiController {
             description = "OK",
             content = @Content(schema = @Schema(implementation = VkToolsDtos.PreviewResponse.class)))
     public VkToolsDtos.PreviewResponse previewWall(
-            @PathVariable UUID channelId, @RequestBody(required = false) VkToolsDtos.ScanFilters filters) {
+            @PathVariable UUID channelId, @Valid @RequestBody(required = false) VkToolsDtos.ScanFilters filters) {
         throw new NotImplementedException("vkToolsWallPreview");
     }
 
@@ -125,7 +125,7 @@ public class VkToolsOpenApiController {
             description = "OK",
             content = @Content(schema = @Schema(implementation = VkToolsDtos.PreviewResponse.class)))
     public VkToolsDtos.PreviewResponse previewPhotos(
-            @PathVariable UUID channelId, @RequestBody(required = false) VkToolsDtos.ScanFilters filters) {
+            @PathVariable UUID channelId, @Valid @RequestBody(required = false) VkToolsDtos.ScanFilters filters) {
         throw new NotImplementedException("vkToolsPhotosPreview");
     }
 
@@ -147,7 +147,7 @@ public class VkToolsOpenApiController {
             description = "OK",
             content = @Content(schema = @Schema(implementation = VkToolsDtos.PreviewResponse.class)))
     public VkToolsDtos.PreviewResponse previewVideos(
-            @PathVariable UUID channelId, @RequestBody(required = false) VkToolsDtos.ScanFilters filters) {
+            @PathVariable UUID channelId, @Valid @RequestBody(required = false) VkToolsDtos.ScanFilters filters) {
         throw new NotImplementedException("vkToolsVideosPreview");
     }
 
@@ -169,7 +169,7 @@ public class VkToolsOpenApiController {
             description = "OK",
             content = @Content(schema = @Schema(implementation = VkToolsDtos.PreviewResponse.class)))
     public VkToolsDtos.PreviewResponse previewMembers(
-            @PathVariable UUID channelId, @RequestBody(required = false) VkToolsDtos.ScanFilters filters) {
+            @PathVariable UUID channelId, @Valid @RequestBody(required = false) VkToolsDtos.ScanFilters filters) {
         throw new NotImplementedException("vkToolsMembersPreview");
     }
 

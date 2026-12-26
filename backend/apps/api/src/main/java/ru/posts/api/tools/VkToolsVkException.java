@@ -6,7 +6,7 @@ public class VkToolsVkException extends RuntimeException {
     public static final int TOO_MANY_REQUESTS = 6;
     public static final int FLOOD_CONTROL = 9;
     public static final int CAPTCHA_NEEDED = 14;
-    public static final int RATE_LIMIT = 29;
+    public static final int RATE_LIMIT_REACHED = 29;
 
     private final Integer errorCode;
     private final String method;
@@ -26,11 +26,23 @@ public class VkToolsVkException extends RuntimeException {
     }
 
     public boolean tooManyRequests() {
-        return errorCode != null
-                && (errorCode == TOO_MANY_REQUESTS || errorCode == FLOOD_CONTROL || errorCode == RATE_LIMIT);
+        return errorCode != null && errorCode == TOO_MANY_REQUESTS;
+    }
+
+    public boolean floodControl() {
+        return errorCode != null && errorCode == FLOOD_CONTROL;
     }
 
     public boolean captchaNeeded() {
         return errorCode != null && errorCode == CAPTCHA_NEEDED;
+    }
+
+    public boolean rateLimitReached() {
+        return errorCode != null && errorCode == RATE_LIMIT_REACHED;
+    }
+
+    /** Captcha, flood or method quota: stop the current launch instead of retrying. */
+    public boolean shouldStopJob() {
+        return captchaNeeded() || floodControl() || rateLimitReached() || tooManyRequests();
     }
 }

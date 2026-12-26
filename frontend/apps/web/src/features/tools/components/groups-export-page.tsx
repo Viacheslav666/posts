@@ -48,7 +48,10 @@ export function GroupsExportPage({ workspaceId }: { workspaceId: string }) {
     <div className="space-y-4" data-testid="tools-export-page">
       <div>
         <h1 className="text-2xl font-semibold">Экспорт списка групп</h1>
-        <p className="mt-1 text-sm text-muted-foreground">ID, короткое имя и ссылка для групп VK.</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          ID, короткое имя и ссылка для групп VK. Метод groups.get отдаёт не больше 1000 администрируемых
+          сообществ за один запрос.
+        </p>
       </div>
       {exportQuery.isError ? (
         <p className="text-sm text-destructive" role="alert">

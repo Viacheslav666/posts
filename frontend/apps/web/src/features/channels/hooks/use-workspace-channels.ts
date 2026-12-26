@@ -19,6 +19,7 @@ export type EditorChannelOption = {
   storyConnectionStatus?: Channel['storyConnectionStatus'];
   status?: Channel['status'];
   statusReason?: string;
+  type?: Channel['type'];
 };
 
 function toEditorOption(
@@ -42,6 +43,7 @@ function toEditorOption(
     storyConnectionStatus: channel.storyConnectionStatus,
     status: channel.status,
     statusReason: channel.statusReason,
+    type: channel.type,
   };
 }
 

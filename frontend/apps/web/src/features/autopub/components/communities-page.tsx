@@ -17,6 +17,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 
+import { CommunityPicker } from '@/components/channels/community-picker';
 import { listChannels } from '@/features/channels/api/channels-api';
 import { queryKeys } from '@/shared/api-client';
 import { useCan } from '@/shared/hooks/use-can';
@@ -132,21 +133,17 @@ export function AutopubCommunitiesPage({ workspaceId }: CommunitiesPageProps) {
             ))}
           </select>
         </label>
-        <label className="text-sm">
-          Сообщество
-          <select
-            className="mt-1 block rounded-md border border-border bg-background px-3 py-2"
+        <div className="min-w-[16rem] flex-1 text-sm">
+          <p className="mb-1">Сообщество</p>
+          <CommunityPicker
+            communities={vkChannels}
             value={channelId}
-            onChange={(event) => setChannelId(event.target.value)}
-          >
-            <option value="">Все сообщества</option>
-            {vkChannels.map((channel) => (
-              <option key={channel.id} value={channel.id}>
-                {channel.title}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={setChannelId}
+            allowEmpty
+            emptyLabel="Все сообщества"
+            testId="autopub-community-filter"
+          />
+        </div>
       </div>
 
       {rulesQuery.isLoading ? (

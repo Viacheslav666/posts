@@ -15,6 +15,7 @@ type StoryOptionsFormProps = {
   showOkTtlWarning: boolean;
   showVkTipsOption?: boolean;
   onChange: (patch: Partial<StoryDraft>) => void;
+  part?: 'all' | 'content' | 'publish';
 };
 
 export function StoryOptionsForm({
@@ -22,13 +23,22 @@ export function StoryOptionsForm({
   showOkTtlWarning,
   showVkTipsOption = false,
   onChange,
+  part = 'all',
 }: StoryOptionsFormProps) {
   const t = useTranslations('stories.options');
+  const showPublish = part === 'all' || part === 'publish';
+  const showContent = part === 'all' || part === 'content';
 
   return (
-    <section className="flex flex-col gap-4" data-testid="story-options-form" aria-label={t('label')}>
+    <section
+      className="flex flex-col gap-4"
+      data-testid={part === 'publish' ? 'story-publish-params' : 'story-options-form'}
+      aria-label={t('label')}
+    >
       <h2 className="text-sm font-semibold text-foreground">{t('title')}</h2>
 
+      {showPublish ? (
+        <>
       <label className="flex flex-col gap-1.5 text-sm">
         <span className="font-medium">{t('internalTitle')}</span>
         <Input
@@ -80,7 +90,10 @@ export function StoryOptionsForm({
           </p>
         ) : null}
       </label>
+        </>
+      ) : null}
 
+      {showContent ? (
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1.5 text-sm">
           <span className="font-medium">{t('linkText')}</span>
@@ -114,8 +127,9 @@ export function StoryOptionsForm({
           <span className="text-xs text-muted-foreground">{t('linkUrlHint')}</span>
         </label>
       </div>
+      ) : null}
 
-      {showVkTipsOption ? (
+      {showPublish && showVkTipsOption ? (
         <label className="flex items-center gap-2 text-sm" data-testid="story-add-to-news">
           <input
             type="checkbox"
@@ -130,6 +144,8 @@ export function StoryOptionsForm({
         </label>
       ) : null}
 
+      {showContent ? (
+        <>
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
@@ -161,6 +177,8 @@ export function StoryOptionsForm({
           data-testid="story-auto-delete-after"
         />
       </label>
+        </>
+      ) : null}
     </section>
   );
 }

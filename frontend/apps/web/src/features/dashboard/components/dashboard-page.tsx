@@ -27,6 +27,8 @@ import { ru } from 'date-fns/locale';
 import { getPostsAnalytics } from '@/features/analytics/api/analytics-api';
 import { publishedPostsYearTotal } from '@/features/analytics/model/aggregate';
 import { listChannels } from '@/features/channels/api/channels-api';
+import { channelTypeLabel } from '@/features/channels/model/channel-type-label';
+import { needsCommunityAttention } from '@/features/channels/model/vk-personal-page';
 import { listIngestItems, listIngestRules } from '@/features/grabber/api/grabber-api';
 import { OnboardingChecklist } from '@/features/onboarding/components/onboarding-checklist';
 import { listPosts, retryPublication, listPostPublications } from '@/features/posts/api/posts-api';
@@ -168,10 +170,7 @@ export function DashboardPage({ workspaceId }: DashboardPageProps) {
   const communityStats = useMemo(() => summarizeCommunities(channels), [channels]);
 
   const attentionChannels = useMemo(
-    () =>
-      channels.filter(
-        (ch) => ch.status === 'reauth_required' || ch.status === 'no_permissions',
-      ),
+    () => channels.filter((ch) => needsCommunityAttention(ch)),
     [channels],
   );
 
@@ -673,12 +672,15 @@ function ChannelRow({ channel, workspaceId }: { channel: Channel; workspaceId: s
   const status = channel.status;
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 py-2 last:border-0">
-      <Link
-        href={`/app/${workspaceId}/channels`}
-        className="text-sm font-medium text-foreground hover:underline"
-      >
-        {channel.title || channel.externalId || channel.id}
-      </Link>
+      <div className="min-w-0">
+        <Link
+          href={`/app/${workspaceId}/channels`}
+          className="text-sm font-medium text-foreground hover:underline"
+        >
+          {channel.title || channel.externalId || channel.id}
+        </Link>
+        <p className="text-xs text-muted-foreground">{channelTypeLabel(channel.type)}</p>
+      </div>
       {status === 'active' ||
       status === 'reauth_required' ||
       status === 'no_permissions' ||

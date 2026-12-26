@@ -143,6 +143,7 @@ export function useChangePlanMutation(workspaceId: string) {
       await queryClient.invalidateQueries({ queryKey: queryKeys.billing.wallet(workspaceId) });
       await queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.detail(workspaceId) });
       await queryClient.invalidateQueries({ queryKey: queryKeys.billing.usage(workspaceId) });
+      await queryClient.invalidateQueries({ queryKey: ['account'] });
     },
   });
 }

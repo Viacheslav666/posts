@@ -4883,6 +4883,144 @@ paths:
       summary: Payment history
       tags:
       - Billing
+  /api/v1/billing/payments/{paymentId}:
+    get:
+      operationId: billingGetPayment
+      parameters:
+      - in: path
+        name: paymentId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: workspaceId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentListItem"
+          description: Payment
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Get a workspace payment by id
+      tags:
+      - Billing
+  /api/v1/billing/payments/{paymentId}/check:
+    post:
+      operationId: billingCheckPayment
+      parameters:
+      - in: path
+        name: paymentId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: workspaceId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentCheckResponse"
+          description: Current payment and wallet state after provider check
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Reconcile a YooKassa payment and credit the wallet if it succeeded
+      tags:
+      - Billing
   /api/v1/billing/plan/change:
     post:
       operationId: billingChangePlan
@@ -6998,6 +7136,9 @@ paths:
       - Channels
   /api/v1/channels/{channelId}/event-subscription:
     get:
+      description: Returns 200 with configured=false and status=not_configured when
+        the channel is accessible but inbound events are not set up yet. Missing or
+        foreign channels stay 404.
       operationId: channelsEventSubscriptionGet
       parameters:
       - in: path
@@ -24163,6 +24304,8 @@ components:
         channelId:
           type: string
           format: uuid
+        configured:
+          type: boolean
         consumers:
           type: array
           items:
@@ -25870,6 +26013,27 @@ components:
       required:
       - newPassword
       - token
+    PaymentCheckResponse:
+      type: object
+      properties:
+        amountKopecks:
+          type: integer
+          format: int64
+        balanceKopecks:
+          type: integer
+          format: int64
+        credited:
+          type: boolean
+        paymentId:
+          type: string
+          format: uuid
+        providerStatus:
+          type: string
+        status:
+          type: string
+        workspaceId:
+          type: string
+          format: uuid
     PaymentListItem:
       type: object
       properties:
@@ -28148,13 +28312,20 @@ components:
         limit:
           type: integer
           format: int32
+          description: "Per-run item cap. Wall and photos: 1000, videos: 200, members:\
+            \ 500."
+          maximum: 1000
+          minimum: 1
         links:
           type: array
           items:
             type: string
+          maxItems: 1000
+          minItems: 0
         offset:
           type: integer
           format: int32
+          minimum: 0
         onlyReposts:
           type: boolean
         onlyWithLinks:

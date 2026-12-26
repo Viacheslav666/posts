@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { COVER_IDS, resetCoversStore } from '@/mocks/covers-store';
+import { resetEventSubscriptionStore } from '@/mocks/event-subscription-store';
 import { PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
 import { setAccessToken } from '@/shared/api-client';
 import { renderWithProviders } from '@/test/render';
@@ -18,6 +19,7 @@ vi.mock('next/navigation', () => ({
 describe('CoversPage', () => {
   beforeEach(() => {
     resetCoversStore();
+    resetEventSubscriptionStore();
     setAccessToken('msw.access.token');
   });
 
@@ -31,6 +33,15 @@ describe('CoversPage', () => {
     expect(screen.getByTestId('covers-add-widget')).toBeInTheDocument();
     expect(screen.getByText('Мои виджеты')).toBeInTheDocument();
     expect(screen.getByText('Готовые шаблоны')).toBeInTheDocument();
+  });
+
+  it('searches communities in the cover editor', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<CoversPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    await screen.findByTestId('covers-community-picker');
+    await user.type(screen.getByTestId('covers-community-picker-search'), 'stories');
+    expect(screen.getByText('VK без stories')).toBeInTheDocument();
+    expect(screen.queryByText('Posts — новости')).not.toBeInTheDocument();
   });
 
   it('toggles the grid and cover status', async () => {
@@ -53,5 +64,25 @@ describe('CoversPage', () => {
     await waitFor(() => {
       expect(screen.getByTestId('covers-preview-image')).toBeInTheDocument();
     });
+  });
+
+  it('shows calm callback status when the selected VK channel has no event subscription', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<CoversPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    await screen.findByTestId('covers-canvas');
+
+    await user.click(screen.getByTestId('covers-channel'));
+    await user.click(await screen.findByRole('option', { name: 'VK без stories' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('channel-event-status')).toHaveAttribute(
+        'data-status',
+        'not_configured',
+      );
+    });
+    expect(screen.getByTestId('covers-callback-status')).toHaveTextContent('События не подключены');
+    expect(screen.queryByTestId('channel-event-status-error')).not.toBeInTheDocument();
+    expect(screen.queryByText('Не удалось загрузить статус')).not.toBeInTheDocument();
+    expect(screen.queryByText('Проверьте доступ к каналу или повторите позже.')).not.toBeInTheDocument();
   });
 });

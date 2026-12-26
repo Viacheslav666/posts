@@ -101,6 +101,7 @@ posts:
     max-catch-up-days: 14
     low-balance-days-threshold: 3
     autopay-batch-size: 200
+    reconcile-batch-size: 100
     yookassa:
       shop-id: ${POSTS_YOOKASSA_SHOP_ID:test-shop-id-00000000}
       secret-key: ${POSTS_YOOKASSA_SECRET_KEY:test-secret-key-not-a-real-credential}

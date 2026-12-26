@@ -9,6 +9,7 @@ import { useTranslations } from 'next-intl';
 import { PlanLimitPaywall } from '@/features/billing/components/plan-limit-paywall';
 import { registerPostOrd } from '@/features/editor/api/posts-api';
 import { AdMarkingForm } from '@/features/editor/components/ad-marking-form';
+import { CollapsiblePreview } from '@/features/editor/components/collapsible-preview';
 import { useWorkspaceChannels } from '@/features/channels/hooks/use-workspace-channels';
 import { vkPublishBlockReason } from '@/features/channels/model/vk-publish-block';
 import { useOrdConnections } from '@/features/ord/hooks/use-ord-queries';
@@ -327,17 +328,14 @@ export function StoryEditor({ workspaceId }: StoryEditorProps) {
         </p>
       ) : null}
 
-      <div className="grid flex-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,320px)]">
-        <div className="flex min-w-0 flex-col gap-4">
-          <StoryChannelPicker
-            workspaceId={workspaceId}
-            channels={channels}
-            loading={channelsLoading}
-            selectedIds={draft.selectedChannelIds}
-            onChange={(selectedChannelIds) => patchDraft({ selectedChannelIds })}
-            onConnected={() => void refetch()}
-          />
-
+      <div
+        className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-12"
+        data-testid="story-editor-columns"
+      >
+        <div
+          className="flex min-w-0 flex-col gap-4 lg:col-span-7 xl:col-span-8"
+          data-testid="story-main-column"
+        >
           <StoryMediaBlock
             workspaceId={workspaceId}
             media={draft.media}
@@ -350,6 +348,29 @@ export function StoryEditor({ workspaceId }: StoryEditorProps) {
           />
 
           <StoryOptionsForm
+            part="content"
+            draft={draft}
+            showOkTtlWarning={showOkTtlWarning}
+            showVkTipsOption={showVkTipsOption}
+            onChange={patchDraft}
+          />
+        </div>
+
+        <aside
+          className="flex min-w-0 flex-col gap-4 lg:col-span-5 xl:col-span-4"
+          data-testid="story-side-column"
+        >
+          <StoryChannelPicker
+            workspaceId={workspaceId}
+            channels={channels}
+            loading={channelsLoading}
+            selectedIds={draft.selectedChannelIds}
+            onChange={(selectedChannelIds) => patchDraft({ selectedChannelIds })}
+            onConnected={() => void refetch()}
+          />
+
+          <StoryOptionsForm
+            part="publish"
             draft={draft}
             showOkTtlWarning={showOkTtlWarning}
             showVkTipsOption={showVkTipsOption}
@@ -381,17 +402,19 @@ export function StoryEditor({ workspaceId }: StoryEditorProps) {
               {t('ad.unavailable')}
             </p>
           )}
-        </div>
 
-        <StoryPreview
-          media={draft.media}
-          linkText={draft.linkText}
-          channelName={previewChannelName}
-          adEnabled={draft.isAd}
-          erid={erid}
-          advertiserName={draft.ad.advertiserName}
-          ttlLabel={ttlLabel}
-        />
+          <CollapsiblePreview testId="story-preview-toggle">
+            <StoryPreview
+              media={draft.media}
+              linkText={draft.linkText}
+              channelName={previewChannelName}
+              adEnabled={draft.isAd}
+              erid={erid}
+              advertiserName={draft.ad.advertiserName}
+              ttlLabel={ttlLabel}
+            />
+          </CollapsiblePreview>
+        </aside>
       </div>
     </div>
   );

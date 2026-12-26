@@ -71,7 +71,7 @@ public class VkToolsController {
     @PostMapping("/api/v1/channels/{channelId}/tools/vk/wall/preview")
     @Operation(operationId = "vkToolsWallPreview", summary = "Preview wall posts matching delete filters")
     public VkToolsDtos.PreviewResponse previewWall(
-            @PathVariable UUID channelId, @RequestBody(required = false) VkToolsDtos.ScanFilters filters) {
+            @PathVariable UUID channelId, @Valid @RequestBody(required = false) VkToolsDtos.ScanFilters filters) {
         return tools.previewWall(SecurityAuthSupport.requirePrincipal().userId(), channelId, filters);
     }
 
@@ -91,7 +91,7 @@ public class VkToolsController {
     @PostMapping("/api/v1/channels/{channelId}/tools/vk/photos/preview")
     @Operation(operationId = "vkToolsPhotosPreview", summary = "Preview photos matching delete filters")
     public VkToolsDtos.PreviewResponse previewPhotos(
-            @PathVariable UUID channelId, @RequestBody(required = false) VkToolsDtos.ScanFilters filters) {
+            @PathVariable UUID channelId, @Valid @RequestBody(required = false) VkToolsDtos.ScanFilters filters) {
         return tools.previewPhotos(SecurityAuthSupport.requirePrincipal().userId(), channelId, filters);
     }
 
@@ -105,7 +105,7 @@ public class VkToolsController {
     @PostMapping("/api/v1/channels/{channelId}/tools/vk/videos/preview")
     @Operation(operationId = "vkToolsVideosPreview", summary = "Preview videos matching delete filters")
     public VkToolsDtos.PreviewResponse previewVideos(
-            @PathVariable UUID channelId, @RequestBody(required = false) VkToolsDtos.ScanFilters filters) {
+            @PathVariable UUID channelId, @Valid @RequestBody(required = false) VkToolsDtos.ScanFilters filters) {
         return tools.previewVideos(SecurityAuthSupport.requirePrincipal().userId(), channelId, filters);
     }
 
@@ -119,7 +119,7 @@ public class VkToolsController {
     @PostMapping("/api/v1/channels/{channelId}/tools/vk/members/preview")
     @Operation(operationId = "vkToolsMembersPreview", summary = "Preview deleted or banned community members")
     public VkToolsDtos.PreviewResponse previewMembers(
-            @PathVariable UUID channelId, @RequestBody(required = false) VkToolsDtos.ScanFilters filters) {
+            @PathVariable UUID channelId, @Valid @RequestBody(required = false) VkToolsDtos.ScanFilters filters) {
         return tools.previewMembers(SecurityAuthSupport.requirePrincipal().userId(), channelId, filters);
     }
 

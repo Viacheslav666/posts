@@ -8,6 +8,8 @@ import { PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
 import { setAccessToken } from '@/shared/api-client';
 import { renderWithProviders } from '@/test/render';
 
+import { DeleteToolPage } from './delete-tool-page';
+import { JobProgressCard } from './job-progress-card';
 import { ResolveIdPage } from './resolve-id-page';
 import { ToolsHubPage } from './tools-hub-page';
 import { WallAuditFindingsPage } from './wall-audit-findings-page';
@@ -72,6 +74,10 @@ describe('VK tools pages', () => {
     await user.type(screen.getByTestId('tools-channel-search'), 'новости');
     expect(screen.getByText('Posts — новости')).toBeInTheDocument();
     expect(screen.getByTestId('tools-wall-warning')).toHaveTextContent('восстановить невозможно');
+    expect(screen.getByTestId('tools-wall-limit')).toHaveAttribute('max', '1000');
+    expect(screen.getByTestId('tools-wall-limit-hint')).toHaveTextContent(
+      'Максимум 1000 за один запуск. Защита от капчи и лимитов VK.',
+    );
     expect(screen.getByTestId('tools-start-delete')).toBeDisabled();
     await user.click(screen.getByTestId('tools-preview'));
     expect(await screen.findByTestId('tools-preview-result')).toHaveTextContent('Найдено: 3');
@@ -103,5 +109,35 @@ describe('VK tools pages', () => {
     await waitFor(() => {
       expect(screen.getByText('Пока нет постов на проверку.')).toBeInTheDocument();
     });
+  });
+
+  it('caps photo cleanup at 1000 items per launch', async () => {
+    renderWithProviders(<DeleteToolPage workspaceId={PERSONAL_WORKSPACE_ID} kind="photos" />);
+    expect(await screen.findByTestId('tools-limit')).toHaveAttribute('max', '1000');
+    expect(screen.getByTestId('tools-limit-hint')).toHaveTextContent(
+      'Максимум 1000 за один запуск. Защита от капчи и лимитов VK.',
+    );
+  });
+
+  it('shows a partial report when VK pauses the job', () => {
+    renderWithProviders(
+      <JobProgressCard
+        job={{
+          id: 'job-1',
+          tool: 'wall_delete',
+          status: 'paused_captcha',
+          matchedCount: 10,
+          processedCount: 4,
+          deletedCount: 4,
+          failedCount: 0,
+        }}
+        canManage
+        onCancel={() => undefined}
+        onResume={() => undefined}
+      />,
+    );
+    expect(screen.getByTestId('tools-job-partial')).toHaveTextContent('Обработано: 4');
+    expect(screen.getByTestId('tools-job-partial')).toHaveTextContent('осталось: 6');
+    expect(screen.getByTestId('tools-job-pause-hint')).toHaveTextContent('Сделайте паузу и продолжите');
   });
 });

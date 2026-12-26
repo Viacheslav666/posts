@@ -9,18 +9,16 @@ import { useCan } from '@/shared/hooks/use-can';
 import { useQuery } from '@tanstack/react-query';
 
 import { getWallet } from '../api/billing-api';
+import { planDisplayName } from '../group-label';
 import { formatKopecks, isLowBalance } from '../model/money';
 
 type HeaderPlanChipProps = {
   workspaceId: string;
 };
 
-const PLAN_NAME_KEYS = new Set(['free', 'start', 'pro', 'agency']);
-
 /** Баланс / тариф в шапке (FE-10b) с русским названием тарифа. */
 export function HeaderPlanChip({ workspaceId }: HeaderPlanChipProps) {
   const t = useTranslations('billing.header');
-  const tPlans = useTranslations('pricing.plans');
   const canView = useCan('billing.view', workspaceId);
 
   const walletQuery = useQuery({
@@ -39,10 +37,7 @@ export function HeaderPlanChip({ workspaceId }: HeaderPlanChipProps) {
   }
 
   const wallet = walletQuery.data;
-  const planCode = (wallet?.planCode ?? 'free').toLowerCase();
-  const planLabel = PLAN_NAME_KEYS.has(planCode)
-    ? tPlans(`${planCode}.name` as 'pro.name')
-    : planCode;
+  const planLabel = planDisplayName(wallet?.planCode ?? 'free');
   const frozen = wallet?.billingStatus === 'frozen';
   const low = wallet ? isLowBalance(wallet) : false;
   const balanceLabel =

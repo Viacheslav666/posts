@@ -25,6 +25,7 @@ import { useCan } from '@/shared/hooks/use-can';
 import { listChannels } from '../api/channels-api';
 import { toSocialNetwork } from '../model/network-map';
 import { CONNECTABLE_NETWORKS, type ConnectableNetwork } from '../model/types';
+import { isVkPersonalPage } from '../model/vk-personal-page';
 import { ChannelCard } from './channel-card';
 import { ChannelSetsPanel } from './channel-sets-panel';
 import { ConnectFirstChannel } from './connect-first-channel';
@@ -187,6 +188,9 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
             {CONNECTABLE_NETWORKS.map((network) => {
               const items = grouped[network] ?? [];
               const icon = toSocialNetwork(network);
+              const personalPages = network === 'vk' ? items.filter((channel) => isVkPersonalPage(channel)) : [];
+              const communities =
+                network === 'vk' ? items.filter((channel) => !isVkPersonalPage(channel)) : items;
               return (
                 <section key={network} aria-label={t(`networks.${network}`)} className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
@@ -213,23 +217,57 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
                     <p className="text-sm text-muted-foreground">{t('grid.emptyNetwork')}</p>
                   ) : (
                     <>
-                      <ul className="grid gap-3 sm:grid-cols-2">
-                        {items.slice(0, shown).map((channel) => (
-                          <ChannelCard
-                            key={channel.id}
-                            channel={channel}
-                            workspaceId={workspaceId}
-                            projects={projects}
-                            canManage={canManage}
-                            onReconnect={(net) => setWizardNetwork(net)}
-                          />
-                        ))}
-                      </ul>
-                      {items.length > shown ? (
-                        <Button type="button" variant="outline" onClick={() => setShown((value) => value + 40)}>
-                          {t('showMore')}
-                        </Button>
+                      {personalPages.length > 0 ? (
+                        <div className="space-y-3" data-testid="vk-personal-pages">
+                          <h3 className="text-sm font-semibold text-foreground">
+                            {t('personalPages.title')}
+                            <span className="ml-2 text-sm font-normal text-muted-foreground">
+                              ({personalPages.length})
+                            </span>
+                          </h3>
+                          <ul className="grid gap-3 sm:grid-cols-2">
+                            {personalPages.map((channel) => (
+                              <ChannelCard
+                                key={channel.id}
+                                channel={channel}
+                                workspaceId={workspaceId}
+                                projects={projects}
+                                canManage={canManage}
+                                onReconnect={(net) => setWizardNetwork(net)}
+                              />
+                            ))}
+                          </ul>
+                        </div>
                       ) : null}
+                      {communities.length === 0 ? null : (
+                        <div className="space-y-3" data-testid={network === 'vk' ? 'vk-communities' : undefined}>
+                          {network === 'vk' && personalPages.length > 0 ? (
+                            <h3 className="text-sm font-semibold text-foreground">
+                              {t('personalPages.communities')}
+                              <span className="ml-2 text-sm font-normal text-muted-foreground">
+                                ({communities.length})
+                              </span>
+                            </h3>
+                          ) : null}
+                          <ul className="grid gap-3 sm:grid-cols-2">
+                            {communities.slice(0, shown).map((channel) => (
+                              <ChannelCard
+                                key={channel.id}
+                                channel={channel}
+                                workspaceId={workspaceId}
+                                projects={projects}
+                                canManage={canManage}
+                                onReconnect={(net) => setWizardNetwork(net)}
+                              />
+                            ))}
+                          </ul>
+                          {communities.length > shown ? (
+                            <Button type="button" variant="outline" onClick={() => setShown((value) => value + 40)}>
+                              {t('showMore')}
+                            </Button>
+                          ) : null}
+                        </div>
+                      )}
                     </>
                   )}
                 </section>
