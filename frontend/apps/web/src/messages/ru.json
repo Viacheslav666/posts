@@ -19,6 +19,8 @@
     "themeSystem": "Системная тема",
     "toggleTheme": "Переключить тему",
     "menu": "Меню",
+    "collapseSidebar": "Свернуть меню",
+    "expandSidebar": "Развернуть меню",
     "workspace": "Рабочее пространство"
   },
   "publicNav": {
@@ -708,14 +710,14 @@
       "searchPlaceholder": "Заголовок или текст",
       "status": "Статус",
       "network": "Сеть",
-      "channel": "Канал",
+      "channel": "Сообщество",
       "author": "Автор",
       "from": "С даты",
       "to": "По дату",
       "sort": "Сортировка",
       "allStatuses": "Все статусы",
       "allNetworks": "Все сети",
-      "allChannels": "Все каналы",
+      "allChannels": "Все сообщества",
       "allAuthors": "Все авторы",
       "contentKind": "Тип",
       "allKinds": "Все типы",
@@ -757,7 +759,7 @@
       "failed_retryable": "Ошибка (повтор)",
       "failed_permanent": "Ошибка",
       "cancelled": "Отменено",
-      "waiting_for_channel": "Ждёт канал",
+      "waiting_for_channel": "Ждёт сообщество",
       "waiting_permissions": "Ждёт права"
     },
     "pagination": {
@@ -779,7 +781,7 @@
       "errorTitle": "Не удалось выполнить действие"
     },
     "detail": {
-      "publications": "Публикации по каналам",
+      "publications": "Публикации по сообществам",
       "noPublications": "Публикаций ещё нет",
       "scheduledAt": "Запланировано: {value}",
       "attempts": "Попыток: {count}",
@@ -827,10 +829,10 @@
       "scheduledAt": "Старт",
       "stepMinutes": "Шаг, мин",
       "asClips": "Публиковать видео как клипы VK",
-      "readyHint": "Каналов: {channels}; файлов: {files}",
+      "readyHint": "Сообществ: {channels}; файлов: {files}",
       "submit": "Создать пакет",
       "submitting": "Создание…",
-      "needChannels": "Выберите каналы",
+      "needChannels": "Выберите сообщества",
       "needMedia": "Добавьте медиа",
       "limit": "Не больше {max} файлов за раз",
       "successTitle": "Пакет создан",
@@ -925,7 +927,7 @@
       "publish": "Опубликовать сейчас",
       "blockedTitle": "Нельзя опубликовать",
       "blockedValidation": "Исправьте ошибки валидации текста",
-      "blockedChannels": "Выберите хотя бы один канал",
+      "blockedChannels": "Выберите хотя бы одно сообщество",
       "noSchedulePermission": "Недостаточно прав для планирования",
       "draftSaved": "Черновик сохранён",
       "scheduled": "Пост запланирован",
@@ -971,15 +973,17 @@
       "vkLink": "Ссылка/товар/статья VK"
     },
     "channels": {
-      "label": "Каналы публикации",
-      "title": "Каналы",
-      "search": "Поиск каналов",
+      "label": "Сообщества",
+      "title": "Куда публиковать",
+      "search": "Поиск сообществ",
       "selected": "Выбрано: {count}",
       "empty": "Ничего не найдено",
-      "loading": "Загрузка каналов…",
+      "loading": "Загрузка сообществ…",
       "collapse": "Свернуть список",
       "expand": "Показать все сообщества",
-      "collapsedCount": "Выбрано групп: {count}"
+      "collapsedCount": "Выбрано групп: {count}",
+      "sets": "Наборы",
+      "setsPlaceholder": "Выбрать набор"
     },
     "variants": {
       "base": "Общий текст",
@@ -991,11 +995,13 @@
     "preview": {
       "label": "Предпросмотр",
       "title": "Предпросмотр",
+      "show": "Показать",
+      "hide": "Скрыть",
       "networks": "Сеть предпросмотра",
       "length": "Символов: {count}",
       "media": "Медиа в предпросмотре",
       "timezone": "Часовой пояс: {zone}",
-      "channel": "Канал: {name}",
+      "channel": "Сообщество: {name}",
       "sourceServer": "Превью с сервера",
       "sourceClient": "Клиентское превью",
       "anotherRand": "Другой вариант [rand]",
@@ -1059,7 +1065,9 @@
     "options": {
       "label": "Опции поста",
       "title": "Опции поста",
-      "titleField": "Название в списке",
+      "publishTitle": "Параметры публикации",
+      "taskTitle": "Дополнительно",
+      "titleField": "Название поста",
       "publishMode": "Режим публикации",
       "mode": {
         "schedule": "По расписанию",
@@ -1099,7 +1107,7 @@
       "coOwners": "Соавторы VK",
       "firstComment": "Первый комментарий",
       "copyrightUrl": "Источник (copyright)",
-      "attachmentsMode": "Режим вложений",
+      "attachmentsMode": "Вид вложений",
       "attachments": {
         "grid": "Сетка",
         "carousel": "Карусель"
@@ -1136,7 +1144,7 @@
     "ad": {
       "label": "Реклама",
       "title": "Реклама / маркировка",
-      "toggle": "Маркировать рекламу",
+      "toggle": "Маркировать рекламу / ОРД",
       "noPermission": "Недостаточно прав для планирования рекламы",
       "ordNotConfigured": "ОРД не подключён.",
       "openOrdSettings": "Открыть настройки ОРД",
@@ -2181,7 +2189,7 @@
     "title": "Отложенные истории",
     "description": "Планирование историй VK и Moments OK с маркировкой рекламы.",
     "editorTitle": "Создать историю",
-    "editorDescription": "Медиа 9:16, TTL, ссылка, каналы VK/OK и маркировка ОРД.",
+    "editorDescription": "Медиа 9:16, TTL, ссылка, сообщества VK/OK и маркировка ОРД.",
     "create": "Создать историю",
     "badge": "История",
     "untitled": "Без названия",
@@ -2226,7 +2234,7 @@
     },
     "validation": {
       "mediaRequired": "Добавьте одно фото или видео для истории",
-      "channelsRequired": "Выберите хотя бы один канал VK или OK",
+      "channelsRequired": "Выберите хотя бы одно сообщество VK или OK",
       "unsupportedNetwork": "Истории поддерживаются только для VK и OK",
       "storyConnectRequired": "Для VK нужно отдельно подключить истории",
       "linkPair": "Укажите и текст кнопки, и URL ссылки",
@@ -2235,7 +2243,7 @@
       "autoDeleteOrder": "Дата автоудаления должна быть позже публикации"
     },
     "ad": {
-      "unavailable": "Выберите каналы VK/OK, чтобы включить маркировку рекламы.",
+      "unavailable": "Выберите сообщества VK/OK, чтобы включить маркировку рекламы.",
       "noPermission": "Недостаточно прав для планирования рекламы",
       "ordNotConfigured": "Подключите ОРД в настройках пространства",
       "innInvalid": "Укажите корректный ИНН рекламодателя",
@@ -2245,13 +2253,15 @@
       "eridError": "Не удалось получить erid"
     },
     "channels": {
-      "label": "Каналы для истории",
-      "title": "Каналы",
+      "label": "Сообщества",
+      "title": "Куда публиковать",
       "hint": "Доступны VK и OK. Telegram и Max для историй вне scope продукта.",
-      "search": "Поиск канала",
-      "loading": "Загрузка каналов…",
+      "search": "Поиск сообществ",
+      "loading": "Загрузка сообществ…",
       "selected": "Выбрано: {count}",
-      "empty": "Нет подходящих каналов",
+      "empty": "Нет подходящих сообществ",
+      "sets": "Наборы",
+      "setsPlaceholder": "Выбрать набор",
       "needsConnect": "Нет stories",
       "connect": "Подключить",
       "unsupportedTitle": "Недоступны для историй",
@@ -2300,7 +2310,7 @@
       "label": "Предпросмотр истории",
       "title": "Предпросмотр 9:16",
       "empty": "Добавьте медиа для предпросмотра",
-      "channel": "Канал"
+      "channel": "Сообщество"
     },
     "batch": {
       "title": "Пакет историй",
@@ -2316,10 +2326,10 @@
       "scheduledAt": "Старт",
       "stepMinutes": "Шаг, мин",
       "ttl": "TTL",
-      "readyHint": "Каналов готово: {channels}; файлов: {files}",
+      "readyHint": "Сообществ готово: {channels}; файлов: {files}",
       "submit": "Создать пакет",
       "submitting": "Создание…",
-      "needChannels": "Выберите каналы",
+      "needChannels": "Выберите сообщества",
       "needMedia": "Добавьте медиа",
       "limit": "Не больше {max} файлов за раз",
       "successTitle": "Пакет создан",
@@ -2348,7 +2358,7 @@
       "publication": {
         "failed": "Ошибка публикации",
         "succeeded": "Публикация успешна",
-        "waiting_for_channel": "Публикация ждёт подключения канала"
+        "waiting_for_channel": "Публикация ждёт подключения сообщества"
       },
       "post": {
         "scheduled": "Пост запланирован",
@@ -2596,7 +2606,7 @@
       "communitiesHint": "Подключено сейчас",
       "pages": "Публичные страницы",
       "groups": "Группы",
-      "channels": "Каналы и чаты",
+      "channels": "Сообщества и чаты",
       "active": "Активные",
       "attention": "Требуют внимания",
       "scheduled": "Запланировано",
@@ -2658,7 +2668,7 @@
         "cta": "Настроить"
       },
       "channel": {
-        "title": "Подключите канал",
+        "title": "Подключите сообщество",
         "body": "VK, Telegram, OK или Max — хотя бы один.",
         "cta": "Подключить"
       },

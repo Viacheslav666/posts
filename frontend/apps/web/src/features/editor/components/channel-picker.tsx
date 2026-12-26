@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
 import type { EditorChannel } from '../model/types';
+import { ChannelSetSelect } from './channel-set-select';
 
 const networkToIcon: Record<EditorChannel['network'], SocialNetwork | null> = {
   vk: 'vk',
@@ -19,6 +20,7 @@ type ChannelPickerProps = {
   selectedIds: string[];
   onChange: (ids: string[]) => void;
   loading?: boolean;
+  workspaceId?: string;
 };
 
 export function ChannelPicker({
@@ -26,6 +28,7 @@ export function ChannelPicker({
   selectedIds,
   onChange,
   loading = false,
+  workspaceId,
 }: ChannelPickerProps) {
   const t = useTranslations('editor.channels');
   const [query, setQuery] = useState('');
@@ -85,6 +88,13 @@ export function ChannelPicker({
       </div>
       {collapsed ? null : (
         <>
+          {workspaceId ? (
+            <ChannelSetSelect
+              workspaceId={workspaceId}
+              availableIds={channels.map((channel) => channel.id)}
+              onApply={onChange}
+            />
+          ) : null}
           <label className="sr-only" htmlFor="channel-search">
             {t('search')}
           </label>
