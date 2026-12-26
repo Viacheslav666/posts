@@ -50,6 +50,19 @@ import { BulkActionsBar } from './bulk-actions-bar';
 
 const NETWORK_OPTIONS = ['vk', 'tg', 'ok', 'max', 'rutube'] as const;
 
+const POSTS_LIST_GRID =
+  'grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-3 sm:grid-cols-[1.25rem_minmax(0,1fr)_10rem_9.5rem]';
+
+type ChannelLinkSource = Channel & {
+  url?: string;
+  screenName?: string;
+};
+
+type CommunityTarget = {
+  name: string;
+  href?: string;
+};
+
 type PostsListPageProps = {
   workspaceId: string;
 };
@@ -391,18 +404,15 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
 
           <div className="overflow-hidden rounded-md border border-border">
             <div
-              className="flex items-center gap-3 border-b border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+              className={`${POSTS_LIST_GRID} border-b border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground`}
               data-testid="posts-list-header"
             >
-              <span className="w-4 shrink-0" aria-hidden />
-              <span className="min-w-0 flex-1">{t('columns.post')}</span>
-              <span
-                className="hidden w-[9.5rem] shrink-0 truncate sm:block"
-                data-testid="posts-community-header"
-              >
+              <span className="w-4" aria-hidden />
+              <span className="min-w-0 truncate">{t('columns.post')}</span>
+              <span className="hidden min-w-0 truncate sm:block" data-testid="posts-community-header">
                 {t('community')}
               </span>
-              <span className="shrink-0 text-right">{t('filters.status')}</span>
+              <span className="text-right">{t('filters.status')}</span>
             </div>
             <div
               ref={parentRef}
@@ -532,18 +542,53 @@ export function targetChannelIds(post: Post): string[] {
   return ids;
 }
 
-export function resolveCommunityNames(channelIds: string[], channels: Channel[]): string[] {
+export function communityHref(channel: ChannelLinkSource): string | undefined {
+  const explicit = channel.url?.trim();
+  if (explicit) {
+    return explicit;
+  }
+  const screenName = (channel.screenName ?? channel.username)?.trim().replace(/^@/, '');
+  if (channel.network && channel.network !== 'vk') {
+    if (channel.network === 'tg' && screenName) {
+      return `https://t.me/${screenName}`;
+    }
+    return undefined;
+  }
+  if (screenName) {
+    return `https://vk.com/${screenName}`;
+  }
+  const external = channel.externalId?.trim();
+  if (!external || !/^-?\d+$/.test(external)) {
+    return undefined;
+  }
+  const numeric = Number.parseInt(external, 10);
+  if (!Number.isFinite(numeric) || numeric === 0) {
+    return undefined;
+  }
+  if (channel.type === 'profile' || numeric > 0) {
+    return `https://vk.com/id${Math.abs(numeric)}`;
+  }
+  return `https://vk.com/club${Math.abs(numeric)}`;
+}
+
+export function resolveCommunityTargets(channelIds: string[], channels: Channel[]): CommunityTarget[] {
   const byId = new Map(
     channels
       .filter((channel) => channel.id)
-      .map((channel) => [
-        channel.id!,
-        channel.title?.trim() || channel.username?.trim() || channel.id!,
-      ]),
+      .map((channel) => [channel.id!, channel as ChannelLinkSource]),
   );
-  return channelIds
-    .map((id) => byId.get(id))
-    .filter((name): name is string => Boolean(name));
+  return channelIds.flatMap((id) => {
+    const channel = byId.get(id);
+    if (!channel) {
+      return [];
+    }
+    const name = channel.title?.trim() || channel.username?.trim() || channel.id!;
+    return [{ name, href: communityHref(channel) }];
+  });
+}
+
+export function resolveCommunityNames(channelIds: string[], channels: Channel[]): string[] {
+  return resolveCommunityTargets(channelIds, channels).map((target) => target.name);
 }
 
 export function formatCommunityLabel(names: string[]): { label: string; title: string } {
@@ -559,6 +604,30 @@ export function formatCommunityLabel(names: string[]): { label: string; title: s
   };
 }
 
+function CommunityName({
+  target,
+  className,
+}: {
+  target: CommunityTarget;
+  className?: string;
+}) {
+  if (!target.href) {
+    return <span className={className}>{target.name}</span>;
+  }
+  return (
+    <a
+      href={target.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(event) => event.stopPropagation()}
+      className={`text-primary hover:underline ${className ?? ''}`}
+      data-testid="posts-row-community-link"
+    >
+      {target.name}
+    </a>
+  );
+}
+
 function PostListRow({
   post,
   channels,
@@ -569,14 +638,16 @@ function PostListRow({
   untitled,
   style,
 }: PostListRowProps) {
-  const communityNames = resolveCommunityNames(targetChannelIds(post), channels);
+  const communityTargets = resolveCommunityTargets(targetChannelIds(post), channels);
+  const communityNames = communityTargets.map((target) => target.name);
   const community = formatCommunityLabel(communityNames);
-  const extraCommunities = Math.max(communityNames.length - 1, 0);
+  const extraCommunities = Math.max(communityTargets.length - 1, 0);
+  const firstCommunity = communityTargets[0];
 
   return (
     <div
       style={style}
-      className="flex items-center gap-3 overflow-hidden border-b border-border px-3 hover:bg-muted/40"
+      className={`${POSTS_LIST_GRID} overflow-hidden border-b border-border px-3 hover:bg-muted/40`}
       data-testid="posts-row"
       data-post-id={post.id}
     >
@@ -585,41 +656,47 @@ function PostListRow({
         checked={selected}
         onChange={onToggle}
         aria-label={post.title ?? untitled}
+        className="h-4 w-4"
         data-testid="posts-row-select"
       />
-      <button
-        type="button"
-        className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        onClick={onOpen}
-      >
-        <div className="min-w-0 flex-1">
+      <div className="min-w-0">
+        <button
+          type="button"
+          className="block w-full min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={onOpen}
+        >
           <div className="truncate font-medium">{post.title || untitled}</div>
           <div className="truncate text-xs text-muted-foreground">
             {post.scheduledAt
               ? format(new Date(post.scheduledAt), 'd MMM yyyy, HH:mm', { locale: ru })
               : '—'}
           </div>
-          <div
-            className="truncate text-xs text-muted-foreground sm:hidden"
-            title={community.title || undefined}
-            data-testid="posts-row-community-mobile"
-          >
-            {community.label}
-          </div>
-        </div>
-        <span
-          className="hidden w-[9.5rem] min-w-0 shrink-0 items-center text-sm text-muted-foreground sm:flex"
+        </button>
+        <div
+          className="truncate text-xs sm:hidden"
           title={community.title || undefined}
-          data-testid="posts-row-community"
+          data-testid="posts-row-community-mobile"
         >
-          {communityNames[0] ? <span className="truncate">{communityNames[0]}</span> : null}
-          {extraCommunities > 0 ? <span className="shrink-0">{` +${extraCommunities}`}</span> : null}
-        </span>
+          {firstCommunity ? <CommunityName target={firstCommunity} /> : null}
+          {extraCommunities > 0 ? (
+            <span className="text-muted-foreground">{` +${extraCommunities}`}</span>
+          ) : null}
+        </div>
+      </div>
+      <span
+        className="hidden min-w-0 items-center text-sm sm:flex"
+        title={community.title || undefined}
+        data-testid="posts-row-community"
+      >
+        {firstCommunity ? <CommunityName target={firstCommunity} className="truncate" /> : null}
+        {extraCommunities > 0 ? (
+          <span className="shrink-0 text-muted-foreground">{` +${extraCommunities}`}</span>
+        ) : null}
+      </span>
+      <span className="flex items-center justify-end gap-2 whitespace-nowrap">
         <AdLabel ad={post.ad} />
-        <span className="shrink-0 whitespace-nowrap">
-          <PostStatusBadge status={post.status ?? 'draft'} label={statusLabel} />
-        </span>
-      </button>
+        <PostStatusBadge status={post.status ?? 'draft'} label={statusLabel} />
+      </span>
     </div>
   );
 }

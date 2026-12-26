@@ -35,7 +35,7 @@ vi.mock('@tanstack/react-virtual', () => ({
   }),
 }));
 
-import { PostsListPage } from './posts-list-page';
+import { communityHref, PostsListPage } from './posts-list-page';
 
 describe('PostsListPage', () => {
   beforeEach(() => {
@@ -83,11 +83,40 @@ describe('PostsListPage', () => {
     expect(singleCommunity).toHaveTextContent('Posts — новости');
     expect(singleCommunity).toHaveAttribute('title', 'Posts — новости');
     expect(singleCommunity).not.toHaveTextContent('+');
+    const singleLink = within(singleCommunity).getByRole('link', { name: 'Posts — новости' });
+    expect(singleLink).toHaveAttribute('href', 'https://vk.com/posts_news');
+    expect(singleLink).toHaveAttribute('target', '_blank');
+    expect(singleLink).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(singleLink).toHaveClass('text-primary');
 
     const multiRow = screen.getByText('Утренний дайджест').closest('[data-testid="posts-row"]');
     expect(multiRow).not.toBeNull();
     const multiCommunity = within(multiRow as HTMLElement).getByTestId('posts-row-community');
     expect(multiCommunity).toHaveTextContent('Posts — новости +1');
     expect(multiCommunity).toHaveAttribute('title', 'Posts — новости, @posts_news');
+    expect(within(multiCommunity).getByRole('link', { name: 'Posts — новости' })).toHaveAttribute(
+      'href',
+      'https://vk.com/posts_news',
+    );
+
+    const header = screen.getByTestId('posts-list-header');
+    const row = singleRow as HTMLElement;
+    expect(header.className).toContain('sm:grid-cols-[1.25rem_minmax(0,1fr)_10rem_9.5rem]');
+    expect(row.className).toContain('sm:grid-cols-[1.25rem_minmax(0,1fr)_10rem_9.5rem]');
+  });
+
+  it('builds VK community URLs from screen name, group id, and profile id', () => {
+    expect(communityHref({ network: 'vk', type: 'group', username: 'posts_news', externalId: '-501' })).toBe(
+      'https://vk.com/posts_news',
+    );
+    expect(communityHref({ network: 'vk', type: 'group', externalId: '-502' })).toBe(
+      'https://vk.com/club502',
+    );
+    expect(communityHref({ network: 'vk', type: 'profile', externalId: '123456' })).toBe(
+      'https://vk.com/id123456',
+    );
+    expect(communityHref({ network: 'vk', url: 'https://vk.com/club9', externalId: '-9' })).toBe(
+      'https://vk.com/club9',
+    );
   });
 });
