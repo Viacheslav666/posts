@@ -108,4 +108,72 @@ describe('OauthCallbackPage', () => {
       expect(replace).toHaveBeenCalledWith('/app/019a0000-0002-7000-8000-000000000002/messages');
     });
   });
+
+  it('finishes community messages OAuth from access_token_<groupId> without fragment state', async () => {
+    const bodies: unknown[] = [];
+    window.sessionStorage.setItem(
+      'posts.community-messages.oauth',
+      JSON.stringify({
+        workspaceId: '019a0000-0002-7000-8000-000000000002',
+        state: 'community-state',
+        vkGroupId: 503,
+      }),
+    );
+    window.location.hash = '#access_token_501=token-501&access_token_503=token-503&expires_in=0';
+    server.use(
+      http.post('*/api/v1/workspaces/:workspaceId/community-messages/oauth/callback', async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({
+          id: '019a0000-cmsg-7000-8000-000000000001',
+          workspaceId: '019a0000-0002-7000-8000-000000000002',
+          vkGroupId: 503,
+          title: 'VK без stories',
+          status: 'active',
+        });
+      }),
+    );
+
+    renderWithProviders(<OauthCallbackPage network="vk" />);
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({
+      accessToken: 'token-503',
+      state: 'community-state',
+    });
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledWith('/app/019a0000-0002-7000-8000-000000000002/messages');
+    });
+    expect(screen.queryByText('VK не вернул ключ доступа. Повторите подключение.')).not.toBeInTheDocument();
+  });
+
+  it('shows the VK fragment error instead of a missing OAuth code', async () => {
+    window.sessionStorage.setItem(
+      'posts.community-messages.oauth',
+      JSON.stringify({
+        workspaceId: '019a0000-0002-7000-8000-000000000002',
+        state: 'community-state',
+        vkGroupId: 501,
+      }),
+    );
+    window.location.hash = '#error=access_denied&error_description=User denied your request';
+    renderWithProviders(<OauthCallbackPage network="vk" />);
+    expect(await screen.findByText(/Вы отменили авторизацию VK/)).toBeInTheDocument();
+    expect(screen.queryByText('Нет кода OAuth')).not.toBeInTheDocument();
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/app/019a0000-0002-7000-8000-000000000002/messages');
+  });
+
+  it('rejects a fragment state that does not match the saved community session', async () => {
+    window.sessionStorage.setItem(
+      'posts.community-messages.oauth',
+      JSON.stringify({
+        workspaceId: '019a0000-0002-7000-8000-000000000002',
+        state: 'community-state',
+        vkGroupId: 501,
+      }),
+    );
+    window.location.hash = '#access_token_501=token-501&state=other-state';
+    renderWithProviders(<OauthCallbackPage network="vk" />);
+    expect(await screen.findByText(/Сессия подключения не совпадает/)).toBeInTheDocument();
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/app/019a0000-0002-7000-8000-000000000002/messages');
+  });
 });

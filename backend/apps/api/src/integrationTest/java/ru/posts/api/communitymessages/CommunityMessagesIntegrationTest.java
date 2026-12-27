@@ -221,6 +221,29 @@ class CommunityMessagesIntegrationTest {
                         .header("Authorization", bearer(s.token)))
                 .andExpect(status().isOk());
 
+        mockMvc.perform(post("/api/v1/workspaces/" + s.workspaceId + "/community-messages/oauth/start")
+                        .with(csrf())
+                        .header("Authorization", bearer(s.token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "redirectUri", "http://localhost:3000/app/" + s.workspaceId + "/messages/callback"))))
+                .andExpect(status().isBadRequest());
+
+        JsonNode started =
+                readJson(mockMvc.perform(post("/api/v1/workspaces/" + s.workspaceId + "/community-messages/oauth/start")
+                                .with(csrf())
+                                .header("Authorization", bearer(s.token))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(Map.of(
+                                        "redirectUri",
+                                        "http://localhost:3000/app/" + s.workspaceId + "/messages/callback",
+                                        "vkGroupId",
+                                        503))))
+                        .andExpect(status().isOk())
+                        .andReturn());
+        assertThat(started.get("authorizationUrl").asText()).contains("group_ids=503");
+        assertThat(started.get("authorizationUrl").asText()).doesNotContain("group_ids=501");
+
         mockMvc.perform(delete("/api/v1/workspaces/"
                                 + s.workspaceId
                                 + "/community-messages/communities/"

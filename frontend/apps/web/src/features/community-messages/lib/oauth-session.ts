@@ -1,8 +1,24 @@
 const STORAGE_KEY = 'posts.community-messages.oauth';
+const GROUP_TOKEN_KEY = /^access_token_(\d+)$/;
 
 export type CommunityMessagesOauthSession = {
   workspaceId: string;
   state: string;
+  vkGroupId?: number;
+};
+
+export type ImplicitOauthParams = {
+  accessToken: string | null;
+  vkGroupId: number | null;
+  state: string | null;
+  error: string | null;
+  errorDescription: string | null;
+};
+
+export type ResolvedCommunityMessagesOauthCallback = ImplicitOauthParams & {
+  fragmentState: string | null;
+  stateMismatch: boolean;
+  session: CommunityMessagesOauthSession | null;
 };
 
 export function saveCommunityMessagesOauthSession(session: CommunityMessagesOauthSession): void {
@@ -25,7 +41,11 @@ export function readCommunityMessagesOauthSession(): CommunityMessagesOauthSessi
     if (!parsed.workspaceId || !parsed.state) {
       return null;
     }
-    return parsed;
+    const vkGroupId =
+      typeof parsed.vkGroupId === 'number' && Number.isFinite(parsed.vkGroupId) && parsed.vkGroupId > 0
+        ? parsed.vkGroupId
+        : undefined;
+    return { workspaceId: parsed.workspaceId, state: parsed.state, vkGroupId };
   } catch {
     return null;
   }
@@ -38,14 +58,95 @@ export function clearCommunityMessagesOauthSession(): void {
   window.sessionStorage.removeItem(STORAGE_KEY);
 }
 
-export function readImplicitOauthParams(): { accessToken: string | null; state: string | null } {
+function readParamSources(): URLSearchParams[] {
   if (typeof window === 'undefined') {
-    return { accessToken: null, state: null };
+    return [];
   }
-  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-  const query = new URLSearchParams(window.location.search);
+  return [
+    new URLSearchParams(window.location.hash.replace(/^#/, '')),
+    new URLSearchParams(window.location.search),
+  ];
+}
+
+function firstParam(sources: URLSearchParams[], key: string): string | null {
+  for (const source of sources) {
+    const value = source.get(key);
+    if (value) {
+      return value;
+    }
+  }
+  return null;
+}
+
+function collectGroupTokens(sources: URLSearchParams[]): Array<{ vkGroupId: number; accessToken: string }> {
+  const tokens: Array<{ vkGroupId: number; accessToken: string }> = [];
+  const seen = new Set<number>();
+  for (const source of sources) {
+    for (const [key, value] of source.entries()) {
+      const match = GROUP_TOKEN_KEY.exec(key);
+      if (!match || !value) {
+        continue;
+      }
+      const vkGroupId = Number.parseInt(match[1] ?? '', 10);
+      if (!Number.isFinite(vkGroupId) || vkGroupId <= 0 || seen.has(vkGroupId)) {
+        continue;
+      }
+      seen.add(vkGroupId);
+      tokens.push({ vkGroupId, accessToken: value });
+    }
+  }
+  return tokens;
+}
+
+export function readImplicitOauthParams(preferredGroupId?: number | null): ImplicitOauthParams {
+  const sources = readParamSources();
+  if (sources.length === 0) {
+    return { accessToken: null, vkGroupId: null, state: null, error: null, errorDescription: null };
+  }
+
+  const groupTokens = collectGroupTokens(sources);
+  const preferred =
+    preferredGroupId != null && preferredGroupId > 0
+      ? groupTokens.find((item) => item.vkGroupId === preferredGroupId)
+      : undefined;
+  const selectedGroup = preferred ?? groupTokens[0];
+  const accessToken = selectedGroup?.accessToken ?? firstParam(sources, 'access_token');
+
   return {
-    accessToken: hash.get('access_token') ?? query.get('access_token'),
-    state: hash.get('state') ?? query.get('state'),
+    accessToken,
+    vkGroupId: selectedGroup?.vkGroupId ?? null,
+    state: firstParam(sources, 'state'),
+    error: firstParam(sources, 'error'),
+    errorDescription: firstParam(sources, 'error_description'),
   };
+}
+
+export function resolveCommunityMessagesOauthCallback(): ResolvedCommunityMessagesOauthCallback {
+  const session = readCommunityMessagesOauthSession();
+  const implicit = readImplicitOauthParams(session?.vkGroupId ?? null);
+  const fragmentState = implicit.state;
+  const sessionState = session?.state ?? null;
+  const stateMismatch = Boolean(fragmentState && sessionState && fragmentState !== sessionState);
+  return {
+    ...implicit,
+    fragmentState,
+    state: fragmentState ?? sessionState,
+    stateMismatch,
+    session,
+  };
+}
+
+export function isCommunityMessagesOauthCallback(
+  resolved: ResolvedCommunityMessagesOauthCallback = resolveCommunityMessagesOauthCallback(),
+): boolean {
+  if (resolved.accessToken || resolved.vkGroupId != null) {
+    return true;
+  }
+  if (resolved.error && (resolved.session || resolved.vkGroupId != null)) {
+    return true;
+  }
+  if (resolved.stateMismatch) {
+    return true;
+  }
+  return Boolean(resolved.session && typeof window !== 'undefined' && window.location.hash.replace(/^#/, ''));
 }

@@ -155,16 +155,18 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
   });
 
   const oauthMutation = useMutation({
-    mutationFn: (groupId?: number) => {
-      const parsedGroupId = groupId ?? Number.parseInt(vkGroupId.trim(), 10);
+    mutationFn: (groupId: number) => {
+      if (!Number.isFinite(groupId) || groupId <= 0) {
+        throw new Error(t('oauthGroupRequired'));
+      }
       return startCommunityMessagesOauth(workspaceId, {
         redirectUri: `${window.location.origin}/app/${workspaceId}/messages/callback`,
-        vkGroupId: Number.isFinite(parsedGroupId) && parsedGroupId > 0 ? parsedGroupId : undefined,
+        vkGroupId: groupId,
       });
     },
-    onSuccess: (started) => {
+    onSuccess: (started, groupId) => {
       if (started.state) {
-        saveCommunityMessagesOauthSession({ workspaceId, state: started.state });
+        saveCommunityMessagesOauthSession({ workspaceId, state: started.state, vkGroupId: groupId });
       }
       if (started.authorizationUrl) {
         window.location.assign(started.authorizationUrl);
@@ -175,13 +177,22 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
 
   const disconnectMutation = useMutation({
     mutationFn: (id: string) => disconnectCommunityMessages(workspaceId, id),
-    onSuccess: async () => {
-      setConnectionId('');
-      setPeerId(null);
+    onSuccess: async (_result, id) => {
+      if (connectionId === id) {
+        setConnectionId('');
+        setPeerId(null);
+      }
       await queryClient.invalidateQueries({ queryKey: queryKeys.communityMessages.all(workspaceId) });
     },
     onError: (error) => setActionError(getErrorMessage(error, t('disconnectError'))),
   });
+
+  const confirmDisconnect = (id: string) => {
+    if (!window.confirm(t('disconnectConfirm'))) {
+      return;
+    }
+    disconnectMutation.mutate(id);
+  };
 
   const sendMutation = useMutation({
     mutationFn: () =>
@@ -242,10 +253,15 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
     () => matchCommunities(vkChannels, communityQuery),
     [communityQuery, vkChannels],
   );
-  const connectedGroupIds = useMemo(
-    () => new Set(communities.map((item) => item.vkGroupId).filter((value): value is number => value != null)),
-    [communities],
-  );
+  const connectionByGroupId = useMemo(() => {
+    const map = new Map<number, (typeof communities)[number]>();
+    for (const item of communities) {
+      if (item.vkGroupId != null) {
+        map.set(item.vkGroupId, item);
+      }
+    }
+    return map;
+  }, [communities]);
 
   if (!canView) {
     return (
@@ -274,7 +290,7 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
             <Button
               variant="outline"
               data-testid="community-messages-disconnect"
-              onClick={() => disconnectMutation.mutate(selected.id!)}
+              onClick={() => confirmDisconnect(selected.id!)}
               disabled={disconnectMutation.isPending}
             >
               {t('disconnect')}
@@ -516,11 +532,11 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
                 ) : (
                   filteredVkChannels.map((channel: Channel) => {
                     const groupId = parseVkGroupId(channel.externalId);
-                    const alreadyConnected = groupId != null && connectedGroupIds.has(groupId);
+                    const connected = groupId != null ? connectionByGroupId.get(groupId) : undefined;
                     return (
                       <li
                         key={channel.id}
-                        className="flex min-w-0 items-center justify-between gap-3 px-3 py-2"
+                        className="flex min-w-0 flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
                         data-testid={`community-messages-connect-item-${channel.id}`}
                       >
                         <div className="min-w-0 flex-1">
@@ -529,8 +545,18 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
                             ID {communityDisplayId(channel)}
                           </p>
                         </div>
-                        {alreadyConnected ? (
-                          <span className="shrink-0 text-xs text-muted-foreground">{t('alreadyConnected')}</span>
+                        {connected?.id ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="shrink-0"
+                            data-testid={`community-messages-disconnect-${channel.id}`}
+                            disabled={disconnectMutation.isPending}
+                            onClick={() => confirmDisconnect(connected.id!)}
+                          >
+                            {t('disconnect')}
+                          </Button>
                         ) : (
                           <Button
                             type="button"
@@ -590,7 +616,14 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
                     type="button"
                     variant="outline"
                     data-testid="community-messages-oauth"
-                    onClick={() => oauthMutation.mutate(undefined)}
+                    onClick={() => {
+                      const parsedGroupId = Number.parseInt(vkGroupId.trim(), 10);
+                      if (!Number.isFinite(parsedGroupId) || parsedGroupId <= 0) {
+                        setActionError(t('oauthGroupRequired'));
+                        return;
+                      }
+                      oauthMutation.mutate(parsedGroupId);
+                    }}
                     disabled={oauthMutation.isPending}
                   >
                     {t('oauth')}

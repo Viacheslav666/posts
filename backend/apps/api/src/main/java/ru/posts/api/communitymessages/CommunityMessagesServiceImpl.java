@@ -170,7 +170,7 @@ public class CommunityMessagesServiceImpl implements CommunityMessagesService {
         // channel connect, which is already configured in the VK application.
         String redirectUri = properties.communityMessagesOauthRedirectUri(workspaceId);
         Long vkGroupId = request.vkGroupId();
-        if (properties.vkIdMode() && (vkGroupId == null || vkGroupId <= 0)) {
+        if (vkGroupId == null || vkGroupId <= 0) {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST,
                     ProblemCodes.VALIDATION_FAILED,
@@ -509,23 +509,18 @@ public class CommunityMessagesServiceImpl implements CommunityMessagesService {
                     + "&state="
                     + encodedState
                     + "&scope=messages&response_type=token";
-            if (vkGroupId != null && vkGroupId > 0) {
-                url += "&group_ids=" + vkGroupId;
-            }
-            return url;
+            return url + "&group_ids=" + vkGroupId;
         }
-        String url = "https://oauth.vk.com/authorize?client_id="
+        return "https://oauth.vk.com/authorize?client_id="
                 + URLEncoder.encode(properties.vkClientId(), StandardCharsets.UTF_8)
                 + "&display=page&redirect_uri="
                 + encodedRedirect
                 + "&scope=messages&response_type=token&v="
                 + URLEncoder.encode(properties.vkApiVersion(), StandardCharsets.UTF_8)
                 + "&state="
-                + encodedState;
-        if (vkGroupId != null && vkGroupId > 0) {
-            url += "&group_ids=" + vkGroupId;
-        }
-        return url;
+                + encodedState
+                + "&group_ids="
+                + vkGroupId;
     }
 
     private boolean isAllowedRedirect(String redirectUri, UUID workspaceId) {

@@ -295,6 +295,9 @@ jobs:
       - name: Playwright scheduled-stories (TC-STORY P0 UI)
         working-directory: tests/e2e
         run: pnpm test:stories
+      - name: Playwright community messages
+        working-directory: tests/e2e
+        run: pnpm test:community-messages
       - name: Schemathesis smoke
         run: |
           chmod +x tests/contract/run-smoke.sh

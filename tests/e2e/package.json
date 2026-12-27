@@ -11,6 +11,7 @@
     "test:registration": "playwright test registration.spec.ts",
     "test:invitation": "playwright test invitation.spec.ts",
     "test:channels": "playwright test channels-tg-connect.spec.ts",
+    "test:community-messages": "playwright test community-messages.spec.ts",
     "test:posts": "playwright test scheduled-posts.spec.ts",
     "test:grabber": "playwright test grabber-moderation.spec.ts",
     "test:grabber-fullstack": "playwright test grabber-fullstack.spec.ts",
