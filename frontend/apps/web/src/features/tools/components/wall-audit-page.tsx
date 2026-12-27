@@ -20,6 +20,7 @@ import {
 } from '../api/wall-audit-api';
 import { jobStatusLabel } from '../model/status-labels';
 import { VkChannelMultiSelect } from './vk-channel-multi-select';
+import { WallAuditGroupsTable } from './wall-audit-groups-table';
 
 const DAILY_LIMITS = [100, 200, 500, 1000, 1500, 2000] as const;
 
@@ -47,6 +48,7 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
   const [searchAds, setSearchAds] = useState(false);
   const [dailyLimit, setDailyLimit] = useState<(typeof DAILY_LIMITS)[number]>(100);
   const [postedFrom, setPostedFrom] = useState(isoDateMonthsAgo(12));
+  const [postedTo, setPostedTo] = useState('');
   const hydratedJobId = useRef<string | null>(null);
 
   const channelsQuery = useQuery({
@@ -77,6 +79,7 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
     searchAds,
     dailyLimit,
     postedFrom,
+    postedTo: postedTo || undefined,
   };
 
   useEffect(() => {
@@ -97,6 +100,7 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
     if (job.postedFrom) {
       setPostedFrom(job.postedFrom);
     }
+    setPostedTo(job.postedTo ?? '');
   }, [job, running]);
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: queryKeys.tools.all(workspaceId) });
@@ -192,16 +196,31 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
           />
           Искать ВСЕ рекламные посты
         </label>
-        <label className="block space-y-1 text-sm">
-          <span className="font-medium">Дата начала анализа</span>
-          <Input
-            type="date"
-            value={postedFrom}
-            onChange={(event) => setPostedFrom(event.target.value)}
-            data-testid="wall-audit-posted-from"
-            disabled={formLocked}
-          />
-        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block space-y-1 text-sm">
+            <span className="font-medium">С</span>
+            <Input
+              type="date"
+              value={postedFrom}
+              onChange={(event) => setPostedFrom(event.target.value)}
+              data-testid="wall-audit-posted-from"
+              disabled={formLocked}
+            />
+          </label>
+          <label className="block space-y-1 text-sm">
+            <span className="font-medium">До</span>
+            <Input
+              type="date"
+              value={postedTo}
+              onChange={(event) => setPostedTo(event.target.value)}
+              data-testid="wall-audit-posted-to"
+              disabled={formLocked}
+            />
+          </label>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          Если дата «До» пустая, робот проверяет стену с сегодняшнего дня назад до даты «С».
+        </p>
         <div className="flex flex-wrap gap-2" data-testid="wall-audit-date-presets">
           {DATE_PRESETS.map((preset) => (
             <Button
@@ -210,7 +229,10 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
               variant="outline"
               disabled={formLocked}
               data-testid={`wall-audit-preset-${preset.id}`}
-              onClick={() => setPostedFrom(isoDateMonthsAgo(preset.months))}
+              onClick={() => {
+                setPostedFrom(isoDateMonthsAgo(preset.months));
+                setPostedTo('');
+              }}
             >
               {preset.label}
             </Button>
@@ -295,7 +317,8 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
           <p className="text-sm text-muted-foreground">
             Найдено постов: {job.pendingFindings ?? job.findingsCount ?? 0}. Сегодня проверено:{' '}
             {job.communitiesCheckedToday ?? 0} из {job.dailyLimit ?? 0}.
-            {job.postedFrom ? ` Анализ с ${job.postedFrom}.` : ''}
+            {job.postedFrom ? ` Анализ с ${job.postedFrom}` : ''}
+            {job.postedTo ? ` до ${job.postedTo}.` : job.postedFrom ? '.' : ''}
           </p>
           {job.errorMessage ? <p className="text-sm text-destructive">{job.errorMessage}</p> : null}
           {finished ? (
@@ -303,6 +326,13 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
           ) : null}
         </section>
       ) : null}
+
+      <WallAuditGroupsTable
+        workspaceId={workspaceId}
+        canManage={canManage}
+        running={running}
+        settingsBody={settingsBody}
+      />
     </div>
   );
 }

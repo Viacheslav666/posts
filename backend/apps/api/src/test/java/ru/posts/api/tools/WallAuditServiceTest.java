@@ -27,6 +27,7 @@ import ru.posts.persistence.entity.WallAuditFindingEntity;
 import ru.posts.persistence.entity.WallAuditJobEntity;
 import ru.posts.persistence.repository.ChannelRepository;
 import ru.posts.persistence.repository.WallAuditFindingRepository;
+import ru.posts.persistence.repository.WallAuditGroupProgressRepository;
 import ru.posts.persistence.repository.WallAuditJobRepository;
 
 @ExtendWith(MockitoExtension.class)
@@ -44,6 +45,9 @@ class WallAuditServiceTest {
     @Mock
     WallAuditFindingRepository findingRepository;
 
+    @Mock
+    WallAuditGroupProgressRepository progressRepository;
+
     private WallAuditService service;
     private UUID workspaceId;
     private UUID userId;
@@ -51,7 +55,7 @@ class WallAuditServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new WallAuditService(access, channelRepository, jobRepository, findingRepository);
+        service = new WallAuditService(access, channelRepository, jobRepository, findingRepository, progressRepository);
         workspaceId = UUID.fromString("019a0000-3333-7000-8000-000000000001");
         userId = UUID.fromString("019a0000-4444-7000-8000-000000000001");
         channel = new ChannelEntity();
@@ -101,6 +105,7 @@ class WallAuditServiceTest {
         when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(findingRepository.countByWorkspaceIdAndStatus(workspaceId, "pending"))
                 .thenReturn(0L);
+        when(progressRepository.findByWorkspaceId(workspaceId)).thenReturn(List.of());
 
         WallAuditDtos.Job resumed = service.start(
                 userId,
@@ -129,6 +134,49 @@ class WallAuditServiceTest {
         assertThat(pageable.getValue().getPageNumber()).isEqualTo(2);
         assertThat(pageable.getValue().getPageSize()).isEqualTo(25);
         assertThat(page.total()).isEqualTo(80L);
+    }
+
+    @Test
+    void groupsBecomeUncheckedWhenStartDateMovesEarlier() {
+        WallAuditJobEntity job = pausedJob(List.of("займ"));
+        job.setPostedFrom(LocalDate.parse("2024-01-01"));
+        ru.posts.persistence.entity.WallAuditGroupProgressEntity progress =
+                new ru.posts.persistence.entity.WallAuditGroupProgressEntity();
+        progress.setChannelId(channel.getId());
+        progress.setCheckedUntil(LocalDate.parse("2024-01-01"));
+        when(jobRepository.findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(eq(workspaceId), any()))
+                .thenReturn(Optional.of(job));
+        when(channelRepository.findByWorkspaceIdAndDeletedAtIsNull(workspaceId)).thenReturn(List.of(channel));
+        when(progressRepository.findByWorkspaceId(workspaceId)).thenReturn(List.of(progress));
+
+        WallAuditDtos.GroupList checked = service.groups(userId, workspaceId, null, "all", 25, 0);
+        assertThat(checked.items()).hasSize(1);
+        assertThat(checked.items().get(0).status()).isEqualTo("checked");
+
+        job.setPostedFrom(LocalDate.parse("2023-05-01"));
+        WallAuditDtos.GroupList unchecked = service.groups(userId, workspaceId, null, "all", 25, 0);
+        assertThat(unchecked.items().get(0).status()).isEqualTo("unchecked");
+        assertThat(unchecked.uncheckedChannelIds()).containsExactly(channel.getId());
+    }
+
+    @Test
+    void clearResultsDeletesFindingsWithoutTouchingChannels() {
+        WallAuditJobEntity job = pausedJob(List.of("займ"));
+        WallAuditFindingEntity finding = finding("займ", "займ", false, Instant.parse("2026-12-01T00:00:00Z"));
+        when(jobRepository.findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(eq(workspaceId), any()))
+                .thenReturn(Optional.of(job));
+        when(findingRepository.findByWorkspaceId(workspaceId)).thenReturn(List.of(finding));
+        when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(findingRepository.countByWorkspaceIdAndStatus(workspaceId, "pending"))
+                .thenReturn(0L);
+
+        WallAuditDtos.ActionResponse cleared =
+                service.clearResults(userId, workspaceId, new WallAuditDtos.ConfirmRequest(true));
+
+        assertThat(cleared.updated()).isEqualTo(1);
+        verify(findingRepository).deleteByWorkspaceId(workspaceId);
+        verify(progressRepository).deleteByWorkspaceId(workspaceId);
+        verify(channelRepository, never()).save(any());
     }
 
     @Test

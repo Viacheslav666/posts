@@ -16,7 +16,20 @@ public final class WallAuditDtos {
             String triggerWords,
             Boolean searchAds,
             Integer dailyLimit,
-            String postedFrom) {}
+            String postedFrom,
+            String postedTo,
+            List<UUID> scanChannelIds) {
+
+        public StartRequest(
+                String scope,
+                List<UUID> channelIds,
+                String triggerWords,
+                Boolean searchAds,
+                Integer dailyLimit,
+                String postedFrom) {
+            this(scope, channelIds, triggerWords, searchAds, dailyLimit, postedFrom, null, null);
+        }
+    }
 
     @Schema(name = "WallAuditCurrentResponse")
     public record CurrentResponse(Job job) {}
@@ -47,7 +60,10 @@ public final class WallAuditDtos {
             Instant finishedAt,
             String postedFrom,
             int cursorChannelIndex,
-            List<String> checkedChannelIds) {}
+            List<String> checkedChannelIds,
+            String postedTo,
+            List<String> excludedChannelIds,
+            List<String> runChannelIds) {}
 
     @Schema(name = "WallAuditFinding")
     public record Finding(
@@ -71,4 +87,28 @@ public final class WallAuditDtos {
 
     @Schema(name = "WallAuditActionResponse")
     public record ActionResponse(int updated, Job job) {}
+
+    @Schema(name = "WallAuditConfirmRequest")
+    public record ConfirmRequest(Boolean confirm) {}
+
+    @Schema(name = "WallAuditChannelIdsRequest")
+    public record ChannelIdsRequest(List<UUID> channelIds) {}
+
+    @Schema(name = "WallAuditGroup")
+    public record Group(
+            UUID channelId,
+            String title,
+            String url,
+            String username,
+            String externalId,
+            String checkedUntil,
+            boolean wallComplete,
+            String status) {}
+
+    @Schema(name = "WallAuditGroupCandidate")
+    public record GroupCandidate(UUID channelId, String title, String url) {}
+
+    @Schema(name = "WallAuditGroupList")
+    public record GroupList(
+            List<Group> items, long total, List<UUID> uncheckedChannelIds, List<GroupCandidate> available) {}
 }

@@ -62,9 +62,20 @@ public class WallAuditJobEntity extends BaseUuidEntity {
     @Column(name = "posted_from")
     private LocalDate postedFrom;
 
+    @Column(name = "posted_to")
+    private LocalDate postedTo;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "checked_channel_ids", nullable = false, columnDefinition = "jsonb")
     private List<String> checkedChannelIds = new ArrayList<>();
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "excluded_channel_ids", nullable = false, columnDefinition = "jsonb")
+    private List<String> excludedChannelIds = new ArrayList<>();
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "run_channel_ids", nullable = false, columnDefinition = "jsonb")
+    private List<String> runChannelIds = new ArrayList<>();
 
     @Column(name = "daily_counter_date")
     private LocalDate dailyCounterDate;
@@ -223,12 +234,40 @@ public class WallAuditJobEntity extends BaseUuidEntity {
         this.postedFrom = postedFrom;
     }
 
+    public LocalDate getPostedTo() {
+        return postedTo;
+    }
+
+    public void setPostedTo(LocalDate postedTo) {
+        this.postedTo = postedTo;
+    }
+
     public List<String> getCheckedChannelIds() {
         return checkedChannelIds;
     }
 
     public void setCheckedChannelIds(List<String> checkedChannelIds) {
         this.checkedChannelIds = checkedChannelIds == null ? new ArrayList<>() : new ArrayList<>(checkedChannelIds);
+    }
+
+    public List<String> getExcludedChannelIds() {
+        return excludedChannelIds;
+    }
+
+    public void setExcludedChannelIds(List<String> excludedChannelIds) {
+        this.excludedChannelIds = excludedChannelIds == null ? new ArrayList<>() : new ArrayList<>(excludedChannelIds);
+    }
+
+    public List<String> getRunChannelIds() {
+        return runChannelIds;
+    }
+
+    public void setRunChannelIds(List<String> runChannelIds) {
+        this.runChannelIds = runChannelIds == null ? new ArrayList<>() : new ArrayList<>(runChannelIds);
+    }
+
+    public List<String> scanChannelIds() {
+        return runChannelIds == null || runChannelIds.isEmpty() ? channelIds : runChannelIds;
     }
 
     public LocalDate getDailyCounterDate() {

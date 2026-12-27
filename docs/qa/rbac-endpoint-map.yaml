@@ -2222,6 +2222,14 @@ endpoints:
   action: channels.manage
   pathParams:
     workspaceId: '{workspaceId}'
+- operationId: wallAuditFindingsClearResults
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear-results
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
 - operationId: wallAuditFindingsDelete
   method: POST
   path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/delete
@@ -2233,6 +2241,38 @@ endpoints:
 - operationId: wallAuditFindingsHide
   method: POST
   path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/hide
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: wallAuditGroups
+  method: GET
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/groups
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: wallAuditGroupsExclude
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/groups/exclude
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: wallAuditGroupsInclude
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/groups/include
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: wallAuditGroupsResetProgress
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/groups/reset-progress
   implementedHint: true
   rbac: matrix
   action: channels.manage

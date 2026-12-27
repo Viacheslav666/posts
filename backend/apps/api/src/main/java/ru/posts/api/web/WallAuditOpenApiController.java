@@ -97,6 +97,58 @@ public class WallAuditOpenApiController {
         throw new NotImplementedException("wallAuditReset");
     }
 
+    @GetMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/groups")
+    @Operation(operationId = "wallAuditGroups", summary = "List communities in the wall audit robot scan list")
+    @ApiResponse(
+            responseCode = "200",
+            description = "OK",
+            content = @Content(schema = @Schema(implementation = WallAuditDtos.GroupList.class)))
+    public WallAuditDtos.GroupList groups(
+            @PathVariable UUID workspaceId,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Integer offset) {
+        throw new NotImplementedException("wallAuditGroups");
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/groups/exclude")
+    @Operation(
+            operationId = "wallAuditGroupsExclude",
+            summary = "Remove selected communities from the robot scan list without disconnecting VK")
+    @ApiResponse(
+            responseCode = "200",
+            description = "OK",
+            content = @Content(schema = @Schema(implementation = WallAuditDtos.GroupList.class)))
+    public WallAuditDtos.GroupList excludeGroups(
+            @PathVariable UUID workspaceId, @RequestBody WallAuditDtos.ChannelIdsRequest request) {
+        throw new NotImplementedException("wallAuditGroupsExclude");
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/groups/include")
+    @Operation(operationId = "wallAuditGroupsInclude", summary = "Add communities back to the robot scan list")
+    @ApiResponse(
+            responseCode = "200",
+            description = "OK",
+            content = @Content(schema = @Schema(implementation = WallAuditDtos.GroupList.class)))
+    public WallAuditDtos.GroupList includeGroups(
+            @PathVariable UUID workspaceId, @RequestBody WallAuditDtos.ChannelIdsRequest request) {
+        throw new NotImplementedException("wallAuditGroupsInclude");
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/groups/reset-progress")
+    @Operation(
+            operationId = "wallAuditGroupsResetProgress",
+            summary = "Reset community scan progress so groups can be checked again")
+    @ApiResponse(
+            responseCode = "200",
+            description = "OK",
+            content = @Content(schema = @Schema(implementation = WallAuditDtos.ActionResponse.class)))
+    public WallAuditDtos.ActionResponse resetGroupProgress(
+            @PathVariable UUID workspaceId, @RequestBody WallAuditDtos.ConfirmRequest request) {
+        throw new NotImplementedException("wallAuditGroupsResetProgress");
+    }
+
     @GetMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings")
     @Operation(operationId = "wallAuditFindings", summary = "List wall posts waiting for review")
     @ApiResponse(
@@ -110,6 +162,19 @@ public class WallAuditOpenApiController {
             @RequestParam(required = false) Integer limit,
             @RequestParam(required = false) Integer offset) {
         throw new NotImplementedException("wallAuditFindings");
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear-results")
+    @Operation(
+            operationId = "wallAuditFindingsClearResults",
+            summary = "Clear review findings without deleting VK posts and reset group scan progress")
+    @ApiResponse(
+            responseCode = "200",
+            description = "OK",
+            content = @Content(schema = @Schema(implementation = WallAuditDtos.ActionResponse.class)))
+    public WallAuditDtos.ActionResponse clearFindings(
+            @PathVariable UUID workspaceId, @RequestBody WallAuditDtos.ConfirmRequest request) {
+        throw new NotImplementedException("wallAuditFindingsClearResults");
     }
 
     @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/hide")

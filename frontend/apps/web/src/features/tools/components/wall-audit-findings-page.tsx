@@ -13,6 +13,7 @@ import { getErrorMessage } from '@/shared/lib/errors';
 
 import {
   clearWallAuditFindings,
+  clearWallAuditResults,
   deleteWallAuditFindings,
   getWallAudit,
   hideWallAuditFindings,
@@ -60,7 +61,7 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
   const [pageSize, setPageSize] = useState<(typeof PAGE_SIZES)[number]>(25);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
-  const [confirm, setConfirm] = useState<'selected' | 'non-ads' | 'single' | 'clear' | null>(null);
+  const [confirm, setConfirm] = useState<'selected' | 'non-ads' | 'single' | 'clear' | 'clear-results' | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const offset = page * pageSize;
 
@@ -120,6 +121,13 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
     onSuccess: () => {
       setConfirm(null);
       setPage(0);
+      invalidate();
+    },
+  });
+  const clearResultsMutation = useMutation({
+    mutationFn: () => clearWallAuditResults(workspaceId, { confirm: true }),
+    onSuccess: () => {
+      setConfirm(null);
       invalidate();
     },
   });
@@ -243,6 +251,14 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
           >
             Очистить таблицу (не удалять из ВК)
           </Button>
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="wall-audit-clear-results"
+            onClick={() => setConfirm('clear-results')}
+          >
+            Очистить все результаты
+          </Button>
         </div>
       ) : null}
 
@@ -256,6 +272,9 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
         <p className="text-sm text-destructive" data-testid="wall-audit-clear-error">
           {getErrorMessage(clearMutation.error)}
         </p>
+      ) : null}
+      {clearResultsMutation.error ? (
+        <p className="text-sm text-destructive">{getErrorMessage(clearResultsMutation.error)}</p>
       ) : null}
       {jobQuery.data?.job?.errorMessage ? (
         <p className="text-sm text-destructive" data-testid="wall-audit-job-error">
@@ -397,6 +416,17 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
         confirmTestId="wall-audit-confirm-clear-table"
         busy={clearMutation.isPending}
         onConfirm={() => clearMutation.mutate()}
+      />
+      <ConfirmActionDialog
+        open={confirm === 'clear-results'}
+        onOpenChange={(open) => setConfirm(open ? 'clear-results' : null)}
+        title="Очистить все результаты"
+        description="Список постов на проверку будет очищен. Посты во ВКонтакте останутся. Прогресс проверки групп сбросится, и следующий запуск проверит все группы заново."
+        confirmLabel="Очистить результаты"
+        cancelLabel="Отмена"
+        confirmTestId="wall-audit-confirm-clear-results"
+        busy={clearResultsMutation.isPending}
+        onConfirm={() => clearResultsMutation.mutate()}
       />
     </div>
   );

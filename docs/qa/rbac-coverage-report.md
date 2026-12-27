@@ -8,12 +8,12 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 312 |
-| В матрице RBAC | 243 |
+| OpenAPI operationId | 317 |
+| В матрице RBAC | 248 |
 | Вне RBAC (auth/me/public) | 69 |
 | Роли | 5 |
-| Ячейки роль×эндпоинт | 1215 |
-| Реализованы (hint) | 242 |
+| Ячейки роль×эндпоинт | 1240 |
+| Реализованы (hint) | 247 |
 | Stub / 501 (hint) | 1 — HTTP skip до реализации |
 
 ## Матрица (ожидание HTTP)
@@ -255,8 +255,13 @@
 | `wallAuditCurrent` | `channels.view` | yes | A | A | A | A | A |
 | `wallAuditFindings` | `channels.view` | yes | A | A | A | A | A |
 | `wallAuditFindingsClear` | `channels.manage` | yes | A | A | D | D | D |
+| `wallAuditFindingsClearResults` | `channels.manage` | yes | A | A | D | D | D |
 | `wallAuditFindingsDelete` | `channels.manage` | yes | A | A | D | D | D |
 | `wallAuditFindingsHide` | `channels.manage` | yes | A | A | D | D | D |
+| `wallAuditGroups` | `channels.view` | yes | A | A | A | A | A |
+| `wallAuditGroupsExclude` | `channels.manage` | yes | A | A | D | D | D |
+| `wallAuditGroupsInclude` | `channels.manage` | yes | A | A | D | D | D |
+| `wallAuditGroupsResetProgress` | `channels.manage` | yes | A | A | D | D | D |
 | `wallAuditPause` | `channels.manage` | yes | A | A | D | D | D |
 | `wallAuditReset` | `channels.manage` | yes | A | A | D | D | D |
 | `wallAuditResume` | `channels.manage` | yes | A | A | D | D | D |

@@ -28,9 +28,11 @@ import ru.posts.api.error.ApiException;
 import ru.posts.api.error.ProblemCodes;
 import ru.posts.persistence.entity.ChannelEntity;
 import ru.posts.persistence.entity.WallAuditFindingEntity;
+import ru.posts.persistence.entity.WallAuditGroupProgressEntity;
 import ru.posts.persistence.entity.WallAuditJobEntity;
 import ru.posts.persistence.repository.ChannelRepository;
 import ru.posts.persistence.repository.WallAuditFindingRepository;
+import ru.posts.persistence.repository.WallAuditGroupProgressRepository;
 import ru.posts.persistence.repository.WallAuditJobRepository;
 
 /** Incremental wall audit: one VK page per job per tick, with parallel scans across workspaces. */
@@ -45,6 +47,7 @@ public class WallAuditWorker {
 
     private final WallAuditJobRepository jobRepository;
     private final WallAuditFindingRepository findingRepository;
+    private final WallAuditGroupProgressRepository progressRepository;
     private final ChannelRepository channelRepository;
     private final VkToolsTokenResolver tokens;
     private final VkToolsVkClient vk;
@@ -56,12 +59,14 @@ public class WallAuditWorker {
     public WallAuditWorker(
             WallAuditJobRepository jobRepository,
             WallAuditFindingRepository findingRepository,
+            WallAuditGroupProgressRepository progressRepository,
             ChannelRepository channelRepository,
             VkToolsTokenResolver tokens,
             VkToolsVkClient vk,
             VkToolsProperties properties) {
         this.jobRepository = jobRepository;
         this.findingRepository = findingRepository;
+        this.progressRepository = progressRepository;
         this.channelRepository = channelRepository;
         this.tokens = tokens;
         this.vk = vk;
@@ -193,10 +198,10 @@ public class WallAuditWorker {
             if (!isDisconnectPause(job)) {
                 continue;
             }
-            if (job.getCursorChannelIndex() >= job.getChannelIds().size()) {
+            if (job.getCursorChannelIndex() >= job.scanChannelIds().size()) {
                 continue;
             }
-            UUID channelId = UUID.fromString(job.getChannelIds().get(job.getCursorChannelIndex()));
+            UUID channelId = UUID.fromString(job.scanChannelIds().get(job.getCursorChannelIndex()));
             ChannelEntity channel =
                     channelRepository.findByIdAndDeletedAtIsNull(channelId).orElse(null);
             if (channel == null) {
@@ -434,11 +439,11 @@ public class WallAuditWorker {
         skipAlreadyChecked(job);
         if (job.getCommunitiesCheckedToday() >= job.getDailyLimit()
                 && job.getCursorWallOffset() == 0
-                && job.getCursorChannelIndex() < job.getChannelIds().size()) {
+                && job.getCursorChannelIndex() < job.scanChannelIds().size()) {
             pauseDaily(job);
             return;
         }
-        if (job.getCursorChannelIndex() >= job.getChannelIds().size()) {
+        if (job.getCursorChannelIndex() >= job.scanChannelIds().size()) {
             finish(job, "succeeded", null, null);
             return;
         }
@@ -447,7 +452,7 @@ public class WallAuditWorker {
         job.setUpdatedAt(Instant.now());
         jobRepository.save(job);
 
-        UUID channelId = UUID.fromString(job.getChannelIds().get(job.getCursorChannelIndex()));
+        UUID channelId = UUID.fromString(job.scanChannelIds().get(job.getCursorChannelIndex()));
         ChannelEntity channel =
                 channelRepository.findByIdAndDeletedAtIsNull(channelId).orElse(null);
         if (channel == null) {
@@ -508,13 +513,19 @@ public class WallAuditWorker {
                         Integer.toString(PAGE_SIZE)));
         JsonNode items = response == null ? null : (response.isArray() ? response : response.path("items"));
         Instant cutoff = cutoff(job);
+        Instant endExclusive = endExclusive(job);
         boolean reachedOld = items == null || !items.isArray() || items.isEmpty();
+        boolean wallEnded = items == null || !items.isArray() || items.size() < PAGE_SIZE;
         int seen = 0;
+        LocalDate oldestInRange = null;
         if (items != null && items.isArray()) {
             for (JsonNode post : items) {
                 seen++;
                 Instant posted = Instant.ofEpochSecond(post.path("date").asLong(0));
                 boolean pinned = post.path("is_pinned").asInt(0) == 1;
+                if (!posted.isBefore(endExclusive)) {
+                    continue;
+                }
                 if (posted.isBefore(cutoff)) {
                     if (pinned) {
                         continue;
@@ -522,11 +533,18 @@ public class WallAuditWorker {
                     reachedOld = true;
                     break;
                 }
+                LocalDate postedDate = posted.atZone(ZoneOffset.UTC).toLocalDate();
+                if (oldestInRange == null || postedDate.isBefore(oldestInRange)) {
+                    oldestInRange = postedDate;
+                }
                 saveFinding(job, channel, owner, post, posted);
             }
         }
+        if (oldestInRange != null) {
+            updateProgress(job, channel.getId(), oldestInRange, false);
+        }
         if (reachedOld || seen < PAGE_SIZE) {
-            completeCommunity(job);
+            completeCommunity(job, reachedOld, wallEnded || seen < PAGE_SIZE);
             return;
         }
         job.setCursorWallOffset(job.getCursorWallOffset() + PAGE_SIZE);
@@ -544,6 +562,14 @@ public class WallAuditWorker {
             from = LocalDate.now(ZoneOffset.UTC).minusYears(1);
         }
         return from.atStartOfDay().toInstant(ZoneOffset.UTC);
+    }
+
+    static Instant endExclusive(WallAuditJobEntity job) {
+        LocalDate to = job.getPostedTo();
+        if (to == null) {
+            return Instant.parse("9999-12-31T00:00:00Z");
+        }
+        return to.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC);
     }
 
     private void saveFinding(
@@ -591,15 +617,44 @@ public class WallAuditWorker {
 
     private void skipAlreadyChecked(WallAuditJobEntity job) {
         LinkedHashSet<String> checked = new LinkedHashSet<>(job.getCheckedChannelIds());
-        while (job.getCursorChannelIndex() < job.getChannelIds().size()
-                && checked.contains(job.getChannelIds().get(job.getCursorChannelIndex()))) {
+        List<String> scanIds = job.scanChannelIds();
+        while (job.getCursorChannelIndex() < scanIds.size()) {
+            String current = scanIds.get(job.getCursorChannelIndex());
+            boolean skip = checked.contains(current);
+            if (!skip) {
+                WallAuditGroupProgressEntity progress = progressRepository
+                        .findByWorkspaceIdAndChannelId(job.getWorkspaceId(), UUID.fromString(current))
+                        .orElse(null);
+                skip = WallAuditProgress.fullyChecked(progress, job.getPostedFrom())
+                        && (job.getRunChannelIds() == null
+                                || job.getRunChannelIds().isEmpty());
+            }
+            if (!skip) {
+                break;
+            }
+            if (checked.add(current) && !job.getCheckedChannelIds().contains(current)) {
+                job.setCommunitiesChecked(job.getCommunitiesChecked() + 1);
+            }
             job.setCursorChannelIndex(job.getCursorChannelIndex() + 1);
             job.setCursorWallOffset(0);
         }
+        job.setCheckedChannelIds(new ArrayList<>(checked));
     }
 
     private void completeCommunity(WallAuditJobEntity job) {
-        String current = job.getChannelIds().get(job.getCursorChannelIndex());
+        completeCommunity(job, true, false);
+    }
+
+    private void completeCommunity(WallAuditJobEntity job, boolean reachedStart, boolean wallEnded) {
+        String current = job.scanChannelIds().get(job.getCursorChannelIndex());
+        UUID channelId = UUID.fromString(current);
+        LocalDate checkedUntil = reachedStart && job.getPostedFrom() != null
+                ? job.getPostedFrom()
+                : progressRepository
+                        .findByWorkspaceIdAndChannelId(job.getWorkspaceId(), channelId)
+                        .map(WallAuditGroupProgressEntity::getCheckedUntil)
+                        .orElse(job.getPostedFrom());
+        updateProgress(job, channelId, checkedUntil, wallEnded && !reachedStart);
         LinkedHashSet<String> checked = new LinkedHashSet<>(job.getCheckedChannelIds());
         if (checked.add(current)) {
             job.setCommunitiesChecked(job.getCommunitiesChecked() + 1);
@@ -610,7 +665,7 @@ public class WallAuditWorker {
         job.setCursorWallOffset(0);
         job.setUpdatedAt(Instant.now());
         skipAlreadyChecked(job);
-        if (job.getCursorChannelIndex() >= job.getChannelIds().size()) {
+        if (job.getCursorChannelIndex() >= job.scanChannelIds().size()) {
             finish(job, "succeeded", null, null);
             return;
         }
@@ -619,6 +674,25 @@ public class WallAuditWorker {
             return;
         }
         jobRepository.save(job);
+    }
+
+    private void updateProgress(WallAuditJobEntity job, UUID channelId, LocalDate checkedUntil, boolean wallComplete) {
+        WallAuditGroupProgressEntity progress = progressRepository
+                .findByWorkspaceIdAndChannelId(job.getWorkspaceId(), channelId)
+                .orElseGet(WallAuditGroupProgressEntity::new);
+        progress.setWorkspaceId(job.getWorkspaceId());
+        progress.setChannelId(channelId);
+        if (checkedUntil != null
+                && (progress.getCheckedUntil() == null || checkedUntil.isBefore(progress.getCheckedUntil()))) {
+            progress.setCheckedUntil(checkedUntil);
+        } else if (progress.getCheckedUntil() == null) {
+            progress.setCheckedUntil(checkedUntil);
+        }
+        if (wallComplete) {
+            progress.setWallComplete(true);
+        }
+        progress.setUpdatedAt(Instant.now());
+        progressRepository.save(progress);
     }
 
     private void resetDailyCounter(WallAuditJobEntity job) {

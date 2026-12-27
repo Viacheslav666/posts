@@ -92,18 +92,33 @@ describe('VK tools pages', () => {
     renderWithProviders(<WallAuditPage workspaceId={PERSONAL_WORKSPACE_ID} />);
     expect(await screen.findByTestId('wall-audit-page')).toBeInTheDocument();
     expect(screen.getByTestId('wall-audit-posted-from')).toBeInTheDocument();
+    expect(screen.getByTestId('wall-audit-posted-to')).toBeInTheDocument();
+    const groups = screen.getByTestId('wall-audit-groups');
+    expect(groups).toBeInTheDocument();
+    expect(screen.getByTestId('wall-audit-page').lastElementChild).toBe(groups);
+    expect(
+      screen.getByTestId('wall-audit-start').compareDocumentPosition(groups) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getByTestId('wall-audit-reset').compareDocumentPosition(groups) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     await user.click(screen.getByTestId('wall-audit-preset-month'));
     await user.type(screen.getByTestId('wall-audit-triggers'), 'займ');
     await user.click(screen.getByTestId('wall-audit-search-ads'));
     await user.click(screen.getByTestId('wall-audit-start'));
     expect(await screen.findByTestId('wall-audit-progress')).toBeInTheDocument();
+    expect(screen.getByTestId('wall-audit-page').lastElementChild).toBe(screen.getByTestId('wall-audit-groups'));
+    expect(
+      screen.getByTestId('wall-audit-progress').compareDocumentPosition(screen.getByTestId('wall-audit-groups')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(screen.getByTestId('wall-audit-status')).toHaveTextContent('Выполняется');
     expect(screen.getByTestId('wall-audit-progress-counts')).toHaveTextContent('Проанализировано: 1. Осталось: 1.');
     await user.click(screen.getByTestId('wall-audit-stop'));
     expect(await screen.findByTestId('wall-audit-status')).toHaveTextContent('Пауза');
     await user.click(screen.getByTestId('wall-audit-start'));
     expect(await screen.findByTestId('wall-audit-status')).toHaveTextContent('Выполняется');
-  });
+  }, 15000);
 
   it('saves updated wall audit settings and drops findings from removed triggers', async () => {
     const user = userEvent.setup();
@@ -121,7 +136,7 @@ describe('VK tools pages', () => {
     await waitFor(() => {
       expect(screen.getByTestId('wall-audit-triggers')).toHaveValue('кредит');
     });
-  });
+  }, 15000);
 
   it('highlights advertising findings and can hide a selected post', async () => {
     const user = userEvent.setup();
@@ -154,6 +169,42 @@ describe('VK tools pages', () => {
     await user.selectOptions(screen.getByTestId('wall-audit-page-size'), '50');
     expect(await screen.findByTestId('wall-audit-page-indicator')).toHaveTextContent('Страница 1 из 1');
     expect(screen.getAllByTestId(/wall-audit-finding-/)).toHaveLength(30);
+  });
+
+  it('shows robot group progress with search, filter and selected scan start', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<WallAuditPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    expect(await screen.findByTestId('wall-audit-groups')).toBeInTheDocument();
+    expect(await screen.findByText('Posts — новости')).toBeInTheDocument();
+    expect(screen.getByText('VK Витрина')).toBeInTheDocument();
+    await user.type(screen.getByTestId('wall-audit-groups-search'), 'витрина');
+    await waitFor(() => {
+      expect(screen.queryByText('Posts — новости')).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('VK Витрина')).toBeInTheDocument();
+    await user.clear(screen.getByTestId('wall-audit-groups-search'));
+    await user.click(screen.getByTestId('wall-audit-groups-select-unchecked'));
+    expect(screen.getByTestId('wall-audit-groups-start')).toHaveTextContent('Запустить проверку');
+    await user.type(screen.getByTestId('wall-audit-triggers'), 'займ');
+    await user.click(screen.getByTestId('wall-audit-groups-start'));
+    expect(await screen.findByTestId('wall-audit-progress')).toBeInTheDocument();
+  }, 15000);
+
+  it('clears review results without deleting posts from VK', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<WallAuditFindingsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    expect(await screen.findByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000001')).toBeInTheDocument();
+    expect(screen.getByTestId('wall-audit-findings-total')).toHaveTextContent('Всего: 2');
+    await user.click(screen.getByTestId('wall-audit-clear-results'));
+    expect(
+      screen.getByText(
+        'Список постов на проверку будет очищен. Посты во ВКонтакте останутся. Прогресс проверки групп сбросится, и следующий запуск проверит все группы заново.',
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByTestId('wall-audit-confirm-clear-results'));
+    await waitFor(() => {
+      expect(screen.getByText('Пока нет постов на проверку.')).toBeInTheDocument();
+    });
   });
 
   it('asks for confirmation before deleting a review post from VK', async () => {

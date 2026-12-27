@@ -1,6 +1,9 @@
 import type {
+  WallAuditChannelIdsRequest,
+  WallAuditConfirmRequest,
   WallAuditFinding,
   WallAuditFindingIdsRequest,
+  WallAuditGroup,
   WallAuditJob,
   WallAuditStartRequest,
 } from '@posts/api-client';
@@ -8,10 +11,13 @@ import { http, HttpResponse, type HttpHandler } from 'msw';
 
 import { can, type PermissionAction } from '@/shared/lib/permissions';
 
+import { listChannels } from './channel-store';
 import { isKnownWorkspace, isMemberOfWorkspace } from './workspace-store';
 
 let job: WallAuditJob | null = null;
 let findings: WallAuditFinding[] = [];
+let excludedChannelIds: string[] = [];
+let progress: Record<string, { checkedUntil?: string; wallComplete?: boolean }> = {};
 
 function problem(status: number, code: string, detail: string, title = 'Error') {
   return HttpResponse.json({ type: 'about:blank', title, status, detail, code }, { status });
@@ -77,21 +83,114 @@ function findingStillRelevant(item: WallAuditFinding, words: string[], searchAds
   return Boolean(searchAds && item.ad);
 }
 
-function pruneFindings(words: string[], searchAds: boolean, postedFrom?: string) {
+function pruneFindings(words: string[], searchAds: boolean, postedFrom?: string, postedTo?: string) {
   findings = findings.filter((item) => {
     if (item.status !== 'pending') {
       return true;
     }
-    if (postedFrom && (item.postedAt ?? '').slice(0, 10) < postedFrom) {
+    const posted = (item.postedAt ?? '').slice(0, 10);
+    if (postedFrom && posted < postedFrom) {
+      return false;
+    }
+    if (postedTo && posted > postedTo) {
       return false;
     }
     return findingStillRelevant(item, words, searchAds);
   });
 }
 
+function vkGroups(workspaceId: string) {
+  return listChannels(workspaceId, { network: 'vk' }).filter((channel) => channel.type !== 'profile');
+}
+
+function communityUrl(channel: { username?: string; externalId?: string; type?: string }): string {
+  if (channel.username) {
+    return `https://vk.com/${channel.username.replace('@', '')}`;
+  }
+  const id = (channel.externalId ?? '').replace('-', '');
+  return channel.type === 'page' ? `https://vk.com/public${id}` : `https://vk.com/club${id}`;
+}
+
+function robotGroups(workspaceId: string) {
+  const excluded = new Set(excludedChannelIds);
+  let channels = vkGroups(workspaceId).filter((channel) => channel.id && !excluded.has(channel.id));
+  if (job?.scope === 'selected') {
+    const selected = new Set((job.channelIds ?? []).map(String));
+    channels = channels.filter((channel) => channel.id && selected.has(channel.id));
+  }
+  return channels;
+}
+
+function groupStatus(channelId: string, postedFrom?: string): WallAuditGroup['status'] {
+  const scanning =
+    (job?.status === 'queued' || job?.status === 'running') &&
+    (job.runChannelIds && job.runChannelIds.length > 0
+      ? job.runChannelIds[job.cursorChannelIndex ?? 0]
+      : job.channelIds?.[job.cursorChannelIndex ?? 0]) === channelId;
+  if (scanning) {
+    return 'scanning';
+  }
+  const row = progress[channelId];
+  if (row?.wallComplete) {
+    return 'checked';
+  }
+  if (row?.checkedUntil && postedFrom && row.checkedUntil <= postedFrom) {
+    return 'checked';
+  }
+  return 'unchecked';
+}
+
+function listGroups(
+  workspaceId: string,
+  query: { q?: string | null; status?: string | null; limit: number; offset: number },
+) {
+  const needle = (query.q ?? '').trim().toLowerCase();
+  const filter = query.status ?? 'all';
+  const postedFrom = job?.postedFrom;
+  const matched: WallAuditGroup[] = [];
+  const uncheckedChannelIds: string[] = [];
+  for (const channel of robotGroups(workspaceId)) {
+    const id = channel.id ?? '';
+    const title = channel.title ?? id;
+    if (needle && !`${title} ${channel.username ?? ''} ${channel.externalId ?? ''}`.toLowerCase().includes(needle)) {
+      continue;
+    }
+    const status = groupStatus(id, postedFrom);
+    if (filter === 'checked' && status !== 'checked') continue;
+    if (filter === 'unchecked' && status === 'checked') continue;
+    matched.push({
+      channelId: id,
+      title,
+      url: communityUrl(channel),
+      username: channel.username,
+      externalId: channel.externalId,
+      checkedUntil: progress[id]?.checkedUntil,
+      wallComplete: Boolean(progress[id]?.wallComplete),
+      status,
+    });
+    if (status !== 'checked') {
+      uncheckedChannelIds.push(id);
+    }
+  }
+  const inList = new Set(robotGroups(workspaceId).map((channel) => channel.id));
+  const available = vkGroups(workspaceId)
+    .filter((channel) => channel.id && !inList.has(channel.id))
+    .map((channel) => ({
+      channelId: channel.id,
+      title: channel.title,
+      url: communityUrl(channel),
+    }));
+  return {
+    items: matched.slice(query.offset, query.offset + query.limit),
+    total: matched.length,
+    uncheckedChannelIds,
+    available,
+  };
+}
+
 function applyJobSettings(body: WallAuditStartRequest) {
   const words = parseTriggerWords(body.triggerWords);
-  pruneFindings(words, Boolean(body.searchAds), body.postedFrom);
+  pruneFindings(words, Boolean(body.searchAds), body.postedFrom, body.postedTo);
   if (!job) {
     job = {
       id: '019a0000-job0-7000-8000-000000000099',
@@ -102,6 +201,9 @@ function applyJobSettings(body: WallAuditStartRequest) {
       searchAds: Boolean(body.searchAds),
       dailyLimit: body.dailyLimit,
       postedFrom: body.postedFrom,
+      postedTo: body.postedTo,
+      excludedChannelIds,
+      runChannelIds: body.scanChannelIds ?? [],
       communitiesTotal: 2,
       communitiesChecked: 0,
       communitiesRemaining: 2,
@@ -126,6 +228,9 @@ function applyJobSettings(body: WallAuditStartRequest) {
     searchAds: Boolean(body.searchAds),
     dailyLimit: body.dailyLimit,
     postedFrom: body.postedFrom,
+    postedTo: body.postedTo,
+    excludedChannelIds,
+    runChannelIds: body.scanChannelIds ?? job.runChannelIds ?? [],
     findingsCount: findings.filter((item) => item.status === 'pending').length,
     pendingFindings: findings.filter((item) => item.status === 'pending').length,
   };
@@ -175,6 +280,8 @@ export function seedWallAuditFindings(count: number) {
 
 export function resetWallAuditStore() {
   job = null;
+  excludedChannelIds = [];
+  progress = {};
   seedFindings();
 }
 
@@ -217,10 +324,15 @@ export const wallAuditHandlers: HttpHandler[] = [
       deleteRequested: false,
       cursorChannelIndex: 1,
       checkedChannelIds: [],
+      runChannelIds: body.scanChannelIds ?? [],
       createdAt: new Date().toISOString(),
       startedAt: new Date().toISOString(),
       finishedAt: undefined,
     };
+    const scanningId = (job.channelIds ?? [])[1] ?? robotGroups(String(params.workspaceId))[0]?.id;
+    if (scanningId) {
+      progress[scanningId] = { checkedUntil: body.postedFrom };
+    }
     return HttpResponse.json(job);
   }),
   http.post('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/settings', async ({ request, params }) => {
@@ -270,6 +382,80 @@ export const wallAuditHandlers: HttpHandler[] = [
       };
     }
     return HttpResponse.json(job);
+  }),
+  http.get('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/groups', ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.view') ?? requireWorkspace(request, String(params.workspaceId));
+    if (denied) return denied;
+    const url = new URL(request.url);
+    const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? '25') || 25, 1), 100);
+    const offset = Math.max(Number(url.searchParams.get('offset') ?? '0') || 0, 0);
+    return HttpResponse.json(
+      listGroups(String(params.workspaceId), {
+        q: url.searchParams.get('q'),
+        status: url.searchParams.get('status'),
+        limit,
+        offset,
+      }),
+    );
+  }),
+  http.post('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/groups/exclude', async ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.manage') ?? requireWorkspace(request, String(params.workspaceId));
+    if (denied) return denied;
+    if (job?.status === 'queued' || job?.status === 'running') {
+      return problem(409, 'conflict', 'Остановите обход, чтобы изменить список групп');
+    }
+    const body = (await request.json()) as WallAuditChannelIdsRequest;
+    excludedChannelIds = Array.from(new Set([...excludedChannelIds, ...(body.channelIds ?? [])]));
+    if (job) {
+      job = { ...job, excludedChannelIds };
+    }
+    return HttpResponse.json(listGroups(String(params.workspaceId), { status: 'all', limit: 25, offset: 0 }));
+  }),
+  http.post('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/groups/include', async ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.manage') ?? requireWorkspace(request, String(params.workspaceId));
+    if (denied) return denied;
+    if (job?.status === 'queued' || job?.status === 'running') {
+      return problem(409, 'conflict', 'Остановите обход, чтобы изменить список групп');
+    }
+    const body = (await request.json()) as WallAuditChannelIdsRequest;
+    const add = new Set(body.channelIds ?? []);
+    excludedChannelIds = excludedChannelIds.filter((id) => !add.has(id));
+    if (job) {
+      job = {
+        ...job,
+        excludedChannelIds,
+        channelIds: job.scope === 'selected' ? Array.from(new Set([...(job.channelIds ?? []), ...add])) : job.channelIds,
+      };
+    }
+    return HttpResponse.json(listGroups(String(params.workspaceId), { status: 'all', limit: 25, offset: 0 }));
+  }),
+  http.post('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/groups/reset-progress', async ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.manage') ?? requireWorkspace(request, String(params.workspaceId));
+    if (denied) return denied;
+    const body = (await request.json()) as WallAuditConfirmRequest;
+    if (!body.confirm) {
+      return problem(400, 'validation_failed', 'Подтвердите очистку данных о проверках');
+    }
+    progress = {};
+    if (job) {
+      job = { ...job, checkedChannelIds: [], communitiesChecked: 0, cursorChannelIndex: 0 };
+    }
+    return HttpResponse.json({ updated: 0, job });
+  }),
+  http.post('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/findings/clear-results', async ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.manage') ?? requireWorkspace(request, String(params.workspaceId));
+    if (denied) return denied;
+    const body = (await request.json()) as WallAuditConfirmRequest;
+    if (!body.confirm) {
+      return problem(400, 'validation_failed', 'Подтвердите очистку результатов проверки');
+    }
+    const updated = findings.length;
+    findings = [];
+    progress = {};
+    if (job) {
+      job = { ...job, findingsCount: 0, pendingFindings: 0, checkedChannelIds: [], communitiesChecked: 0 };
+    }
+    return HttpResponse.json({ updated, job });
   }),
   http.get('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/findings', ({ request, params }) => {
     const denied = requirePermission(request, 'channels.view') ?? requireWorkspace(request, String(params.workspaceId));
