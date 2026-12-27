@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CHANNEL_IDS } from '@/mocks/channel-store';
+import { failNextCreativeUpdate } from '@/mocks/ord-store';
+import { getPost, POST_IDS } from '@/mocks/post-store';
 import { PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
 import { setAccessToken } from '@/shared/api-client';
 import { renderWithProviders } from '@/test/render';
@@ -283,5 +285,88 @@ describe('PostEditor', () => {
     expect(screen.getByTestId('option-buttons')).toBeInTheDocument();
     expect(screen.getByTestId('option-geo')).toBeInTheDocument();
     expect(screen.getByTestId('option-action-button')).toBeInTheDocument();
+  });
+
+  it('shows the ORD update checkbox checked by default when editing a marked post', async () => {
+    const post = getPost(POST_IDS.paused);
+    if (!post) throw new Error('paused post missing');
+    post.ad = true;
+    post.adMarking = { enabled: true, erid: 'test-erid-mock-paused', advertiserName: 'ООО Посты' };
+
+    renderWithProviders(
+      <PostEditor workspaceId={PERSONAL_WORKSPACE_ID} postId={POST_IDS.paused} />,
+    );
+
+    const checkbox = await screen.findByTestId('ad-update-ord-on-save');
+    expect(checkbox.querySelector('input')).toBeChecked();
+    expect(screen.getByText('Обновить креатив в ОРД при сохранении')).toBeInTheDocument();
+  });
+
+  it('syncs the ORD creative after saving when the checkbox stays checked', async () => {
+    const user = userEvent.setup();
+    const post = getPost(POST_IDS.paused);
+    if (!post) throw new Error('paused post missing');
+    post.ad = true;
+    post.adMarking = { enabled: true, erid: 'test-erid-mock-paused', advertiserName: 'ООО Посты' };
+    const { registerCreative } = await import('@/mocks/ord-store');
+    registerCreative({
+      workspaceId: PERSONAL_WORKSPACE_ID,
+      postId: POST_IDS.paused,
+      provider: 'vk_ord',
+      ad: {
+        advertiserName: 'ООО Посты',
+        inn: '7707083893',
+        kktuCodes: ['1.1.1'],
+        orgType: 'juridical',
+        address: 'Москва, ул. Примерная, 1',
+        amount: 1500,
+        contractAmount: 1500,
+      },
+    });
+
+    renderWithProviders(
+      <PostEditor workspaceId={PERSONAL_WORKSPACE_ID} postId={POST_IDS.paused} />,
+    );
+
+    await screen.findByTestId('ad-update-ord-on-save');
+    await user.click(screen.getByRole('button', { name: 'Сохранить черновик' }));
+    await waitFor(() => {
+      expect(screen.getByText('Креатив обновлён в ОРД')).toBeInTheDocument();
+    });
+  });
+
+  it('shows the ORD error after save when creative update is rejected', async () => {
+    const user = userEvent.setup();
+    const post = getPost(POST_IDS.paused);
+    if (!post) throw new Error('paused post missing');
+    post.ad = true;
+    post.adMarking = { enabled: true, erid: 'test-erid-mock-paused', advertiserName: 'ООО Посты' };
+    const { registerCreative } = await import('@/mocks/ord-store');
+    registerCreative({
+      workspaceId: PERSONAL_WORKSPACE_ID,
+      postId: POST_IDS.paused,
+      provider: 'vk_ord',
+      ad: {
+        advertiserName: 'ООО Посты',
+        inn: '7707083893',
+        kktuCodes: ['1.1.1'],
+        orgType: 'juridical',
+        address: 'Москва, ул. Примерная, 1',
+        amount: 1500,
+        contractAmount: 1500,
+      },
+    });
+    failNextCreativeUpdate('VK ORD HTTP 400: {"error":"kktu is required"}');
+
+    renderWithProviders(
+      <PostEditor workspaceId={PERSONAL_WORKSPACE_ID} postId={POST_IDS.paused} />,
+    );
+
+    await screen.findByTestId('ad-update-ord-on-save');
+    await user.click(screen.getByRole('button', { name: 'Сохранить черновик' }));
+    await waitFor(() => {
+      expect(screen.getByText('Не удалось обновить креатив в ОРД')).toBeInTheDocument();
+    });
+    expect(screen.getByText('VK ORD HTTP 400: {"error":"kktu is required"}')).toBeInTheDocument();
   });
 });

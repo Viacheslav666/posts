@@ -2,6 +2,8 @@ package ru.posts.api.web;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
@@ -117,7 +119,7 @@ public class WallAuditController {
             @PathVariable UUID workspaceId,
             @RequestParam(required = false) String month,
             @RequestParam(required = false) String sort,
-            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) @Min(1) @Max(1000) Integer limit,
             @RequestParam(required = false) Integer offset,
             @RequestParam(required = false) String status) {
         return audit.findings(
@@ -147,6 +149,14 @@ public class WallAuditController {
     public WallAuditDtos.ActionResponse delete(
             @PathVariable UUID workspaceId, @RequestBody WallAuditDtos.FindingIdsRequest request) {
         return audit.queueDelete(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, request);
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/stop-deletions")
+    @Operation(
+            operationId = "wallAuditFindingsStopDeletions",
+            summary = "Cancel queued VK deletions and return those posts to review")
+    public WallAuditDtos.ActionResponse stopDeletions(@PathVariable UUID workspaceId) {
+        return audit.stopDeletions(SecurityAuthSupport.requirePrincipal().userId(), workspaceId);
     }
 
     @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear")

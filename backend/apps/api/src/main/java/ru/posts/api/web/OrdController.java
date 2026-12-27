@@ -205,6 +205,20 @@ public class OrdController {
                 SecurityAuthSupport.requirePrincipal().userId(), postId, ClientRequestContexts.from(httpRequest));
     }
 
+    @PostMapping("/posts/{postId}/ord/update-creative")
+    @Operation(
+            operationId = "postsOrdUpdateCreative",
+            summary = "Update an existing ORD creative for a marked post without changing erid")
+    @ApiResponse(
+            responseCode = "200",
+            description = "Creative update result",
+            content = @Content(schema = @Schema(implementation = OrdDtos.OrdRegisterCreativeResponse.class)))
+    public OrdDtos.OrdRegisterCreativeResponse updateCreative(
+            @PathVariable UUID postId, HttpServletRequest httpRequest) {
+        return ordService.updateCreative(
+                SecurityAuthSupport.requirePrincipal().userId(), postId, ClientRequestContexts.from(httpRequest));
+    }
+
     @GetMapping("/posts/{postId}/ord/status")
     @Operation(operationId = "postsOrdStatus", summary = "Get ORD creative status for a post")
     @ApiResponse(

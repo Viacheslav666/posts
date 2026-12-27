@@ -244,10 +244,15 @@ public class WallAuditWorker {
             return false;
         }
         WallAuditFindingEntity finding = queued.get(0);
-        if (!"delete_queued".equals(finding.getStatus())) {
+        finding = reloadFinding(finding);
+        if (!isQueuedDelete(finding.getStatus())) {
             return true;
         }
         paceDeletes();
+        finding = reloadFinding(finding);
+        if (!isQueuedDelete(finding.getStatus())) {
+            return true;
+        }
         try {
             ChannelEntity channel = finding.getChannelId() == null
                     ? null
@@ -314,12 +319,25 @@ public class WallAuditWorker {
         }
     }
 
+    private WallAuditFindingEntity reloadFinding(WallAuditFindingEntity finding) {
+        if (finding.getId() == null) {
+            return finding;
+        }
+        return findingRepository.findById(finding.getId()).orElse(finding);
+    }
+
+    private static boolean isQueuedDelete(String status) {
+        return "delete_queued".equals(status) || "deleting".equals(status);
+    }
+
     private void markDeleted(WallAuditFindingEntity finding) {
+        WallAuditFindingEntity current = reloadFinding(finding);
+        current.setStatus("deleted");
+        current.setDeleteErrorCode(null);
+        current.setDeleteErrorMessage(null);
+        current.setUpdatedAt(Instant.now());
+        findingRepository.save(current);
         finding.setStatus("deleted");
-        finding.setDeleteErrorCode(null);
-        finding.setDeleteErrorMessage(null);
-        finding.setUpdatedAt(Instant.now());
-        findingRepository.save(finding);
     }
 
     private void stopBatchForRateLimit(WallAuditFindingEntity current, VkToolsVkException ex) {
@@ -391,13 +409,18 @@ public class WallAuditWorker {
     }
 
     private void failDelete(WallAuditFindingEntity finding, Integer errorCode, String reason) {
-        log.warn("Wall audit delete failed finding={}: {}", finding.getId(), reason);
+        WallAuditFindingEntity current = reloadFinding(finding);
+        if (!isQueuedDelete(current.getStatus())) {
+            return;
+        }
+        log.warn("Wall audit delete failed finding={}: {}", current.getId(), reason);
+        current.setStatus("delete_failed");
+        current.setDeleteErrorCode(errorCode);
+        current.setDeleteErrorMessage(reason);
+        current.setUpdatedAt(Instant.now());
+        findingRepository.save(current);
         finding.setStatus("delete_failed");
-        finding.setDeleteErrorCode(errorCode);
-        finding.setDeleteErrorMessage(reason);
-        finding.setUpdatedAt(Instant.now());
-        findingRepository.save(finding);
-        recordDeleteFailure(finding.getWorkspaceId(), vkDeleteError(reason));
+        recordDeleteFailure(current.getWorkspaceId(), vkDeleteError(reason));
     }
 
     private void recordDeleteFailure(UUID workspaceId, String message) {

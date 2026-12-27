@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import ru.posts.api.error.NotImplementedException;
 import ru.posts.api.web.dto.tools.VkToolsDtos;
@@ -84,6 +85,17 @@ public class VkToolsOpenApiController {
             content = @Content(schema = @Schema(implementation = VkToolsDtos.GroupExport.class)))
     public VkToolsDtos.GroupExport exportGroups(@PathVariable UUID workspaceId) {
         throw new NotImplementedException("vkToolsGroupsExport");
+    }
+
+    @GetMapping(
+            value = "/api/v1/workspaces/{workspaceId}/tools/vk/groups-export/file",
+            produces = {"text/csv", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})
+    @Operation(
+            operationId = "vkToolsGroupsExportFile",
+            summary = "Download the VK groups list as CSV or XLSX with subscriber counts")
+    @ApiResponse(responseCode = "200", description = "CSV or XLSX file")
+    public byte[] exportGroupsFile(@PathVariable UUID workspaceId, @RequestParam(defaultValue = "csv") String format) {
+        throw new NotImplementedException("vkToolsGroupsExportFile");
     }
 
     @PostMapping("/api/v1/channels/{channelId}/tools/vk/wall/preview")

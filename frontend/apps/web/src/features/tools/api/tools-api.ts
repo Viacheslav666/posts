@@ -10,7 +10,8 @@ import type {
   VkToolsScanFilters,
 } from '@posts/api-client';
 
-import { getApiClient, unwrapApi } from '@/shared/api-client';
+import { getAccessToken, getApiBaseUrl, getApiClient, unwrapApi } from '@/shared/api-client';
+import { toApiProblemError } from '@/shared/lib/errors';
 
 export async function resolveVkId(workspaceId: string, query: string): Promise<VkToolsResolveResponse> {
   const client = getApiClient();
@@ -65,6 +66,57 @@ export async function exportVkGroups(workspaceId: string): Promise<VkToolsGroupE
       params: { path: { workspaceId } },
     }),
   );
+}
+
+export type VkGroupsExportFormat = 'csv' | 'xlsx';
+
+export type VkGroupsExportFile = {
+  blob: Blob;
+  filename: string;
+  contentType: string;
+};
+
+export async function downloadVkGroupsExport(
+  workspaceId: string,
+  format: VkGroupsExportFormat,
+): Promise<VkGroupsExportFile> {
+  const url = new URL(
+    `${getApiBaseUrl()}/api/v1/workspaces/${workspaceId}/tools/vk/groups-export/file`,
+  );
+  url.searchParams.set('format', format);
+  const headers = new Headers({
+    Accept:
+      format === 'xlsx'
+        ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        : 'text/csv',
+  });
+  const token = getAccessToken();
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  const response = await fetch(url.toString(), {
+    method: 'GET',
+    headers,
+    credentials: 'include',
+  });
+  if (!response.ok) {
+    let problem: unknown = { title: response.statusText };
+    try {
+      problem = await response.json();
+    } catch {
+      // ignore non-JSON error bodies
+    }
+    throw toApiProblemError(problem, response.status);
+  }
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const filename = match?.[1] ?? `vk-groups.${format}`;
+  const contentType =
+    response.headers.get('Content-Type') ??
+    (format === 'xlsx'
+      ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      : 'text/csv; charset=utf-8');
+  return { blob: await response.blob(), filename, contentType };
 }
 
 export async function previewWall(channelId: string, filters: VkToolsScanFilters): Promise<VkToolsPreviewResponse> {

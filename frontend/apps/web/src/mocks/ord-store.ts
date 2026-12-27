@@ -168,6 +168,16 @@ function createInitialState(): OrdStoreState {
         status: 'registered',
         registeredAt: now,
       },
+      {
+        id: '019a0000-ordr-7000-8000-000000000103',
+        workspaceId: PERSONAL_WORKSPACE_ID,
+        postId: '019a0000-post-7000-8000-000000000002',
+        provider: 'vk_ord',
+        externalId: 'creative:019a0000-post-7000-8000-000000000002:2',
+        erid: 'test-erid-mock-0001',
+        status: 'registered',
+        registeredAt: now,
+      },
     ],
     reports: [
       {
@@ -230,6 +240,7 @@ let state: OrdStoreState = createInitialState();
 
 export function resetOrdStore(): void {
   state = createInitialState();
+  nextCreativeUpdateError = null;
 }
 
 export function listOrdConnections(workspaceId: string): OrdConnection[] {
@@ -576,6 +587,36 @@ export function listOrdMarkedPosts(
 
 export function getCreativeForPost(postId: string): StoredOrdCreative | undefined {
   return state.creatives.find((item) => item.postId === postId);
+}
+
+let nextCreativeUpdateError: string | null = null;
+
+export function failNextCreativeUpdate(message: string | null): void {
+  nextCreativeUpdateError = message;
+}
+
+export function updateCreative(input: {
+  workspaceId: string;
+  postId: string;
+}): OrdRegisterCreativeResponse | OrdContractorError {
+  if (!hasActiveOrdConnection(input.workspaceId)) {
+    return { code: 'ord_not_configured', detail: 'ORD connection is not configured' };
+  }
+  const existing = getCreativeForPost(input.postId);
+  if (!existing?.erid) {
+    return { code: 'ord_validation_failed', detail: 'Post has no registered ORD creative' };
+  }
+  if (nextCreativeUpdateError) {
+    const detail = nextCreativeUpdateError;
+    nextCreativeUpdateError = null;
+    existing.lastError = detail;
+    existing.status = 'registered';
+    return { code: 'ord_validation_failed', detail };
+  }
+  existing.lastError = undefined;
+  existing.status = 'registered';
+  existing.lastSyncedAt = nowIso();
+  return { ...existing };
 }
 
 export function registerCreative(input: {

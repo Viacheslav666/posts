@@ -378,6 +378,23 @@ class WallAuditWorkerTest {
     }
 
     @Test
+    void skipsVkDeleteWhenQueuedFindingWasReturnedToPending() {
+        WallAuditFindingEntity finding = queuedFinding(-123L, 10L);
+        WallAuditFindingEntity stopped = queuedFinding(-123L, 10L);
+        stopped.setId(finding.getId());
+        stopped.setStatus("pending");
+        when(findingRepository.findByStatusOrderByUpdatedAtAsc(eq("delete_queued"), any()))
+                .thenReturn(List.of(finding));
+        when(findingRepository.findById(finding.getId())).thenReturn(Optional.of(stopped));
+
+        worker.processOnce();
+
+        verify(vk, never()).call(any(), any(), eq("wall.delete"), anyMap());
+        assertThat(finding.getStatus()).isEqualTo("delete_queued");
+        assertThat(stopped.getStatus()).isEqualTo("pending");
+    }
+
+    @Test
     void deletesQueuedFindingThroughVkWallDelete() {
         WallAuditFindingEntity finding = new WallAuditFindingEntity();
         finding.setId(UUID.fromString("019a0000-4444-7000-8000-000000000001"));

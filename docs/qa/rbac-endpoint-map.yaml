@@ -1499,6 +1499,14 @@ endpoints:
   action: ord.view
   pathParams:
     postId: '{postId}'
+- operationId: postsOrdUpdateCreative
+  method: POST
+  path: /api/v1/posts/{postId}/ord/update-creative
+  implementedHint: true
+  rbac: matrix
+  action: ord.register
+  pathParams:
+    postId: '{postId}'
 - operationId: postsPause
   method: POST
   path: /api/v1/posts/{postId}/pause
@@ -2155,6 +2163,14 @@ endpoints:
   action: channels.view
   pathParams:
     workspaceId: '{workspaceId}'
+- operationId: vkToolsGroupsExportFile
+  method: GET
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/groups-export/file
+  implementedHint: true
+  rbac: matrix
+  action: channels.view
+  pathParams:
+    workspaceId: '{workspaceId}'
 - operationId: vkToolsJobsList
   method: GET
   path: /api/v1/workspaces/{workspaceId}/tools/vk/jobs
@@ -2249,6 +2265,14 @@ endpoints:
 - operationId: wallAuditFindingsHideDeleted
   method: POST
   path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/hide-deleted
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
+- operationId: wallAuditFindingsStopDeletions
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/stop-deletions
   implementedHint: true
   rbac: matrix
   action: channels.manage

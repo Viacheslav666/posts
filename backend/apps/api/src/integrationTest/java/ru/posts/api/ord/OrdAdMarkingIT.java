@@ -168,6 +168,143 @@ class OrdAdMarkingIT {
     }
 
     @Test
+    @DisplayName("Update ORD creative keeps erid and external_id after post edit")
+    void updateCreativeKeepsErid() throws Exception {
+        String token = registerVerifyLogin("ad-upd-" + UUID.randomUUID() + "@example.com", "Owner");
+        UUID workspaceId = firstWorkspaceId(token);
+        ChannelEntity channel = seedChannel(workspaceId, "vk");
+        upsertConnection(token, workspaceId, "vk_ord", "vk-test-key");
+        UUID postId = createAdDraft(token, workspaceId, channel.getId(), validAdMarking());
+
+        JsonNode registered = readJson(mockMvc.perform(post("/api/v1/posts/" + postId + "/ord/register")
+                        .with(csrf())
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.erid").value(OrdWireMockStubs.VK_ERID))
+                .andReturn());
+
+        JsonNode post = readJson(mockMvc.perform(get("/api/v1/posts/" + postId).header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andReturn());
+
+        mockMvc.perform(put("/api/v1/posts/" + postId)
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "title",
+                                "Ad post updated",
+                                "baseContent",
+                                Map.of(
+                                        "text",
+                                        "Новый рекламный текст https://example.com/offer",
+                                        "mediaIds",
+                                        List.of()),
+                                "ad",
+                                true,
+                                "adMarking",
+                                validAdMarking(),
+                                "version",
+                                post.path("version").asInt(),
+                                "variants",
+                                List.of(Map.of(
+                                        "channelId",
+                                        channel.getId().toString(),
+                                        "network",
+                                        "vk",
+                                        "content",
+                                        Map.of(
+                                                "text",
+                                                "Новый рекламный текст https://example.com/offer",
+                                                "mediaIds",
+                                                List.of())))))))
+                .andExpect(status().isOk());
+
+        JsonNode updated = readJson(mockMvc.perform(post("/api/v1/posts/" + postId + "/ord/update-creative")
+                        .with(csrf())
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.erid").value(OrdWireMockStubs.VK_ERID))
+                .andExpect(jsonPath("$.externalId")
+                        .value(registered.path("externalId").asText()))
+                .andExpect(jsonPath("$.status").value("registered"))
+                .andExpect(jsonPath("$.lastSyncedAt").isNotEmpty())
+                .andReturn());
+
+        assertThat(updated.path("id").asText()).isEqualTo(registered.path("id").asText());
+        vkOrd.verify(2, putRequestedFor(urlPathMatching("/v3/creative/.*")));
+        String encodedExternalId = registered.path("externalId").asText().replace(":", "%3A");
+        vkOrd.verify(putRequestedFor(urlPathEqualTo("/v3/creative/" + encodedExternalId)));
+    }
+
+    @Test
+    @DisplayName("Edit with updateOrdCreative syncs ORD creative")
+    void updatePostFlagSyncsCreative() throws Exception {
+        String token = registerVerifyLogin("ad-upd-flag-" + UUID.randomUUID() + "@example.com", "Owner");
+        UUID workspaceId = firstWorkspaceId(token);
+        ChannelEntity channel = seedChannel(workspaceId, "vk");
+        upsertConnection(token, workspaceId, "vk_ord", "vk-test-key");
+        UUID postId = createAdDraft(token, workspaceId, channel.getId(), validAdMarking());
+
+        mockMvc.perform(post("/api/v1/posts/" + postId + "/ord/register")
+                        .with(csrf())
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk());
+
+        JsonNode post = readJson(mockMvc.perform(get("/api/v1/posts/" + postId).header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andReturn());
+
+        mockMvc.perform(put("/api/v1/posts/" + postId)
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "baseContent",
+                                Map.of("text", "Текст после правки", "mediaIds", List.of()),
+                                "ad",
+                                true,
+                                "adMarking",
+                                validAdMarking(),
+                                "version",
+                                post.path("version").asInt(),
+                                "updateOrdCreative",
+                                true))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.adMarking.erid").value(OrdWireMockStubs.VK_ERID));
+
+        vkOrd.verify(2, putRequestedFor(urlPathMatching("/v3/creative/.*")));
+    }
+
+    @Test
+    @DisplayName("ORD reject on creative update returns provider error and stores lastError")
+    void updateCreativeOrdError() throws Exception {
+        String token = registerVerifyLogin("ad-upd-err-" + UUID.randomUUID() + "@example.com", "Owner");
+        UUID workspaceId = firstWorkspaceId(token);
+        ChannelEntity channel = seedChannel(workspaceId, "vk");
+        upsertConnection(token, workspaceId, "vk_ord", "vk-test-key");
+        UUID postId = createAdDraft(token, workspaceId, channel.getId(), validAdMarking());
+
+        mockMvc.perform(post("/api/v1/posts/" + postId + "/ord/register")
+                        .with(csrf())
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk());
+
+        OrdWireMockStubs.stubVkCreativeHttpStatus(vkOrd, 400);
+
+        mockMvc.perform(post("/api/v1/posts/" + postId + "/ord/update-creative")
+                        .with(csrf())
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("ord-error-400")));
+
+        mockMvc.perform(get("/api/v1/posts/" + postId + "/ord/status").header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.erid").value(OrdWireMockStubs.VK_ERID))
+                .andExpect(jsonPath("$.lastError").value(org.hamcrest.Matchers.containsString("ord-error-400")));
+    }
+
+    @Test
     @DisplayName("TC-AD-11: invalid INN → ad_inn_invalid")
     void invalidInnRejected() throws Exception {
         String token = registerVerifyLogin("ad-11-" + UUID.randomUUID() + "@example.com", "Owner");

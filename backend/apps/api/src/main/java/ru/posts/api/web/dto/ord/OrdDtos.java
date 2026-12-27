@@ -149,7 +149,8 @@ public final class OrdDtos {
             OrdProviderCode provider,
             String status,
             String lastError,
-            Instant registeredAt) {}
+            Instant registeredAt,
+            @Schema(description = "Last successful ORD creative payload sync", nullable = true) Instant lastSyncedAt) {}
 
     @Schema(name = "OrdRegisterCreativeResponse")
     public record OrdRegisterCreativeResponse(
@@ -160,7 +161,8 @@ public final class OrdDtos {
             OrdProviderCode provider,
             String status,
             String lastError,
-            Instant registeredAt) {}
+            Instant registeredAt,
+            @Schema(description = "Last successful ORD creative payload sync", nullable = true) Instant lastSyncedAt) {}
 
     @Schema(name = "DictionaryKktuItem")
     public record DictionaryKktuItem(String code, String name, String parentCode, boolean active) {}

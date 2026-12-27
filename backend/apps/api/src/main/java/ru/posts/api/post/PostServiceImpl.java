@@ -403,6 +403,11 @@ public class PostServiceImpl implements PostService {
                 post.getId(),
                 Map.of("version", post.getVersion()),
                 ctx == null ? null : ctx.ip());
+        if (Boolean.TRUE.equals(request.updateOrdCreative()) && post.isAd()) {
+            ordService.updateCreative(userId, post.getId(), ctx);
+            post = requirePost(post.getId());
+            variants = postVariantRepository.findByPostId(post.getId());
+        }
         return toDto(post, variants);
     }
 

@@ -7,8 +7,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.MultipartBodyBuilder;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
@@ -22,6 +24,7 @@ import ru.posts.ord.api.OrdCreativeRequest;
 import ru.posts.ord.api.OrdCredentials;
 import ru.posts.ord.api.OrdErrorClass;
 import ru.posts.ord.api.OrdInvoiceRequest;
+import ru.posts.ord.api.OrdMediaUpload;
 import ru.posts.ord.api.OrdPersonRequest;
 import ru.posts.ord.api.OrdPlatformRequest;
 import ru.posts.ord.api.OrdProvider;
@@ -207,6 +210,48 @@ public class VkOrdProvider implements OrdProvider {
     }
 
     @Override
+    public CreativeRegistrationResult updateCreative(OrdCredentials credentials, OrdCreativeRequest creative) {
+        return registerCreative(credentials, creative);
+    }
+
+    @Override
+    public void uploadMedia(OrdCredentials credentials, OrdMediaUpload media) {
+        MultipartBodyBuilder builder = new MultipartBodyBuilder();
+        String filename = media.filename() == null || media.filename().isBlank() ? "media.bin" : media.filename();
+        ByteArrayResource resource = new ByteArrayResource(media.bytes()) {
+            @Override
+            public String getFilename() {
+                return filename;
+            }
+        };
+        MediaType partType = MediaType.APPLICATION_OCTET_STREAM;
+        if (media.contentType() != null && !media.contentType().isBlank()) {
+            try {
+                partType = MediaType.parseMediaType(media.contentType());
+            } catch (IllegalArgumentException ignored) {
+                partType = MediaType.APPLICATION_OCTET_STREAM;
+            }
+        }
+        builder.part("media_file", resource).filename(filename).contentType(partType);
+        try {
+            restClient
+                    .put()
+                    .uri("/v1/media/{externalId}", media.externalId())
+                    .header(HttpHeaders.AUTHORIZATION, bearer(credentials))
+                    .contentType(MediaType.MULTIPART_FORM_DATA)
+                    .body(builder.build())
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientResponseException ex) {
+            throw mapHttpError(ex);
+        } catch (ResourceAccessException ex) {
+            throw new OrdApiException(OrdErrorClass.RETRYABLE, "VK ORD timeout: " + ex.getMessage(), null, ex);
+        } catch (RestClientException ex) {
+            throw new OrdApiException(OrdErrorClass.RETRYABLE, "VK ORD transport error: " + ex.getMessage(), null, ex);
+        }
+    }
+
+    @Override
     public void upsertPlatform(OrdCredentials credentials, OrdPlatformRequest platform) {
         ObjectNode body = objectMapper.createObjectNode();
         putText(body, "name", platform.name());
@@ -373,7 +418,13 @@ public class VkOrdProvider implements OrdProvider {
     private OrdApiException mapHttpError(RestClientResponseException ex) {
         int status = ex.getStatusCode().value();
         OrdErrorClass clazz = classifyHttpStatus(status);
-        return new OrdApiException(clazz, "VK ORD HTTP " + status, status, ex);
+        String body = ex.getResponseBodyAsString();
+        String message = "VK ORD HTTP " + status;
+        if (body != null && !body.isBlank()) {
+            String trimmed = body.trim();
+            message = message + ": " + (trimmed.length() > 400 ? trimmed.substring(0, 400) : trimmed);
+        }
+        return new OrdApiException(clazz, message, status, ex);
     }
 
     private static OrdErrorClass classifyHttpStatus(int status) {
