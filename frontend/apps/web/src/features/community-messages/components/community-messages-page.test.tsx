@@ -24,6 +24,7 @@ describe('CommunityMessagesPage', () => {
     resetCommunityMessagesStore();
     seedCommunityMessagesStore();
     setAccessToken('msw.access.token');
+    window.sessionStorage.clear();
     vi.unstubAllGlobals();
   });
 
@@ -123,5 +124,97 @@ describe('CommunityMessagesPage', () => {
       expect(screen.getByTestId(`community-messages-connect-${CHANNEL_IDS.vkNews}`)).toBeInTheDocument();
     });
     expect(screen.getByTestId('community-messages-connect-019a0000-chan-7000-8000-000000000008')).toBeInTheDocument();
+  });
+
+  it('starts oauth for selected unconnected communities', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<CommunityMessagesPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+
+    await user.click(await screen.findByTestId('community-messages-connect'));
+    expect(await screen.findByTestId('community-messages-connect-all')).toBeInTheDocument();
+    await user.click(screen.getByTestId('community-messages-select-019a0000-chan-7000-8000-000000000008'));
+    expect(screen.getByTestId('community-messages-connect-selected')).toHaveTextContent('Подключить выбранные (1)');
+
+    const assign = vi.fn();
+    vi.stubGlobal('location', {
+      ...window.location,
+      assign,
+      origin: window.location.origin,
+      href: window.location.href,
+    });
+    try {
+      await user.click(screen.getByTestId('community-messages-connect-selected'));
+      await waitFor(() => {
+        expect(assign).toHaveBeenCalled();
+      });
+      expect(String(assign.mock.calls[0]?.[0])).toContain('group_ids=503');
+      expect(String(assign.mock.calls[0]?.[0])).not.toContain('group_ids=501');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('connects every unconnected community from Connect all', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<CommunityMessagesPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+
+    await user.click(await screen.findByTestId('community-messages-connect'));
+    await screen.findByTestId('community-messages-connect-all');
+
+    const assign = vi.fn();
+    vi.stubGlobal('location', {
+      ...window.location,
+      assign,
+      origin: window.location.origin,
+      href: window.location.href,
+    });
+    try {
+      await user.click(screen.getByTestId('community-messages-connect-all'));
+      await waitFor(() => {
+        expect(assign).toHaveBeenCalled();
+      });
+      const url = String(assign.mock.calls[0]?.[0]);
+      expect(url).toContain('group_ids=');
+      expect(url).toContain('503');
+      expect(url).not.toContain('group_ids=501');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('shows the next batch controls after a persisted oauth queue returns', async () => {
+    window.sessionStorage.setItem(
+      'posts.community-messages.oauth-batch',
+      JSON.stringify({
+        workspaceId: PERSONAL_WORKSPACE_ID,
+        targetGroupIds: [501, 503, 777],
+        inFlight: true,
+        awaitingContinue: false,
+      }),
+    );
+    renderWithProviders(<CommunityMessagesPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    expect(await screen.findByTestId('community-messages-batch-progress')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId('community-messages-batch-continue')).toHaveTextContent(
+        'Подключить следующую партию (2)',
+      );
+    });
+    expect(screen.getByTestId('community-messages-batch-stop')).toHaveTextContent('Остановить');
+  });
+
+  it('disconnects selected connected communities', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderWithProviders(<CommunityMessagesPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+
+    await user.click(await screen.findByTestId('community-messages-connect'));
+    await user.click(await screen.findByTestId(`community-messages-select-${CHANNEL_IDS.vkNews}`));
+    expect(screen.getByTestId('community-messages-disconnect-selected')).toHaveTextContent(
+      'Отключить выбранные (1)',
+    );
+    await user.click(screen.getByTestId('community-messages-disconnect-selected'));
+    await waitFor(() => {
+      expect(screen.getByTestId(`community-messages-connect-${CHANNEL_IDS.vkNews}`)).toBeInTheDocument();
+    });
   });
 });

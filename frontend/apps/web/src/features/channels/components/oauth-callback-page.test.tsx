@@ -138,6 +138,7 @@ describe('OauthCallbackPage', () => {
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toMatchObject({
       accessToken: 'token-503',
+      accessTokens: ['token-501', 'token-503'],
       state: 'community-state',
     });
     await waitFor(() => {

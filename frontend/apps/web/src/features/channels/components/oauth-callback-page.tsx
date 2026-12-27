@@ -10,9 +10,11 @@ import { useEffect, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 
 import { finishCommunityMessagesOauth } from '@/features/community-messages/api/community-messages-api';
+import { markCommunityMessagesOauthBatchReturned } from '@/features/community-messages/lib/oauth-batch';
 import {
   clearCommunityMessagesOauthSession,
   isCommunityMessagesOauthCallback,
+  oauthCallbackAccessTokens,
   resolveCommunityMessagesOauthCallback,
 } from '@/features/community-messages/lib/oauth-session';
 import { queryKeys } from '@/shared/api-client';
@@ -48,6 +50,7 @@ export function OauthCallbackPage({ workspaceId, network }: OauthCallbackPagePro
   const resolvedOauth = frozenOauth.current ?? {
     accessToken: null,
     vkGroupId: null,
+    groupTokens: [],
     state: null,
     fragmentState: null,
     error: null,
@@ -85,6 +88,7 @@ export function OauthCallbackPage({ workspaceId, network }: OauthCallbackPagePro
       }
       return finishCommunityMessagesOauth(resolvedWorkspace, {
         accessToken: params.accessToken,
+        accessTokens: oauthCallbackAccessTokens(params),
         state: params.state,
       });
     },
@@ -92,6 +96,7 @@ export function OauthCallbackPage({ workspaceId, network }: OauthCallbackPagePro
       const resolvedWorkspace =
         workspaceId ?? created.workspaceId ?? frozenOauth.current?.session?.workspaceId ?? communitySession?.workspaceId;
       clearCommunityMessagesOauthSession();
+      markCommunityMessagesOauthBatchReturned();
       if (resolvedWorkspace) {
         router.replace(`/app/${resolvedWorkspace}/messages`);
       }

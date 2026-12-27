@@ -2,6 +2,7 @@ package ru.posts.api.web.dto.communitymessages;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
@@ -34,14 +35,20 @@ public final class CommunityMessagesDtos {
     @Schema(name = "CommunityMessagesOauthStartRequest")
     public record CommunityMessagesOauthStartRequest(
             @NotBlank @Size(max = 2048) String redirectUri,
-            @Schema(description = "VK community id required for community OAuth in production") Long vkGroupId) {}
+            @Positive @Schema(description = "VK community id required for community OAuth in production")
+                    Long vkGroupId,
+            @Size(max = 15) @Schema(description = "VK community ids for one OAuth step. At most 15 groups.")
+                    List<@Positive Long> vkGroupIds) {}
 
     @Schema(name = "CommunityMessagesOauthStartResponse")
     public record CommunityMessagesOauthStartResponse(String authorizationUrl, String state) {}
 
     @Schema(name = "CommunityMessagesOauthCallbackRequest")
     public record CommunityMessagesOauthCallbackRequest(
-            @NotBlank String state, @NotBlank @Size(max = 2048) String accessToken) {}
+            @NotBlank String state,
+            @NotBlank @Size(max = 2048) String accessToken,
+            @Size(max = 15) @Schema(description = "Community access tokens returned by VK Implicit Flow, at most 15")
+                    List<@NotBlank @Size(max = 2048) String> accessTokens) {}
 
     @Schema(name = "CommunityConversation")
     public record CommunityConversation(

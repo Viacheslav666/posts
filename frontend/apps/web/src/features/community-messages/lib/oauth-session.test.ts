@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  oauthCallbackAccessTokens,
   readImplicitOauthParams,
   resolveCommunityMessagesOauthCallback,
   saveCommunityMessagesOauthSession,
@@ -93,5 +94,15 @@ describe('community messages oauth session', () => {
       error: 'access_denied',
       errorDescription: 'User denied your request',
     });
+  });
+
+  it('collects every VK community token from a batch callback', () => {
+    window.location.hash = '#access_token_501=token-501&access_token_503=token-503&expires_in=0';
+    const resolved = resolveCommunityMessagesOauthCallback();
+    expect(resolved.groupTokens).toEqual([
+      { vkGroupId: 501, accessToken: 'token-501' },
+      { vkGroupId: 503, accessToken: 'token-503' },
+    ]);
+    expect(oauthCallbackAccessTokens(resolved)).toEqual(['token-501', 'token-503']);
   });
 });

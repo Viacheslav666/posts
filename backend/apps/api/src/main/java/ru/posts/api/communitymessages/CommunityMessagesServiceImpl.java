@@ -11,6 +11,7 @@ import java.util.Base64;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -40,6 +41,8 @@ import ru.posts.persistence.repository.VkCommunityMessageOauthStateRepository;
 @Service
 @Profile("!openapi")
 public class CommunityMessagesServiceImpl implements CommunityMessagesService {
+
+    static final int MAX_GROUPS_PER_OAUTH_BATCH = 15;
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -169,12 +172,18 @@ public class CommunityMessagesServiceImpl implements CommunityMessagesService {
         // VK rejects unregistered redirect_uri values. Community messages must use the same URI as
         // channel connect, which is already configured in the VK application.
         String redirectUri = properties.communityMessagesOauthRedirectUri(workspaceId);
-        Long vkGroupId = request.vkGroupId();
-        if (vkGroupId == null || vkGroupId <= 0) {
+        List<Long> groupIds = resolveOauthGroupIds(request);
+        if (groupIds.isEmpty()) {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST,
                     ProblemCodes.VALIDATION_FAILED,
                     "Укажите ID сообщества VK для входа через OAuth");
+        }
+        if (groupIds.size() > MAX_GROUPS_PER_OAUTH_BATCH) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    ProblemCodes.VALIDATION_FAILED,
+                    "За один шаг OAuth можно подключить не больше 15 сообществ");
         }
         String state = randomState();
         VkCommunityMessageOauthStateEntity row = new VkCommunityMessageOauthStateEntity();
@@ -186,7 +195,7 @@ public class CommunityMessagesServiceImpl implements CommunityMessagesService {
         row.setExpiresAt(Instant.now().plusSeconds(600));
         oauthStates.save(row);
         return new CommunityMessagesDtos.CommunityMessagesOauthStartResponse(
-                authorizationUrl(redirectUri, state, vkGroupId), state);
+                authorizationUrl(redirectUri, state, groupIds), state);
     }
 
     @Override
@@ -209,11 +218,26 @@ public class CommunityMessagesServiceImpl implements CommunityMessagesService {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Сессия подключения устарела");
         }
-        return connect(
-                userId,
-                workspaceId,
-                new CommunityMessagesDtos.ConnectCommunityMessagesRequest(request.accessToken()),
-                ctx);
+        List<String> tokens = resolveOauthTokens(request);
+        if (tokens.isEmpty()) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "VK не вернул ключ доступа сообщества");
+        }
+        if (tokens.size() > MAX_GROUPS_PER_OAUTH_BATCH) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    ProblemCodes.VALIDATION_FAILED,
+                    "За один шаг OAuth можно подключить не больше 15 сообществ");
+        }
+        CommunityMessagesDtos.CommunityMessageConnection first = null;
+        for (String accessToken : tokens) {
+            CommunityMessagesDtos.CommunityMessageConnection connected = connect(
+                    userId, workspaceId, new CommunityMessagesDtos.ConnectCommunityMessagesRequest(accessToken), ctx);
+            if (first == null) {
+                first = connected;
+            }
+        }
+        return first;
     }
 
     @Override
@@ -499,9 +523,53 @@ public class CommunityMessagesServiceImpl implements CommunityMessagesService {
                 row.getUpdatedAt());
     }
 
-    private String authorizationUrl(String redirectUri, String state, Long vkGroupId) {
+    static List<Long> resolveOauthGroupIds(CommunityMessagesDtos.CommunityMessagesOauthStartRequest request) {
+        LinkedHashSet<Long> ids = new LinkedHashSet<>();
+        if (request.vkGroupIds() != null) {
+            for (Long groupId : request.vkGroupIds()) {
+                if (groupId == null || groupId <= 0) {
+                    throw new ApiException(
+                            HttpStatus.BAD_REQUEST,
+                            ProblemCodes.VALIDATION_FAILED,
+                            "Укажите ID сообщества VK для входа через OAuth");
+                }
+                ids.add(groupId);
+            }
+        }
+        if (request.vkGroupId() != null) {
+            if (request.vkGroupId() <= 0) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        ProblemCodes.VALIDATION_FAILED,
+                        "Укажите ID сообщества VK для входа через OAuth");
+            }
+            ids.add(request.vkGroupId());
+        }
+        return List.copyOf(ids);
+    }
+
+    static List<String> resolveOauthTokens(CommunityMessagesDtos.CommunityMessagesOauthCallbackRequest request) {
+        LinkedHashSet<String> tokens = new LinkedHashSet<>();
+        if (request.accessToken() != null && !request.accessToken().isBlank()) {
+            tokens.add(request.accessToken().trim());
+        }
+        if (request.accessTokens() != null) {
+            for (String accessToken : request.accessTokens()) {
+                if (accessToken != null && !accessToken.isBlank()) {
+                    tokens.add(accessToken.trim());
+                }
+            }
+        }
+        return List.copyOf(tokens);
+    }
+
+    private String authorizationUrl(String redirectUri, String state, List<Long> groupIds) {
         String encodedRedirect = URLEncoder.encode(redirectUri, StandardCharsets.UTF_8);
         String encodedState = URLEncoder.encode(state, StandardCharsets.UTF_8);
+        String encodedGroupIds = groupIds.stream()
+                .map(String::valueOf)
+                .reduce((left, right) -> left + "," + right)
+                .orElse("");
         if (!properties.vkIdMode()) {
             String url = trimSlash(properties.socialPublicBaseUrl())
                     + "/oauth/vk/community/authorize?redirect_uri="
@@ -509,7 +577,7 @@ public class CommunityMessagesServiceImpl implements CommunityMessagesService {
                     + "&state="
                     + encodedState
                     + "&scope=messages&response_type=token";
-            return url + "&group_ids=" + vkGroupId;
+            return url + "&group_ids=" + encodedGroupIds;
         }
         return "https://oauth.vk.com/authorize?client_id="
                 + URLEncoder.encode(properties.vkClientId(), StandardCharsets.UTF_8)
@@ -520,7 +588,7 @@ public class CommunityMessagesServiceImpl implements CommunityMessagesService {
                 + "&state="
                 + encodedState
                 + "&group_ids="
-                + vkGroupId;
+                + encodedGroupIds;
     }
 
     private boolean isAllowedRedirect(String redirectUri, UUID workspaceId) {

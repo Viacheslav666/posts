@@ -8,8 +8,10 @@ import { useTranslations } from 'next-intl';
 import { getErrorMessage } from '@/shared/lib/errors';
 
 import { finishCommunityMessagesOauth } from '../api/community-messages-api';
+import { markCommunityMessagesOauthBatchReturned } from '../lib/oauth-batch';
 import {
   clearCommunityMessagesOauthSession,
+  oauthCallbackAccessTokens,
   resolveCommunityMessagesOauthCallback,
 } from '../lib/oauth-session';
 
@@ -44,12 +46,15 @@ export function CommunityMessagesCallback({ workspaceId }: Props) {
       setError(t('oauthMissing'));
       return;
     }
+    const accessTokens = oauthCallbackAccessTokens(resolved);
     finishCommunityMessagesOauth(resolvedWorkspace, {
       accessToken: resolved.accessToken,
+      accessTokens,
       state: resolved.state,
     })
       .then(() => {
         clearCommunityMessagesOauthSession();
+        markCommunityMessagesOauthBatchReturned();
         router.replace(`/app/${resolvedWorkspace}/messages`);
       })
       .catch((err: unknown) => {

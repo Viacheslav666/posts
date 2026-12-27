@@ -5,11 +5,18 @@ export type CommunityMessagesOauthSession = {
   workspaceId: string;
   state: string;
   vkGroupId?: number;
+  vkGroupIds?: number[];
+};
+
+export type ImplicitGroupToken = {
+  vkGroupId: number;
+  accessToken: string;
 };
 
 export type ImplicitOauthParams = {
   accessToken: string | null;
   vkGroupId: number | null;
+  groupTokens: ImplicitGroupToken[];
   state: string | null;
   error: string | null;
   errorDescription: string | null;
@@ -45,7 +52,15 @@ export function readCommunityMessagesOauthSession(): CommunityMessagesOauthSessi
       typeof parsed.vkGroupId === 'number' && Number.isFinite(parsed.vkGroupId) && parsed.vkGroupId > 0
         ? parsed.vkGroupId
         : undefined;
-    return { workspaceId: parsed.workspaceId, state: parsed.state, vkGroupId };
+    const vkGroupIds = Array.isArray(parsed.vkGroupIds)
+      ? parsed.vkGroupIds.filter((id) => typeof id === 'number' && Number.isFinite(id) && id > 0)
+      : undefined;
+    return {
+      workspaceId: parsed.workspaceId,
+      state: parsed.state,
+      vkGroupId,
+      vkGroupIds: vkGroupIds && vkGroupIds.length > 0 ? vkGroupIds : undefined,
+    };
   } catch {
     return null;
   }
@@ -78,8 +93,8 @@ function firstParam(sources: URLSearchParams[], key: string): string | null {
   return null;
 }
 
-function collectGroupTokens(sources: URLSearchParams[]): Array<{ vkGroupId: number; accessToken: string }> {
-  const tokens: Array<{ vkGroupId: number; accessToken: string }> = [];
+function collectGroupTokens(sources: URLSearchParams[]): ImplicitGroupToken[] {
+  const tokens: ImplicitGroupToken[] = [];
   const seen = new Set<number>();
   for (const source of sources) {
     for (const [key, value] of source.entries()) {
@@ -101,7 +116,14 @@ function collectGroupTokens(sources: URLSearchParams[]): Array<{ vkGroupId: numb
 export function readImplicitOauthParams(preferredGroupId?: number | null): ImplicitOauthParams {
   const sources = readParamSources();
   if (sources.length === 0) {
-    return { accessToken: null, vkGroupId: null, state: null, error: null, errorDescription: null };
+    return {
+      accessToken: null,
+      vkGroupId: null,
+      groupTokens: [],
+      state: null,
+      error: null,
+      errorDescription: null,
+    };
   }
 
   const groupTokens = collectGroupTokens(sources);
@@ -115,10 +137,29 @@ export function readImplicitOauthParams(preferredGroupId?: number | null): Impli
   return {
     accessToken,
     vkGroupId: selectedGroup?.vkGroupId ?? null,
+    groupTokens,
     state: firstParam(sources, 'state'),
     error: firstParam(sources, 'error'),
     errorDescription: firstParam(sources, 'error_description'),
   };
+}
+
+export function oauthCallbackAccessTokens(
+  resolved: Pick<ResolvedCommunityMessagesOauthCallback, 'accessToken' | 'groupTokens'>,
+): string[] {
+  const tokens: string[] = [];
+  const seen = new Set<string>();
+  for (const item of resolved.groupTokens) {
+    if (!item.accessToken || seen.has(item.accessToken)) {
+      continue;
+    }
+    seen.add(item.accessToken);
+    tokens.push(item.accessToken);
+  }
+  if (resolved.accessToken && !seen.has(resolved.accessToken)) {
+    tokens.unshift(resolved.accessToken);
+  }
+  return tokens;
 }
 
 export function resolveCommunityMessagesOauthCallback(): ResolvedCommunityMessagesOauthCallback {

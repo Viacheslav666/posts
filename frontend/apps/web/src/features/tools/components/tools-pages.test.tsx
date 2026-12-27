@@ -236,6 +236,9 @@ describe('VK tools pages', () => {
     renderWithProviders(<WallAuditFindingsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
     expect(await screen.findByTestId('wall-audit-findings-page')).toBeInTheDocument();
     await user.click(await screen.findByTestId('wall-audit-clear-table'));
+    expect(screen.getByTestId('wall-audit-clear-table')).toHaveTextContent(
+      'Очистить таблицу от НЕрекламных постов',
+    );
     expect(
       screen.getByText(
         'Посты будут убраны только из этой таблицы и останутся во ВКонтакте. Рекламные посты останутся в таблице.',

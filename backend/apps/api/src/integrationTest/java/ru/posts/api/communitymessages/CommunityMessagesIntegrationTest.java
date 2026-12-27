@@ -244,6 +244,31 @@ class CommunityMessagesIntegrationTest {
         assertThat(started.get("authorizationUrl").asText()).contains("group_ids=503");
         assertThat(started.get("authorizationUrl").asText()).doesNotContain("group_ids=501");
 
+        JsonNode batchStarted =
+                readJson(mockMvc.perform(post("/api/v1/workspaces/" + s.workspaceId + "/community-messages/oauth/start")
+                                .with(csrf())
+                                .header("Authorization", bearer(s.token))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(Map.of(
+                                        "redirectUri",
+                                        "http://localhost:3000/app/" + s.workspaceId + "/messages/callback",
+                                        "vkGroupIds",
+                                        java.util.List.of(501, 503)))))
+                        .andExpect(status().isOk())
+                        .andReturn());
+        assertThat(batchStarted.get("authorizationUrl").asText()).contains("group_ids=501,503");
+
+        mockMvc.perform(post("/api/v1/workspaces/" + s.workspaceId + "/community-messages/oauth/start")
+                        .with(csrf())
+                        .header("Authorization", bearer(s.token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "redirectUri",
+                                "http://localhost:3000/app/" + s.workspaceId + "/messages/callback",
+                                "vkGroupIds",
+                                java.util.List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)))))
+                .andExpect(status().isBadRequest());
+
         mockMvc.perform(delete("/api/v1/workspaces/"
                                 + s.workspaceId
                                 + "/community-messages/communities/"
