@@ -201,13 +201,20 @@ export const communityMessagesHandlers: HttpHandler[] = [
   http.post('/api/v1/workspaces/:workspaceId/community-messages/oauth/start', async ({ request, params }) => {
     const denied = requirePermission(request, 'channels.manage');
     if (denied) return denied;
-    const body = (await request.json()) as { redirectUri?: string; vkGroupId?: number };
-    if (!body.vkGroupId) {
+    const body = (await request.json()) as { redirectUri?: string; vkGroupId?: number; vkGroupIds?: number[] };
+    const groupIds = [...new Set([...(body.vkGroupIds ?? []), body.vkGroupId].filter((id): id is number => Boolean(id && id > 0)))];
+    if (groupIds.length === 0) {
       return problem(400, 'validation_failed', 'Укажите ID сообщества VK для входа через OAuth');
     }
-    const groupSuffix = `&group_ids=${body.vkGroupId}`;
+    if (groupIds.length > 15) {
+      return problem(400, 'validation_failed', 'За один шаг OAuth можно подключить не больше 15 сообществ');
+    }
+    const fragment = groupIds
+      .map((groupId) => `access_token_${groupId}=vk-community-messages${groupId === 501 ? '' : `-${groupId}`}&expires_in_${groupId}=0`)
+      .join('&');
+    const groupSuffix = `&group_ids=${groupIds.join(',')}`;
     return HttpResponse.json({
-      authorizationUrl: `${body.redirectUri ?? `/app/${params.workspaceId}/messages/callback`}#access_token_${body.vkGroupId}=vk-community-messages&expires_in=0${groupSuffix}`,
+      authorizationUrl: `${body.redirectUri ?? `/app/${params.workspaceId}/messages/callback`}#${fragment}${groupSuffix}`,
       state: 'msw-state',
     });
   }),

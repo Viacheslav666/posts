@@ -249,7 +249,7 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
             disabled={clearMutation.isPending}
             onClick={() => setConfirm('clear')}
           >
-            Очистить таблицу (не удалять из ВК)
+            Очистить таблицу от НЕрекламных постов
           </Button>
           <Button
             type="button"

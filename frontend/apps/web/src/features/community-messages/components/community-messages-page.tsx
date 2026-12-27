@@ -42,6 +42,17 @@ import {
   sendCommunityMessage,
   startCommunityMessagesOauth,
 } from '../api/community-messages-api';
+import {
+  chunkGroupIds,
+  clearCommunityMessagesOauthBatch,
+  MAX_GROUPS_PER_OAUTH_BATCH,
+  pendingBatchGroupIds,
+  readCommunityMessagesOauthBatch,
+  saveCommunityMessagesOauthBatch,
+  uniquePositiveGroupIds,
+  updateCommunityMessagesOauthBatchProgress,
+  type CommunityMessagesOauthBatch,
+} from '../lib/oauth-batch';
 import { saveCommunityMessagesOauthSession } from '../lib/oauth-session';
 
 type CommunityMessagesPageProps = {
@@ -81,6 +92,10 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
   const [communityQuery, setCommunityQuery] = useState('');
   const [manualOpen, setManualOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [selectedChannelIds, setSelectedChannelIds] = useState<string[]>([]);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'connected' | 'disconnected'>('all');
+  const [oauthBatch, setOauthBatch] = useState<CommunityMessagesOauthBatch | null>(null);
+  const [batchNotice, setBatchNotice] = useState<string | null>(null);
 
   const communitiesQuery = useQuery({
     queryKey: queryKeys.communityMessages.communities(workspaceId),
@@ -155,24 +170,43 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
   });
 
   const oauthMutation = useMutation({
-    mutationFn: (groupId: number) => {
-      if (!Number.isFinite(groupId) || groupId <= 0) {
+    mutationFn: (groupIds: number[]) => {
+      const ids = uniquePositiveGroupIds(groupIds);
+      if (ids.length === 0) {
         throw new Error(t('oauthGroupRequired'));
+      }
+      if (ids.length > MAX_GROUPS_PER_OAUTH_BATCH) {
+        throw new Error(t('oauthBatchLimit'));
       }
       return startCommunityMessagesOauth(workspaceId, {
         redirectUri: `${window.location.origin}/app/${workspaceId}/messages/callback`,
-        vkGroupId: groupId,
+        vkGroupId: ids[0],
+        vkGroupIds: ids,
       });
     },
-    onSuccess: (started, groupId) => {
+    onSuccess: (started, groupIds) => {
+      const ids = uniquePositiveGroupIds(groupIds);
       if (started.state) {
-        saveCommunityMessagesOauthSession({ workspaceId, state: started.state, vkGroupId: groupId });
+        saveCommunityMessagesOauthSession({
+          workspaceId,
+          state: started.state,
+          vkGroupId: ids[0],
+          vkGroupIds: ids,
+        });
       }
       if (started.authorizationUrl) {
         window.location.assign(started.authorizationUrl);
       }
     },
-    onError: (error) => setActionError(getErrorMessage(error, t('oauthError'))),
+    onError: (error) => {
+      const batch = readCommunityMessagesOauthBatch();
+      if (batch?.workspaceId === workspaceId) {
+        const next = { ...batch, inFlight: false, awaitingContinue: true };
+        updateCommunityMessagesOauthBatchProgress({ inFlight: false, awaitingContinue: true });
+        setOauthBatch(next);
+      }
+      setActionError(getErrorMessage(error, t('oauthError')));
+    },
   });
 
   const disconnectMutation = useMutation({
@@ -249,10 +283,6 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
       ),
     [channelsQuery.data?.items],
   );
-  const filteredVkChannels = useMemo(
-    () => matchCommunities(vkChannels, communityQuery),
-    [communityQuery, vkChannels],
-  );
   const connectionByGroupId = useMemo(() => {
     const map = new Map<number, (typeof communities)[number]>();
     for (const item of communities) {
@@ -262,6 +292,182 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
     }
     return map;
   }, [communities]);
+  const filteredVkChannels = useMemo(() => {
+    const matched = matchCommunities(vkChannels, communityQuery);
+    if (statusFilter === 'all') {
+      return matched;
+    }
+    return matched.filter((channel) => {
+      const groupId = parseVkGroupId(channel.externalId);
+      const connected = groupId != null && connectionByGroupId.has(groupId);
+      return statusFilter === 'connected' ? connected : !connected;
+    });
+  }, [communityQuery, connectionByGroupId, statusFilter, vkChannels]);
+  const selectedChannels = useMemo(
+    () => vkChannels.filter((channel) => channel.id && selectedChannelIds.includes(channel.id)),
+    [selectedChannelIds, vkChannels],
+  );
+  const selectedUnconnectedGroupIds = useMemo(
+    () =>
+      uniquePositiveGroupIds(
+        selectedChannels.map((channel) => {
+          const groupId = parseVkGroupId(channel.externalId);
+          if (groupId == null || connectionByGroupId.has(groupId)) {
+            return undefined;
+          }
+          return groupId;
+        }),
+      ),
+    [connectionByGroupId, selectedChannels],
+  );
+  const selectedConnected = useMemo(
+    () =>
+      selectedChannels
+        .map((channel) => {
+          const groupId = parseVkGroupId(channel.externalId);
+          return groupId != null ? connectionByGroupId.get(groupId) : undefined;
+        })
+        .filter((item): item is (typeof communities)[number] => Boolean(item?.id)),
+    [connectionByGroupId, selectedChannels],
+  );
+  const unconnectedGroupIds = useMemo(
+    () =>
+      uniquePositiveGroupIds(
+        vkChannels.map((channel) => {
+          const groupId = parseVkGroupId(channel.externalId);
+          if (groupId == null || connectionByGroupId.has(groupId)) {
+            return undefined;
+          }
+          return groupId;
+        }),
+      ),
+    [connectionByGroupId, vkChannels],
+  );
+  const pendingOauthGroupIds = useMemo(() => {
+    if (!oauthBatch || oauthBatch.workspaceId !== workspaceId) {
+      return [];
+    }
+    return pendingBatchGroupIds(oauthBatch, connectionByGroupId.keys());
+  }, [connectionByGroupId, oauthBatch, workspaceId]);
+  const nextBatchSize = Math.min(MAX_GROUPS_PER_OAUTH_BATCH, pendingOauthGroupIds.length);
+
+  const persistBatch = (batch: CommunityMessagesOauthBatch | null) => {
+    if (!batch) {
+      clearCommunityMessagesOauthBatch();
+      setOauthBatch(null);
+      return;
+    }
+    saveCommunityMessagesOauthBatch(batch);
+    setOauthBatch(batch);
+  };
+
+  const startOauthBatch = (groupIds: number[]) => {
+    const ids = uniquePositiveGroupIds(groupIds);
+    if (ids.length === 0) {
+      setActionError(t('noGroupsToConnect'));
+      return;
+    }
+    setActionError(null);
+    setBatchNotice(null);
+    const chunks = chunkGroupIds(ids);
+    const firstBatch = chunks[0] ?? [];
+    if (ids.length > MAX_GROUPS_PER_OAUTH_BATCH) {
+      persistBatch({
+        workspaceId,
+        targetGroupIds: ids,
+        inFlight: true,
+        awaitingContinue: false,
+      });
+    } else {
+      persistBatch(null);
+    }
+    oauthMutation.mutate(firstBatch);
+  };
+
+  const continueOauthBatch = () => {
+    const pending = pendingOauthGroupIds;
+    if (pending.length === 0) {
+      persistBatch(null);
+      return;
+    }
+    const nextBatch = chunkGroupIds(pending)[0] ?? [];
+    updateCommunityMessagesOauthBatchProgress({ inFlight: true, awaitingContinue: false });
+    setOauthBatch((current) =>
+      current
+        ? { ...current, inFlight: true, awaitingContinue: false }
+        : {
+            workspaceId,
+            targetGroupIds: pending,
+            inFlight: true,
+            awaitingContinue: false,
+          },
+    );
+    oauthMutation.mutate(nextBatch);
+  };
+
+  const stopOauthBatch = () => {
+    persistBatch(null);
+    setBatchNotice(null);
+  };
+
+  const toggleChannelSelection = (channelId: string) => {
+    setSelectedChannelIds((current) =>
+      current.includes(channelId) ? current.filter((id) => id !== channelId) : [...current, channelId],
+    );
+  };
+
+  const disconnectSelected = () => {
+    if (selectedConnected.length === 0) {
+      return;
+    }
+    if (!window.confirm(t('disconnectSelectedConfirm', { count: selectedConnected.length }))) {
+      return;
+    }
+    void (async () => {
+      try {
+        for (const connection of selectedConnected) {
+          if (connection.id) {
+            await disconnectCommunityMessages(workspaceId, connection.id);
+          }
+        }
+        setSelectedChannelIds([]);
+        await queryClient.invalidateQueries({ queryKey: queryKeys.communityMessages.all(workspaceId) });
+      } catch (error) {
+        setActionError(getErrorMessage(error, t('disconnectError')));
+      }
+    })();
+  };
+
+  useEffect(() => {
+    const stored = readCommunityMessagesOauthBatch();
+    if (!stored || stored.workspaceId !== workspaceId) {
+      return;
+    }
+    const restored =
+      stored.inFlight ? { ...stored, inFlight: false, awaitingContinue: true } : stored;
+    if (stored.inFlight) {
+      updateCommunityMessagesOauthBatchProgress({ inFlight: false, awaitingContinue: true });
+    }
+    setOauthBatch(restored);
+    setConnectOpen(true);
+  }, [workspaceId]);
+
+  useEffect(() => {
+    if (!oauthBatch || oauthBatch.workspaceId !== workspaceId || communitiesQuery.isLoading) {
+      return;
+    }
+    if (!oauthBatch.awaitingContinue) {
+      return;
+    }
+    const pending = pendingBatchGroupIds(oauthBatch, connectionByGroupId.keys());
+    const connectedCount = oauthBatch.targetGroupIds.length - pending.length;
+    if (pending.length === 0) {
+      setBatchNotice(
+        t('batchDone', { connected: connectedCount, total: oauthBatch.targetGroupIds.length }),
+      );
+      persistBatch(null);
+    }
+  }, [communitiesQuery.isLoading, connectionByGroupId, oauthBatch, t, workspaceId]);
 
   if (!canView) {
     return (
@@ -302,6 +508,11 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
       {actionError ? (
         <p className="text-sm text-destructive" data-testid="community-messages-error">
           {actionError}
+        </p>
+      ) : null}
+      {batchNotice ? (
+        <p className="text-sm text-muted-foreground" data-testid="community-messages-batch-done">
+          {batchNotice}
         </p>
       ) : null}
 
@@ -495,11 +706,13 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
             setManualOpen(false);
             setToken('');
             setVkGroupId('');
+            setSelectedChannelIds([]);
+            setStatusFilter('all');
           }
         }}
       >
         <DialogContent
-          className="max-h-[90vh] w-[calc(100%-2rem)] max-w-lg overflow-x-hidden overflow-y-auto"
+          className="max-h-[90vh] w-[calc(100%-2rem)] max-w-xl overflow-x-hidden overflow-y-auto"
           data-testid="community-messages-connect-dialog"
         >
           <DialogHeader className="min-w-0">
@@ -518,69 +731,204 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
               onChange={(event) => setCommunityQuery(event.target.value)}
               placeholder={t('searchCommunities')}
             />
+            {oauthBatch?.awaitingContinue && pendingOauthGroupIds.length > 0 ? (
+              <div
+                className="space-y-2 rounded-md border border-border p-3"
+                data-testid="community-messages-batch-progress"
+              >
+                <p className="text-sm">
+                  {t('batchProgress', {
+                    connected: oauthBatch.targetGroupIds.length - pendingOauthGroupIds.length,
+                    total: oauthBatch.targetGroupIds.length,
+                    remaining: pendingOauthGroupIds.length,
+                  })}
+                </p>
+                <p className="text-xs text-muted-foreground">{t('batchSafeLimit')}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    data-testid="community-messages-batch-continue"
+                    disabled={oauthMutation.isPending}
+                    onClick={() => continueOauthBatch()}
+                  >
+                    {t('batchContinue', { count: nextBatchSize })}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    data-testid="community-messages-batch-stop"
+                    onClick={() => stopOauthBatch()}
+                  >
+                    {t('batchStop')}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
             {channelsQuery.isLoading ? (
               <Skeleton className="h-24 w-full" />
             ) : vkChannels.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t('noWorkspaceCommunities')}</p>
             ) : (
-              <ul
-                className="max-h-56 min-w-0 divide-y divide-border overflow-x-hidden overflow-y-auto rounded-md border border-border"
-                data-testid="community-messages-connect-list"
-              >
-                {filteredVkChannels.length === 0 ? (
-                  <li className="px-3 py-3 text-sm text-muted-foreground">{t('noSearchResults')}</li>
-                ) : (
-                  filteredVkChannels.map((channel: Channel) => {
-                    const groupId = parseVkGroupId(channel.externalId);
-                    const connected = groupId != null ? connectionByGroupId.get(groupId) : undefined;
-                    return (
-                      <li
-                        key={channel.id}
-                        className="flex min-w-0 flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
-                        data-testid={`community-messages-connect-item-${channel.id}`}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium">{communityLabel(channel)}</p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            ID {communityDisplayId(channel)}
-                          </p>
-                        </div>
-                        {connected?.id ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="shrink-0"
-                            data-testid={`community-messages-disconnect-${channel.id}`}
-                            disabled={disconnectMutation.isPending}
-                            onClick={() => confirmDisconnect(connected.id!)}
-                          >
-                            {t('disconnect')}
-                          </Button>
-                        ) : (
-                          <Button
-                            type="button"
-                            size="sm"
-                            className="shrink-0"
-                            data-testid={`community-messages-connect-${channel.id}`}
-                            disabled={!groupId || oauthMutation.isPending}
-                            title={!groupId ? t('missingGroupId') : undefined}
-                            onClick={() => {
-                              if (!groupId) {
-                                return;
-                              }
-                              setVkGroupId(String(groupId));
-                              oauthMutation.mutate(groupId);
-                            }}
-                          >
-                            {t('connectCommunity')}
-                          </Button>
-                        )}
-                      </li>
-                    );
-                  })
-                )}
-              </ul>
+              <>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="community-messages-select-visible"
+                    onClick={() =>
+                      setSelectedChannelIds((current) => [
+                        ...new Set([
+                          ...current,
+                          ...filteredVkChannels.map((channel) => channel.id).filter((id): id is string => Boolean(id)),
+                        ]),
+                      ])
+                    }
+                  >
+                    {t('selectVisible')}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="community-messages-clear-selection"
+                    onClick={() => setSelectedChannelIds([])}
+                  >
+                    {t('clearSelection')}
+                  </Button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant={statusFilter === 'all' ? 'default' : 'outline'}
+                    data-testid="community-messages-status-all"
+                    onClick={() => setStatusFilter('all')}
+                  >
+                    {t('statusFilterAll')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={statusFilter === 'disconnected' ? 'default' : 'outline'}
+                    data-testid="community-messages-status-disconnected"
+                    onClick={() => setStatusFilter('disconnected')}
+                  >
+                    {t('statusFilterDisconnected')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={statusFilter === 'connected' ? 'default' : 'outline'}
+                    data-testid="community-messages-status-connected"
+                    onClick={() => setStatusFilter('connected')}
+                  >
+                    {t('statusFilterConnected')}
+                  </Button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-testid="community-messages-connect-selected"
+                    disabled={selectedUnconnectedGroupIds.length === 0 || oauthMutation.isPending}
+                    onClick={() => startOauthBatch(selectedUnconnectedGroupIds)}
+                  >
+                    {t('connectSelected', { count: selectedUnconnectedGroupIds.length })}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="community-messages-connect-all"
+                    disabled={unconnectedGroupIds.length === 0 || oauthMutation.isPending}
+                    onClick={() => startOauthBatch(unconnectedGroupIds)}
+                  >
+                    {t('connectAll')}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="community-messages-disconnect-selected"
+                    disabled={selectedConnected.length === 0 || disconnectMutation.isPending}
+                    onClick={() => disconnectSelected()}
+                  >
+                    {t('disconnectSelected', { count: selectedConnected.length })}
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">{t('batchSafeLimit')}</p>
+                <ul
+                  className="max-h-56 min-w-0 divide-y divide-border overflow-x-hidden overflow-y-auto rounded-md border border-border"
+                  data-testid="community-messages-connect-list"
+                >
+                  {filteredVkChannels.length === 0 ? (
+                    <li className="px-3 py-3 text-sm text-muted-foreground">{t('noSearchResults')}</li>
+                  ) : (
+                    filteredVkChannels.map((channel: Channel) => {
+                      const groupId = parseVkGroupId(channel.externalId);
+                      const connected = groupId != null ? connectionByGroupId.get(groupId) : undefined;
+                      const channelId = channel.id ?? '';
+                      return (
+                        <li
+                          key={channel.id}
+                          className="flex min-w-0 flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+                          data-testid={`community-messages-connect-item-${channel.id}`}
+                        >
+                          <label className="flex min-w-0 flex-1 items-start gap-2">
+                            <input
+                              type="checkbox"
+                              className="mt-1 h-4 w-4 shrink-0"
+                              checked={selectedChannelIds.includes(channelId)}
+                              disabled={!channelId}
+                              data-testid={`community-messages-select-${channel.id}`}
+                              onChange={() => {
+                                if (channelId) {
+                                  toggleChannelSelection(channelId);
+                                }
+                              }}
+                            />
+                            <span className="min-w-0">
+                              <span className="block truncate text-sm font-medium">{communityLabel(channel)}</span>
+                              <span className="block truncate text-xs text-muted-foreground">
+                                ID {communityDisplayId(channel)}
+                              </span>
+                            </span>
+                          </label>
+                          {connected?.id ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="shrink-0"
+                              data-testid={`community-messages-disconnect-${channel.id}`}
+                              disabled={disconnectMutation.isPending}
+                              onClick={() => confirmDisconnect(connected.id!)}
+                            >
+                              {t('disconnect')}
+                            </Button>
+                          ) : (
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="shrink-0"
+                              data-testid={`community-messages-connect-${channel.id}`}
+                              disabled={!groupId || oauthMutation.isPending}
+                              title={!groupId ? t('missingGroupId') : undefined}
+                              onClick={() => {
+                                if (!groupId) {
+                                  return;
+                                }
+                                setVkGroupId(String(groupId));
+                                oauthMutation.mutate([groupId]);
+                              }}
+                            >
+                              {t('connectCommunity')}
+                            </Button>
+                          )}
+                        </li>
+                      );
+                    })
+                  )}
+                </ul>
+              </>
             )}
             <details
               open={manualOpen}
@@ -622,7 +970,7 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
                         setActionError(t('oauthGroupRequired'));
                         return;
                       }
-                      oauthMutation.mutate(parsedGroupId);
+                      oauthMutation.mutate([parsedGroupId]);
                     }}
                     disabled={oauthMutation.isPending}
                   >

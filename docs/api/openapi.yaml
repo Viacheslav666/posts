@@ -23975,6 +23975,16 @@ components:
           type: string
           maxLength: 2048
           minLength: 0
+        accessTokens:
+          type: array
+          description: "Community access tokens returned by VK Implicit Flow, at most\
+            \ 15"
+          items:
+            type: string
+            maxLength: 2048
+            minLength: 0
+          maxItems: 15
+          minItems: 0
         state:
           type: string
       required:
@@ -23991,6 +24001,14 @@ components:
           type: integer
           format: int64
           description: VK community id required for community OAuth in production
+        vkGroupIds:
+          type: array
+          description: VK community ids for one OAuth step. At most 15 groups.
+          items:
+            type: integer
+            format: int64
+          maxItems: 15
+          minItems: 0
       required:
       - redirectUri
     CommunityMessagesOauthStartResponse:

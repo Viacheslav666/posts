@@ -5868,6 +5868,8 @@ export interface components {
         };
         CommunityMessagesOauthCallbackRequest: {
             accessToken: string;
+            /** @description Community access tokens returned by VK Implicit Flow, at most 15 */
+            accessTokens?: string[];
             state: string;
         };
         CommunityMessagesOauthStartRequest: {
@@ -5877,6 +5879,8 @@ export interface components {
              * @description VK community id required for community OAuth in production
              */
             vkGroupId?: number;
+            /** @description VK community ids for one OAuth step. At most 15 groups. */
+            vkGroupIds?: number[];
         };
         CommunityMessagesOauthStartResponse: {
             authorizationUrl?: string;
