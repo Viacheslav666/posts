@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -330,7 +331,8 @@ class WallAuditWorkerTest {
         when(tokens.requireChannelToken(channel))
                 .thenReturn(new VkToolsTokenResolver.Token("token", "rate", UUID.randomUUID()));
         when(findingRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        when(vk.call(eq("token"), eq("rate"), eq("wall.delete"), anyMap())).thenReturn(mapper.createObjectNode());
+        when(vk.call(eq("token"), eq("rate"), eq("wall.delete"), anyMap()))
+                .thenReturn(mapper.getNodeFactory().numberNode(1));
 
         worker.processOnce();
 
@@ -338,6 +340,152 @@ class WallAuditWorkerTest {
         verify(vk).call(eq("token"), eq("rate"), eq("wall.delete"), params.capture());
         assertThat(params.getValue()).containsEntry("owner_id", "-123").containsEntry("post_id", "10");
         assertThat(finding.getStatus()).isEqualTo("deleted");
+    }
+
+    @Test
+    void deletesQueuedFindingWithNegativeCommunityOwnerId() {
+        WallAuditFindingEntity finding = queuedFinding(123L, 44L);
+        when(findingRepository.findByStatusOrderByUpdatedAtAsc(eq("delete_queued"), any()))
+                .thenReturn(List.of(finding));
+        when(channelRepository.findByIdAndDeletedAtIsNull(channel.getId())).thenReturn(Optional.of(channel));
+        when(tokens.requireChannelToken(channel))
+                .thenReturn(new VkToolsTokenResolver.Token("token", "rate", UUID.randomUUID()));
+        when(findingRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(vk.call(eq("token"), eq("rate"), eq("wall.delete"), anyMap()))
+                .thenReturn(mapper.getNodeFactory().numberNode(1));
+
+        worker.processOnce();
+
+        ArgumentCaptor<java.util.Map<String, String>> params = ArgumentCaptor.forClass(java.util.Map.class);
+        verify(vk).call(eq("token"), eq("rate"), eq("wall.delete"), params.capture());
+        assertThat(params.getValue()).containsEntry("owner_id", "-123").containsEntry("post_id", "44");
+        assertThat(finding.getStatus()).isEqualTo("deleted");
+    }
+
+    @Test
+    void keepsFindingPendingWhenVkDeleteIsNotConfirmed() {
+        WallAuditFindingEntity finding = queuedFinding(-123L, 10L);
+        when(findingRepository.findByStatusOrderByUpdatedAtAsc(eq("delete_queued"), any()))
+                .thenReturn(List.of(finding));
+        when(channelRepository.findByIdAndDeletedAtIsNull(channel.getId())).thenReturn(Optional.of(channel));
+        when(tokens.requireChannelToken(channel))
+                .thenReturn(new VkToolsTokenResolver.Token("token", "rate", UUID.randomUUID()));
+        when(findingRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(job.getWorkspaceId()))
+                .thenReturn(List.of(job));
+        when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(vk.call(eq("token"), eq("rate"), eq("wall.delete"), anyMap()))
+                .thenReturn(mapper.getNodeFactory().numberNode(0));
+
+        worker.processOnce();
+
+        assertThat(finding.getStatus()).isEqualTo("pending");
+        assertThat(job.getErrorCode()).isEqualTo("wall_delete_failed");
+        assertThat(job.getErrorMessage()).contains("Не удалось удалить пост во ВКонтакте");
+    }
+
+    @Test
+    void keepsFindingPendingWhenVkDeleteReturnsError() {
+        WallAuditFindingEntity finding = queuedFinding(-123L, 10L);
+        when(findingRepository.findByStatusOrderByUpdatedAtAsc(eq("delete_queued"), any()))
+                .thenReturn(List.of(finding));
+        when(channelRepository.findByIdAndDeletedAtIsNull(channel.getId())).thenReturn(Optional.of(channel));
+        when(tokens.requireChannelToken(channel))
+                .thenReturn(new VkToolsTokenResolver.Token("token", "rate", UUID.randomUUID()));
+        when(findingRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(job.getWorkspaceId()))
+                .thenReturn(List.of(job));
+        when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(vk.call(eq("token"), eq("rate"), eq("wall.delete"), anyMap()))
+                .thenThrow(new VkToolsVkException(100, "wall.delete", "Invalid post_id"));
+
+        worker.processOnce();
+
+        assertThat(finding.getStatus()).isEqualTo("pending");
+        assertThat(job.getErrorMessage()).isEqualTo("Не удалось удалить пост во ВКонтакте: Invalid post_id");
+    }
+
+    @Test
+    void deletesEachQueuedFindingThroughVkWallDelete() {
+        WallAuditFindingEntity first = queuedFinding(-123L, 10L);
+        WallAuditFindingEntity secondFinding = queuedFinding(-123L, 11L);
+        secondFinding.setId(UUID.fromString("019a0000-4444-7000-8000-000000000002"));
+        when(findingRepository.findByStatusOrderByUpdatedAtAsc(eq("delete_queued"), any()))
+                .thenReturn(List.of(first), List.of(secondFinding), List.of());
+        when(channelRepository.findByIdAndDeletedAtIsNull(channel.getId())).thenReturn(Optional.of(channel));
+        when(tokens.requireChannelToken(channel))
+                .thenReturn(new VkToolsTokenResolver.Token("token", "rate", UUID.randomUUID()));
+        when(findingRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(vk.call(eq("token"), eq("rate"), eq("wall.delete"), anyMap()))
+                .thenReturn(mapper.getNodeFactory().numberNode(1));
+
+        worker.processOnce();
+        worker.processOnce();
+
+        ArgumentCaptor<java.util.Map<String, String>> params = ArgumentCaptor.forClass(java.util.Map.class);
+        verify(vk, times(2)).call(eq("token"), eq("rate"), eq("wall.delete"), params.capture());
+        assertThat(params.getAllValues()).extracting(map -> map.get("post_id")).containsExactly("10", "11");
+        assertThat(first.getStatus()).isEqualTo("deleted");
+        assertThat(secondFinding.getStatus()).isEqualTo("deleted");
+    }
+
+    @Test
+    void keepsBulkFindingPendingWhenVkDeleteFails() {
+        WallAuditFindingEntity first = queuedFinding(-123L, 10L);
+        WallAuditFindingEntity secondFinding = queuedFinding(-123L, 11L);
+        secondFinding.setId(UUID.fromString("019a0000-4444-7000-8000-000000000002"));
+        when(findingRepository.findByStatusOrderByUpdatedAtAsc(eq("delete_queued"), any()))
+                .thenReturn(List.of(first), List.of(secondFinding));
+        when(channelRepository.findByIdAndDeletedAtIsNull(channel.getId())).thenReturn(Optional.of(channel));
+        when(tokens.requireChannelToken(channel))
+                .thenReturn(new VkToolsTokenResolver.Token("token", "rate", UUID.randomUUID()));
+        when(findingRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(job.getWorkspaceId()))
+                .thenReturn(List.of(job));
+        when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(vk.call(eq("token"), eq("rate"), eq("wall.delete"), anyMap()))
+                .thenReturn(mapper.getNodeFactory().numberNode(1))
+                .thenThrow(new VkToolsVkException(15, "wall.delete", "Access denied"));
+
+        worker.processOnce();
+        worker.processOnce();
+
+        assertThat(first.getStatus()).isEqualTo("deleted");
+        assertThat(secondFinding.getStatus()).isEqualTo("pending");
+        assertThat(job.getErrorMessage()).isEqualTo("Не удалось удалить пост во ВКонтакте: Access denied");
+    }
+
+    @Test
+    void retriesCommunityTokenWhenUserTokenCannotDelete() {
+        WallAuditFindingEntity finding = queuedFinding(-123L, 10L);
+        when(findingRepository.findByStatusOrderByUpdatedAtAsc(eq("delete_queued"), any()))
+                .thenReturn(List.of(finding));
+        when(channelRepository.findByIdAndDeletedAtIsNull(channel.getId())).thenReturn(Optional.of(channel));
+        when(tokens.requireChannelToken(channel))
+                .thenReturn(new VkToolsTokenResolver.Token("user-token", "rate", UUID.randomUUID()));
+        when(tokens.communityToken(channel))
+                .thenReturn(new VkToolsTokenResolver.Token("group-token", "vk-group", UUID.randomUUID()));
+        when(findingRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(vk.call(eq("user-token"), eq("rate"), eq("wall.delete"), anyMap()))
+                .thenThrow(new VkToolsVkException(15, "wall.delete", "Access denied"));
+        when(vk.call(eq("group-token"), eq("vk-group"), eq("wall.delete"), anyMap()))
+                .thenReturn(mapper.getNodeFactory().numberNode(1));
+
+        worker.processOnce();
+
+        verify(vk).call(eq("group-token"), eq("vk-group"), eq("wall.delete"), anyMap());
+        assertThat(finding.getStatus()).isEqualTo("deleted");
+    }
+
+    private WallAuditFindingEntity queuedFinding(long ownerId, long postId) {
+        WallAuditFindingEntity finding = new WallAuditFindingEntity();
+        finding.setId(UUID.fromString("019a0000-4444-7000-8000-000000000001"));
+        finding.setWorkspaceId(job.getWorkspaceId());
+        finding.setChannelId(channel.getId());
+        finding.setOwnerId(ownerId);
+        finding.setPostId(postId);
+        finding.setStatus("delete_queued");
+        return finding;
     }
 
     private void stubScanLookups(WallAuditJobEntity scanJob, ChannelEntity scanChannel, String token, String rateKey) {

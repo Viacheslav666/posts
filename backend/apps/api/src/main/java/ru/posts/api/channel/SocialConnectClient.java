@@ -159,9 +159,10 @@ public class SocialConnectClient {
         List<RemoteChannel> channels = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         int offset = 0;
-        int reportedTotal = Integer.MAX_VALUE;
+        int totalCount = 0;
+        boolean lastPageFull = true;
         boolean firstPage = true;
-        while (channels.size() < VK_GROUPS_FETCH_CAP && offset < reportedTotal) {
+        while (channels.size() < VK_GROUPS_FETCH_CAP && (totalCount == 0 || offset < totalCount || lastPageFull)) {
             if (!firstPage) {
                 sleeper.accept(VK_GROUPS_PAGE_DELAY_MS);
             }
@@ -169,14 +170,12 @@ public class SocialConnectClient {
             JsonNode body = fetchVkGroupsPage(accessToken, rateLimitKey, offset);
             int count = body == null ? 0 : body.path("response").path("count").asInt(0);
             if (count > 0) {
-                reportedTotal = count;
+                totalCount = count;
             }
             JsonNode items = body == null ? null : body.path("response").path("items");
             int itemCount = items != null && items.isArray() ? items.size() : 0;
             List<RemoteChannel> page = parseVkGroups(body);
-            if (itemCount == 0 && page.isEmpty()) {
-                break;
-            }
+            int newUniqueCount = 0;
             for (RemoteChannel channel : page) {
                 if (channels.size() >= VK_GROUPS_FETCH_CAP) {
                     break;
@@ -185,14 +184,23 @@ public class SocialConnectClient {
                     continue;
                 }
                 channels.add(channel);
+                newUniqueCount++;
             }
-            offset += VK_GROUPS_PAGE_SIZE;
-            if (itemCount < VK_GROUPS_PAGE_SIZE) {
+            log.info(
+                    "VK groups.get page offset={} totalCount={} itemsCount={} newUniqueCount={}",
+                    offset,
+                    totalCount,
+                    itemCount,
+                    newUniqueCount);
+            lastPageFull = itemCount >= VK_GROUPS_PAGE_SIZE;
+            if (itemCount == 0 || newUniqueCount == 0) {
                 break;
             }
-            // VK may report count=1000 even when more communities exist. Keep paging after a full page.
-            if (reportedTotal <= offset) {
-                reportedTotal = VK_GROUPS_FETCH_CAP;
+            offset += VK_GROUPS_PAGE_SIZE;
+            // VK may drop a few rows inside a page, so a short page is not the end of the list.
+            // Keep going while offset is still below count, or after a full page when count was capped.
+            if (totalCount > 0 && offset >= totalCount && !lastPageFull) {
+                break;
             }
         }
         if (properties.vkIdMode() && channels.stream().noneMatch(c -> "profile".equals(c.type()))) {

@@ -135,4 +135,16 @@ public class WallAuditOpenApiController {
             @PathVariable UUID workspaceId, @RequestBody WallAuditDtos.FindingIdsRequest request) {
         throw new NotImplementedException("wallAuditFindingsDelete");
     }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear")
+    @Operation(
+            operationId = "wallAuditFindingsClear",
+            summary = "Remove non-ad review posts from the table without deleting them in VK")
+    @ApiResponse(
+            responseCode = "200",
+            description = "OK",
+            content = @Content(schema = @Schema(implementation = WallAuditDtos.ActionResponse.class)))
+    public WallAuditDtos.ActionResponse clear(@PathVariable UUID workspaceId) {
+        throw new NotImplementedException("wallAuditFindingsClear");
+    }
 }

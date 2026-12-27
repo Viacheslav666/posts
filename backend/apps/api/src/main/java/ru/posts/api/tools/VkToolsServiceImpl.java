@@ -3,11 +3,17 @@ package ru.posts.api.tools;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.LongConsumer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -28,13 +34,23 @@ public class VkToolsServiceImpl implements VkToolsService {
 
     static final List<String> OPEN_STATUSES = List.of("queued", "running", "paused_rate_limit", "paused_captcha");
 
+    private static final Logger log = LoggerFactory.getLogger(VkToolsServiceImpl.class);
+
+    /** Protective cap while paging {@code groups.get} for export. */
+    static final int GROUPS_EXPORT_FETCH_CAP = 10_000;
+
+    static final long GROUPS_EXPORT_PAGE_DELAY_MS = 350L;
+    static final int GROUPS_EXPORT_MAX_ATTEMPTS = 4;
+
     private final WorkspaceAccessService access;
     private final ChannelRepository channelRepository;
     private final VkToolJobRepository jobRepository;
     private final VkToolsTokenResolver tokens;
     private final VkToolsVkClient vk;
     private final VkToolsProperties properties;
+    private final LongConsumer sleeper;
 
+    @Autowired
     public VkToolsServiceImpl(
             WorkspaceAccessService access,
             ChannelRepository channelRepository,
@@ -42,12 +58,24 @@ public class VkToolsServiceImpl implements VkToolsService {
             VkToolsTokenResolver tokens,
             VkToolsVkClient vk,
             VkToolsProperties properties) {
+        this(access, channelRepository, jobRepository, tokens, vk, properties, VkToolsServiceImpl::sleepQuietly);
+    }
+
+    VkToolsServiceImpl(
+            WorkspaceAccessService access,
+            ChannelRepository channelRepository,
+            VkToolJobRepository jobRepository,
+            VkToolsTokenResolver tokens,
+            VkToolsVkClient vk,
+            VkToolsProperties properties,
+            LongConsumer sleeper) {
         this.access = access;
         this.channelRepository = channelRepository;
         this.jobRepository = jobRepository;
         this.tokens = tokens;
         this.vk = vk;
         this.properties = properties;
+        this.sleeper = sleeper == null ? VkToolsServiceImpl::sleepQuietly : sleeper;
     }
 
     @Override
@@ -265,53 +293,64 @@ public class VkToolsServiceImpl implements VkToolsService {
         try {
             VkToolsTokenResolver.Token token = tokens.requireWorkspaceToken(workspaceId);
             int offset = 0;
-            int reportedTotal = Integer.MAX_VALUE;
+            int totalCount = 0;
             int pageSize = VkToolsLimits.GROUPS_EXPORT_MAX;
-            while (items.size() < 10_000 && offset < reportedTotal) {
-                JsonNode response = vk.call(
-                        token.accessToken(),
-                        token.rateKey(),
-                        "groups.get",
-                        Map.of(
-                                "extended",
-                                "1",
-                                "filter",
-                                "admin",
-                                "count",
-                                Integer.toString(pageSize),
-                                "offset",
-                                Integer.toString(offset)));
+            boolean lastPageFull = true;
+            boolean firstPage = true;
+            Set<String> exportedIds = new HashSet<>();
+            for (VkToolsDtos.GroupExportItem item : items) {
+                if (item.id() != null) {
+                    exportedIds.add(item.id());
+                }
+            }
+            Set<String> seenVkIds = new HashSet<>();
+            while (items.size() < GROUPS_EXPORT_FETCH_CAP && (totalCount == 0 || offset < totalCount || lastPageFull)) {
+                if (!firstPage) {
+                    sleeper.accept(GROUPS_EXPORT_PAGE_DELAY_MS);
+                }
+                firstPage = false;
+                JsonNode response = callGroupsGet(token, pageSize, offset);
                 Integer count = countOf(response);
                 if (count != null && count > 0) {
-                    reportedTotal = count;
+                    totalCount = count;
                 }
                 JsonNode groups = itemsNode(response);
                 int itemCount = groups.isArray() ? groups.size() : 0;
-                if (itemCount == 0) {
-                    break;
+                int newUniqueCount = 0;
+                if (groups.isArray()) {
+                    for (JsonNode group : groups) {
+                        if (items.size() >= GROUPS_EXPORT_FETCH_CAP) {
+                            break;
+                        }
+                        String id = "-" + group.path("id").asText();
+                        if (!seenVkIds.add(id)) {
+                            continue;
+                        }
+                        newUniqueCount++;
+                        if (!exportedIds.add(id)) {
+                            continue;
+                        }
+                        String screen = textOr(group, "screen_name", null);
+                        String url = screen == null
+                                ? "https://vk.com/club" + group.path("id").asText()
+                                : "https://vk.com/" + screen;
+                        items.add(new VkToolsDtos.GroupExportItem(
+                                id, group.path("name").asText("Группа"), screen, url, "admin"));
+                    }
                 }
-                for (JsonNode group : groups) {
-                    String id = "-" + group.path("id").asText();
-                    boolean known = items.stream().anyMatch(item -> id.equals(item.id()));
-                    if (known) {
-                        continue;
-                    }
-                    String screen = textOr(group, "screen_name", null);
-                    String url = screen == null
-                            ? "https://vk.com/club" + group.path("id").asText()
-                            : "https://vk.com/" + screen;
-                    items.add(new VkToolsDtos.GroupExportItem(
-                            id, group.path("name").asText("Группа"), screen, url, "admin"));
-                    if (items.size() >= 10_000) {
-                        break;
-                    }
+                log.info(
+                        "VK groups.get export page offset={} totalCount={} itemsCount={} newUniqueCount={}",
+                        offset,
+                        totalCount,
+                        itemCount,
+                        newUniqueCount);
+                lastPageFull = itemCount >= pageSize;
+                if (itemCount == 0 || newUniqueCount == 0) {
+                    break;
                 }
                 offset += pageSize;
-                if (itemCount < pageSize) {
+                if (totalCount > 0 && offset >= totalCount && !lastPageFull) {
                     break;
-                }
-                if (reportedTotal <= offset) {
-                    reportedTotal = 10_000;
                 }
             }
         } catch (ApiException ex) {
@@ -1034,6 +1073,55 @@ public class VkToolsServiceImpl implements VkToolsService {
             return first;
         }
         return second;
+    }
+
+    private JsonNode callGroupsGet(VkToolsTokenResolver.Token token, int pageSize, int offset) {
+        VkToolsVkException lastRateLimit = null;
+        for (int attempt = 1; attempt <= GROUPS_EXPORT_MAX_ATTEMPTS; attempt++) {
+            try {
+                return vk.call(
+                        token.accessToken(),
+                        token.rateKey(),
+                        "groups.get",
+                        Map.of(
+                                "extended",
+                                "1",
+                                "filter",
+                                "admin",
+                                "count",
+                                Integer.toString(pageSize),
+                                "offset",
+                                Integer.toString(offset)));
+            } catch (VkToolsVkException ex) {
+                Integer code = ex.getErrorCode();
+                if (code != null
+                        && (code == VkToolsVkException.TOO_MANY_REQUESTS
+                                || code == VkToolsVkException.FLOOD_CONTROL
+                                || code == VkToolsVkException.RATE_LIMIT_REACHED)
+                        && attempt < GROUPS_EXPORT_MAX_ATTEMPTS) {
+                    log.warn("VK groups.get export rate limit code={} attempt={}, retrying", code, attempt);
+                    sleeper.accept(GROUPS_EXPORT_PAGE_DELAY_MS * attempt);
+                    lastRateLimit = ex;
+                    continue;
+                }
+                throw ex;
+            }
+        }
+        throw lastRateLimit == null
+                ? new VkToolsVkException(
+                        VkToolsVkException.TOO_MANY_REQUESTS, "groups.get", "VK ограничил частоту запросов")
+                : lastRateLimit;
+    }
+
+    private static void sleepQuietly(long millis) {
+        if (millis <= 0) {
+            return;
+        }
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     static ApiException wrapVk(VkToolsVkException ex) {
