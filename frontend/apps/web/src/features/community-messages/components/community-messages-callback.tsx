@@ -2,7 +2,7 @@
 
 import { EmptyState } from '@posts/ui';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
 import { getErrorMessage } from '@/shared/lib/errors';
@@ -10,8 +10,7 @@ import { getErrorMessage } from '@/shared/lib/errors';
 import { finishCommunityMessagesOauth } from '../api/community-messages-api';
 import {
   clearCommunityMessagesOauthSession,
-  readCommunityMessagesOauthSession,
-  readImplicitOauthParams,
+  resolveCommunityMessagesOauthCallback,
 } from '../lib/oauth-session';
 
 type Props = {
@@ -22,16 +21,33 @@ export function CommunityMessagesCallback({ workspaceId }: Props) {
   const t = useTranslations('communityMessages');
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const started = useRef(false);
+  const resolvedRef = useRef<ReturnType<typeof resolveCommunityMessagesOauthCallback> | null>(null);
 
   useEffect(() => {
-    const { accessToken, state } = readImplicitOauthParams();
-    const session = readCommunityMessagesOauthSession();
-    const resolvedWorkspace = workspaceId || session?.workspaceId || '';
-    if (!accessToken || !state || !resolvedWorkspace) {
+    if (started.current) {
+      return;
+    }
+    started.current = true;
+    const resolved = resolvedRef.current ?? resolveCommunityMessagesOauthCallback();
+    resolvedRef.current = resolved;
+    const resolvedWorkspace = workspaceId || resolved.session?.workspaceId || '';
+    if (resolved.error) {
+      setError(resolved.errorDescription || resolved.error);
+      return;
+    }
+    if (resolved.stateMismatch) {
+      setError(t('oauthStateMismatch'));
+      return;
+    }
+    if (!resolved.accessToken || !resolved.state || !resolvedWorkspace) {
       setError(t('oauthMissing'));
       return;
     }
-    finishCommunityMessagesOauth(resolvedWorkspace, { accessToken, state })
+    finishCommunityMessagesOauth(resolvedWorkspace, {
+      accessToken: resolved.accessToken,
+      state: resolved.state,
+    })
       .then(() => {
         clearCommunityMessagesOauthSession();
         router.replace(`/app/${resolvedWorkspace}/messages`);

@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -91,20 +92,53 @@ public class CommunityMessagesApiController {
     public ResponseEntity<?> communityAuthorize(
             HttpServletRequest request, @RequestParam MultiValueMap<String, String> params) {
         String redirectUri = first(params, "redirect_uri");
-        String state = first(params, "state");
         if (redirectUri == null || redirectUri.isBlank() || !isAllowedMessagesRedirect(redirectUri)) {
             return ResponseEntity.badRequest()
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(Map.of("error", "redirect_uri_not_allowed"));
         }
-        String location = redirectUri
-                + "#access_token="
-                + URLEncoder.encode(CommunityMessagesStore.DEFAULT_TOKEN, StandardCharsets.UTF_8)
-                + "&expires_in=0&state="
-                + URLEncoder.encode(state == null ? "" : state, StandardCharsets.UTF_8);
+        List<Long> groupIds = parseGroupIds(first(params, "group_ids"));
+        if (groupIds.isEmpty()) {
+            groupIds = List.of(CommunityMessagesStore.DEFAULT_GROUP_ID);
+        }
+        StringBuilder fragment = new StringBuilder();
+        for (int i = 0; i < groupIds.size(); i++) {
+            long groupId = groupIds.get(i);
+            CommunityMessagesStore.Community community = store.ensureCommunity(groupId);
+            if (i > 0) {
+                fragment.append('&');
+            }
+            fragment.append("access_token_")
+                    .append(groupId)
+                    .append('=')
+                    .append(URLEncoder.encode(community.token(), StandardCharsets.UTF_8))
+                    .append("&expires_in_")
+                    .append(groupId)
+                    .append("=0");
+        }
+        // Real VK community Implicit Flow returns access_token_<groupId> and may omit state.
+        String location = redirectUri + "#" + fragment;
         return ResponseEntity.status(HttpStatus.FOUND)
                 .location(URI.create(location))
                 .build();
+    }
+
+    private static List<Long> parseGroupIds(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        List<Long> ids = new ArrayList<>();
+        for (String part : raw.split(",")) {
+            try {
+                long groupId = Long.parseLong(part.trim());
+                if (groupId > 0 && !ids.contains(groupId)) {
+                    ids.add(groupId);
+                }
+            } catch (NumberFormatException ignored) {
+                // Skip malformed group ids from the authorize query.
+            }
+        }
+        return ids;
     }
 
     private Map<String, Object> tokenPermissions(MultiValueMap<String, String> params) {

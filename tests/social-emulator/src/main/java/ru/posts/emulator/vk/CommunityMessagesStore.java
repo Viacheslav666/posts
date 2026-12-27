@@ -48,6 +48,21 @@ public class CommunityMessagesStore {
         return communities.get(token);
     }
 
+    public static String tokenForGroup(long groupId) {
+        return groupId == DEFAULT_GROUP_ID ? DEFAULT_TOKEN : DEFAULT_TOKEN + "-" + groupId;
+    }
+
+    public synchronized Community ensureCommunity(long groupId) {
+        String token = tokenForGroup(groupId);
+        return communities.computeIfAbsent(
+                token,
+                key -> new Community(
+                        key,
+                        groupId,
+                        groupId == DEFAULT_GROUP_ID ? "Сообщество Posts" : "Сообщество " + groupId,
+                        groupId == DEFAULT_GROUP_ID ? "posts_community" : "community_" + groupId));
+    }
+
     public synchronized Map<String, Object> conversations(Community community, String filter, int offset, int count) {
         List<Conversation> all = community.conversations();
         if ("unread".equals(filter)) {

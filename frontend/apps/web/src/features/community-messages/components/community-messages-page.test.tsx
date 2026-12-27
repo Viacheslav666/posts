@@ -24,6 +24,7 @@ describe('CommunityMessagesPage', () => {
     resetCommunityMessagesStore();
     seedCommunityMessagesStore();
     setAccessToken('msw.access.token');
+    vi.unstubAllGlobals();
   });
 
   it('shows conversations and opens a thread', async () => {
@@ -79,7 +80,7 @@ describe('CommunityMessagesPage', () => {
     expect(dialog.className).toContain('overflow-x-hidden');
     expect(await screen.findByTestId(`community-messages-connect-item-${CHANNEL_IDS.vkNews}`)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Закрыть' })).toBeInTheDocument();
-    expect(screen.getByText('Подключено')).toBeInTheDocument();
+    expect(screen.getByTestId(`community-messages-disconnect-${CHANNEL_IDS.vkNews}`)).toBeInTheDocument();
 
     await user.type(screen.getByTestId('community-messages-connect-search'), '503');
     expect(screen.getByTestId('community-messages-connect-item-019a0000-chan-7000-8000-000000000008')).toBeInTheDocument();
@@ -87,15 +88,40 @@ describe('CommunityMessagesPage', () => {
 
     const assign = vi.fn();
     vi.stubGlobal('location', {
+      ...window.location,
       assign,
-      origin: 'http://localhost:3000',
-      href: 'http://localhost:3000/',
+      origin: window.location.origin,
+      href: window.location.href,
     });
-    await user.click(screen.getByTestId('community-messages-connect-019a0000-chan-7000-8000-000000000008'));
+    try {
+      await user.click(screen.getByTestId('community-messages-connect-019a0000-chan-7000-8000-000000000008'));
+      await waitFor(() => {
+        expect(assign).toHaveBeenCalled();
+      });
+      expect(String(assign.mock.calls[0]?.[0])).toContain('group_ids=503');
+      expect(String(assign.mock.calls[0]?.[0])).not.toContain('group_ids=501');
+      expect(String(assign.mock.calls[0]?.[0])).not.toContain(',');
+      expect(JSON.parse(window.sessionStorage.getItem('posts.community-messages.oauth') ?? '{}')).toMatchObject({
+        vkGroupId: 503,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('disconnects messages for one community without touching the others', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderWithProviders(<CommunityMessagesPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+
+    await user.click(await screen.findByTestId('community-messages-connect'));
+    expect(await screen.findByTestId(`community-messages-disconnect-${CHANNEL_IDS.vkNews}`)).toBeInTheDocument();
+    expect(screen.getByTestId('community-messages-connect-019a0000-chan-7000-8000-000000000008')).toBeInTheDocument();
+
+    await user.click(screen.getByTestId(`community-messages-disconnect-${CHANNEL_IDS.vkNews}`));
     await waitFor(() => {
-      expect(assign).toHaveBeenCalled();
+      expect(screen.getByTestId(`community-messages-connect-${CHANNEL_IDS.vkNews}`)).toBeInTheDocument();
     });
-    expect(String(assign.mock.calls[0]?.[0])).toContain('group_ids=503');
-    vi.unstubAllGlobals();
+    expect(screen.getByTestId('community-messages-connect-019a0000-chan-7000-8000-000000000008')).toBeInTheDocument();
   });
 });
