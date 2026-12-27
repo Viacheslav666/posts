@@ -49,7 +49,7 @@ async function fetchChannelPage(params: ListChannelsParams): Promise<ChannelPage
   );
 }
 
-const CHANNEL_LIST_CAP = 3000;
+const CHANNEL_LIST_CAP = 10_000;
 
 /** Loads every channel page (100 at a time) up to the technical cap. */
 export async function listChannels(params: ListChannelsParams): Promise<ChannelPage> {

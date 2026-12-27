@@ -491,6 +491,86 @@ class SocialConnectClientTest {
                 .isEqualTo(1500);
     }
 
+    @Test
+    void listVkAdminTargetsKeepsPagingWhenFirstPageIsShortOfReportedCount() {
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/groups.get"))
+                .andExpect(request -> {
+                    String body = request.getBody().toString();
+                    assertThat(body).contains("offset=0");
+                    assertThat(body).contains("count=1000");
+                })
+                .andRespond(withSuccess(vkGroupsPage(1678, 0, 997), MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/groups.get"))
+                .andExpect(request -> assertThat(request.getBody().toString()).contains("offset=1000"))
+                .andRespond(withSuccess(vkGroupsPage(1678, 1000, 678), MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/users.get"))
+                .andRespond(withSuccess(
+                        "{\"response\":[{\"id\":9,\"first_name\":\"A\",\"last_name\":\"B\"}]}",
+                        MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/users.get"))
+                .andRespond(withSuccess("{\"response\":[{\"id\":9}]}", MediaType.APPLICATION_JSON));
+
+        List<SocialConnectClient.RemoteChannel> targets = client.listVkAdminTargets("user-token", "vk-user:9");
+
+        vkApiServer.verify();
+        assertThat(targets.stream()
+                        .filter(channel -> "group".equals(channel.type()))
+                        .count())
+                .isEqualTo(1675);
+        assertThat(targets.getFirst().externalId()).isEqualTo("-1");
+        assertThat(targets.get(996).externalId()).isEqualTo("-997");
+        assertThat(targets.get(997).externalId()).isEqualTo("-1001");
+        assertThat(targets.get(1674).externalId()).isEqualTo("-1678");
+    }
+
+    @Test
+    void listVkAdminTargetsPagesBeyondFiveThousandGroups() {
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/groups.get"))
+                .andRespond(withSuccess(vkGroupsPage(5500, 0, 1000), MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/groups.get"))
+                .andExpect(request -> assertThat(request.getBody().toString()).contains("offset=1000"))
+                .andRespond(withSuccess(vkGroupsPage(5500, 1000, 1000), MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/groups.get"))
+                .andExpect(request -> assertThat(request.getBody().toString()).contains("offset=2000"))
+                .andRespond(withSuccess(vkGroupsPage(5500, 2000, 1000), MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/groups.get"))
+                .andExpect(request -> assertThat(request.getBody().toString()).contains("offset=3000"))
+                .andRespond(withSuccess(vkGroupsPage(5500, 3000, 1000), MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/groups.get"))
+                .andExpect(request -> assertThat(request.getBody().toString()).contains("offset=4000"))
+                .andRespond(withSuccess(vkGroupsPage(5500, 4000, 1000), MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/groups.get"))
+                .andExpect(request -> assertThat(request.getBody().toString()).contains("offset=5000"))
+                .andRespond(withSuccess(vkGroupsPage(5500, 5000, 500), MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/users.get"))
+                .andRespond(withSuccess(
+                        "{\"response\":[{\"id\":9,\"first_name\":\"A\",\"last_name\":\"B\"}]}",
+                        MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/users.get"))
+                .andRespond(withSuccess("{\"response\":[{\"id\":9}]}", MediaType.APPLICATION_JSON));
+
+        List<SocialConnectClient.RemoteChannel> targets = client.listVkAdminTargets("user-token", "vk-user:9");
+
+        vkApiServer.verify();
+        assertThat(targets.stream()
+                        .filter(channel -> "group".equals(channel.type()))
+                        .count())
+                .isEqualTo(5500);
+        assertThat(targets.get(5499).externalId()).isEqualTo("-5500");
+    }
+
     private static String vkGroupsPage(int total, int offset, int size) {
         StringBuilder items = new StringBuilder();
         for (int i = 0; i < size; i++) {
