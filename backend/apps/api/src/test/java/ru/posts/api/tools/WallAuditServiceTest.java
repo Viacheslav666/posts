@@ -141,6 +141,121 @@ class WallAuditServiceTest {
     }
 
     @Test
+    void groupsAndUncheckedSelectionAreNotCappedAtOneThousand() {
+        List<ChannelEntity> channels = vkChannels(1200);
+        when(jobRepository.findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(eq(workspaceId), any()))
+                .thenReturn(Optional.empty());
+        when(jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(workspaceId)).thenReturn(List.of());
+        when(channelRepository.findByWorkspaceIdAndDeletedAtIsNull(workspaceId)).thenReturn(channels);
+        when(progressRepository.findByWorkspaceId(workspaceId)).thenReturn(List.of());
+
+        WallAuditDtos.GroupList page = service.groups(userId, workspaceId, null, "all", 25, 0);
+
+        assertThat(page.total()).isEqualTo(1200);
+        assertThat(page.items()).hasSize(25);
+        assertThat(page.uncheckedChannelIds()).hasSize(1200);
+    }
+
+    @Test
+    void runningScanKeepsProgressTotalAlignedWithFrozenRobotList() {
+        List<ChannelEntity> channels = vkChannels(5);
+        WallAuditJobEntity job = pausedJob(List.of("займ"));
+        job.setStatus("running");
+        job.setChannelIds(channels.subList(0, 3).stream()
+                .map(row -> row.getId().toString())
+                .toList());
+        job.setCommunitiesTotal(3);
+        job.setCommunitiesChecked(1);
+        when(jobRepository.findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(eq(workspaceId), any()))
+                .thenReturn(Optional.of(job));
+        when(channelRepository.findByWorkspaceIdAndDeletedAtIsNull(workspaceId)).thenReturn(channels);
+        when(progressRepository.findByWorkspaceId(workspaceId)).thenReturn(List.of());
+        when(findingRepository.countByWorkspaceIdAndStatus(workspaceId, "pending"))
+                .thenReturn(0L);
+
+        WallAuditDtos.GroupList groups = service.groups(userId, workspaceId, null, "all", 25, 0);
+        WallAuditDtos.CurrentResponse current = service.current(userId, workspaceId);
+
+        assertThat(groups.total()).isEqualTo(3);
+        assertThat(current.job().communitiesTotal()).isEqualTo(3);
+        assertThat(current.job().communitiesRemaining()).isEqualTo(2);
+    }
+
+    @Test
+    void pausedScanKeepsFrozenRobotListWhenNewCommunitiesAppear() {
+        List<ChannelEntity> channels = vkChannels(5);
+        WallAuditJobEntity job = pausedJob(List.of("займ"));
+        job.setChannelIds(channels.subList(0, 3).stream()
+                .map(row -> row.getId().toString())
+                .toList());
+        job.setCommunitiesTotal(3);
+        job.setCommunitiesChecked(1);
+        when(jobRepository.findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(eq(workspaceId), any()))
+                .thenReturn(Optional.of(job));
+        when(channelRepository.findByWorkspaceIdAndDeletedAtIsNull(workspaceId)).thenReturn(channels);
+        when(progressRepository.findByWorkspaceId(workspaceId)).thenReturn(List.of());
+        when(findingRepository.countByWorkspaceIdAndStatus(workspaceId, "pending"))
+                .thenReturn(0L);
+
+        WallAuditDtos.GroupList groups = service.groups(userId, workspaceId, null, "all", 25, 0);
+        WallAuditDtos.CurrentResponse current = service.current(userId, workspaceId);
+
+        assertThat(groups.total()).isEqualTo(3);
+        assertThat(current.job().communitiesTotal()).isEqualTo(3);
+        assertThat(current.job().communitiesRemaining()).isEqualTo(2);
+    }
+
+    @Test
+    void subsetRunProgressUsesSelectedCountWithoutCappingTheRobotList() {
+        List<ChannelEntity> channels = vkChannels(5);
+        when(jobRepository.findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(eq(workspaceId), any()))
+                .thenReturn(Optional.empty());
+        when(jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(workspaceId)).thenReturn(List.of());
+        when(channelRepository.findByWorkspaceIdAndDeletedAtIsNull(workspaceId)).thenReturn(channels);
+        when(findingRepository.findByWorkspaceIdAndStatus(workspaceId, "pending"))
+                .thenReturn(List.of());
+        when(progressRepository.findByWorkspaceIdAndChannelIdIn(eq(workspaceId), any()))
+                .thenReturn(List.of());
+        when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(findingRepository.countByWorkspaceIdAndStatus(workspaceId, "pending"))
+                .thenReturn(0L);
+
+        List<UUID> selected =
+                channels.subList(0, 3).stream().map(ChannelEntity::getId).toList();
+        WallAuditDtos.Job started = service.start(
+                userId,
+                workspaceId,
+                new WallAuditDtos.StartRequest("all", List.of(), "займ", false, 100, "2026-01-01", null, selected));
+
+        assertThat(started.communitiesTotal()).isEqualTo(3);
+        assertThat(started.runChannelIds()).hasSize(3);
+        assertThat(started.channelIds()).hasSize(5);
+    }
+
+    @Test
+    void startUsesEveryConnectedCommunityWithoutAThousandCap() {
+        List<ChannelEntity> channels = vkChannels(1200);
+        when(jobRepository.findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(eq(workspaceId), any()))
+                .thenReturn(Optional.empty());
+        when(jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(workspaceId)).thenReturn(List.of());
+        when(channelRepository.findByWorkspaceIdAndDeletedAtIsNull(workspaceId)).thenReturn(channels);
+        when(findingRepository.findByWorkspaceIdAndStatus(workspaceId, "pending"))
+                .thenReturn(List.of());
+        when(progressRepository.findByWorkspaceId(workspaceId)).thenReturn(List.of());
+        when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(findingRepository.countByWorkspaceIdAndStatus(workspaceId, "pending"))
+                .thenReturn(0L);
+
+        WallAuditDtos.Job started = service.start(
+                userId,
+                workspaceId,
+                new WallAuditDtos.StartRequest("all", List.of(), "займ", false, 100, "2026-01-01"));
+
+        assertThat(started.communitiesTotal()).isEqualTo(1200);
+        assertThat(started.channelIds()).hasSize(1200);
+    }
+
+    @Test
     void groupsBecomeUncheckedWhenStartDateMovesEarlier() {
         WallAuditJobEntity job = pausedJob(List.of("займ"));
         job.setPostedFrom(LocalDate.parse("2024-01-01"));
@@ -167,9 +282,11 @@ class WallAuditServiceTest {
     void clearResultsDeletesFindingsWithoutTouchingChannels() {
         WallAuditJobEntity job = pausedJob(List.of("займ"));
         WallAuditFindingEntity finding = finding("займ", "займ", false, Instant.parse("2026-12-01T00:00:00Z"));
+        WallAuditFindingEntity queued = finding("займ в очереди", "займ", false, Instant.parse("2026-12-02T00:00:00Z"));
+        queued.setStatus("delete_queued");
         when(jobRepository.findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(eq(workspaceId), any()))
                 .thenReturn(Optional.of(job));
-        when(findingRepository.findByWorkspaceId(workspaceId)).thenReturn(List.of(finding));
+        when(findingRepository.findByWorkspaceId(workspaceId)).thenReturn(List.of(finding, queued));
         when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(findingRepository.countByWorkspaceIdAndStatus(workspaceId, "pending"))
                 .thenReturn(0L);
@@ -177,7 +294,7 @@ class WallAuditServiceTest {
         WallAuditDtos.ActionResponse cleared =
                 service.clearResults(userId, workspaceId, new WallAuditDtos.ConfirmRequest(true));
 
-        assertThat(cleared.updated()).isEqualTo(1);
+        assertThat(cleared.updated()).isEqualTo(2);
         verify(findingRepository).deleteByWorkspaceId(workspaceId);
         verify(progressRepository).deleteByWorkspaceId(workspaceId);
         verify(channelRepository, never()).save(any());
@@ -248,6 +365,38 @@ class WallAuditServiceTest {
         assertThat(failed.getDeleteErrorCode()).isNull();
         assertThat(failed.getDeleteErrorMessage()).isNull();
         assertThat(deleted.getStatus()).isEqualTo("deleted");
+    }
+
+    @Test
+    void hideRemovesSelectedRowsInAnyTableStatusIncludingDeleting() {
+        WallAuditFindingEntity pending = finding("Быстрый займ", "займ", false, Instant.parse("2026-12-02T00:00:00Z"));
+        WallAuditFindingEntity queued = finding("Займ в очереди", "займ", false, Instant.parse("2026-12-03T00:00:00Z"));
+        queued.setStatus("delete_queued");
+        WallAuditFindingEntity failed = finding("Ещё займ", "займ", false, Instant.parse("2026-12-04T00:00:00Z"));
+        failed.setStatus("delete_failed");
+        WallAuditFindingEntity deleted = finding("Старый займ", "займ", false, Instant.parse("2026-12-05T00:00:00Z"));
+        deleted.setStatus("deleted");
+        when(findingRepository.findByWorkspaceIdAndIdIn(eq(workspaceId), any()))
+                .thenReturn(List.of(pending, queued, failed, deleted));
+        when(findingRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(jobRepository.findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(eq(workspaceId), any()))
+                .thenReturn(Optional.empty());
+        when(jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(workspaceId)).thenReturn(List.of());
+
+        WallAuditDtos.ActionResponse response = service.hide(
+                userId,
+                workspaceId,
+                new WallAuditDtos.FindingIdsRequest(
+                        List.of(pending.getId(), queued.getId(), failed.getId(), deleted.getId()),
+                        false,
+                        false,
+                        false));
+
+        assertThat(response.updated()).isEqualTo(4);
+        assertThat(pending.getStatus()).isEqualTo("hidden");
+        assertThat(queued.getStatus()).isEqualTo("hidden");
+        assertThat(failed.getStatus()).isEqualTo("hidden");
+        assertThat(deleted.getStatus()).isEqualTo("hidden");
     }
 
     @Test
@@ -348,6 +497,20 @@ class WallAuditServiceTest {
         job.setPostedFrom(LocalDate.now(ZoneOffset.UTC).minusYears(1));
         job.setCommunitiesTotal(1);
         return job;
+    }
+
+    private List<ChannelEntity> vkChannels(int count) {
+        List<ChannelEntity> channels = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            ChannelEntity row = new ChannelEntity();
+            row.setId(UUID.randomUUID());
+            row.setNetwork("vk");
+            row.setType("group");
+            row.setTitle("Сообщество " + (i + 1));
+            row.setExternalId(String.valueOf(i + 1));
+            channels.add(row);
+        }
+        return channels;
     }
 
     private WallAuditFindingEntity finding(String text, String trigger, boolean ad, Instant postedAt) {

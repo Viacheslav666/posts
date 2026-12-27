@@ -18,6 +18,7 @@ let job: WallAuditJob | null = null;
 let findings: WallAuditFinding[] = [];
 let excludedChannelIds: string[] = [];
 let progress: Record<string, { checkedUntil?: string; wallComplete?: boolean }> = {};
+let failDeletes = false;
 
 function problem(status: number, code: string, detail: string, title = 'Error') {
   return HttpResponse.json({ type: 'about:blank', title, status, detail, code }, { status });
@@ -142,11 +143,33 @@ function communityUrl(channel: { username?: string; externalId?: string; type?: 
   return channel.type === 'page' ? `https://vk.com/public${id}` : `https://vk.com/club${id}`;
 }
 
+function scanOpen(status: string | undefined) {
+  return (
+    status === 'queued' ||
+    status === 'running' ||
+    status === 'paused' ||
+    status === 'paused_rate_limit' ||
+    status === 'paused_captcha' ||
+    status === 'paused_daily_limit'
+  );
+}
+
+function snapshotChannelIds(workspaceId: string, body: WallAuditStartRequest) {
+  const excluded = new Set(excludedChannelIds);
+  if (body.scope === 'selected') {
+    return (body.channelIds ?? []).map(String).filter((id) => id && !excluded.has(id));
+  }
+  return vkGroups(workspaceId)
+    .filter((channel) => channel.id && !excluded.has(channel.id))
+    .map((channel) => channel.id as string);
+}
+
 function robotGroups(workspaceId: string) {
   const excluded = new Set(excludedChannelIds);
   let channels = vkGroups(workspaceId).filter((channel) => channel.id && !excluded.has(channel.id));
-  if (job?.scope === 'selected') {
-    const selected = new Set((job.channelIds ?? []).map(String));
+  const snapshot = (job?.channelIds ?? []).map(String);
+  if (job && snapshot.length > 0 && (scanOpen(job.status) || job.scope === 'selected')) {
+    const selected = new Set(snapshot);
     channels = channels.filter((channel) => channel.id && selected.has(channel.id));
   }
   return channels;
@@ -219,25 +242,28 @@ function listGroups(
   };
 }
 
-function applyJobSettings(body: WallAuditStartRequest) {
+function applyJobSettings(workspaceId: string, body: WallAuditStartRequest) {
   const words = parseTriggerWords(body.triggerWords);
   pruneFindings(words, Boolean(body.searchAds), body.postedFrom, body.postedTo);
+  const channelIds = snapshotChannelIds(workspaceId, body);
+  const runChannelIds = body.scanChannelIds ?? [];
+  const communitiesTotal = runChannelIds.length > 0 ? runChannelIds.length : channelIds.length;
   if (!job) {
     job = {
       id: '019a0000-job0-7000-8000-000000000099',
       status: 'succeeded',
       scope: body.scope,
-      channelIds: body.channelIds ?? [],
+      channelIds,
       triggerWords: words,
       searchAds: Boolean(body.searchAds),
       dailyLimit: body.dailyLimit,
       postedFrom: body.postedFrom,
       postedTo: body.postedTo,
       excludedChannelIds,
-      runChannelIds: body.scanChannelIds ?? [],
-      communitiesTotal: 2,
+      runChannelIds,
+      communitiesTotal,
       communitiesChecked: 0,
-      communitiesRemaining: 2,
+      communitiesRemaining: communitiesTotal,
       communitiesCheckedToday: 0,
       findingsCount: findings.filter((item) => TABLE_STATUSES.has(item.status ?? '')).length,
       pendingFindings: findings.filter((item) => item.status === 'pending').length,
@@ -254,14 +280,15 @@ function applyJobSettings(body: WallAuditStartRequest) {
   job = {
     ...job,
     scope: body.scope,
-    channelIds: body.channelIds ?? [],
+    channelIds,
     triggerWords: words,
     searchAds: Boolean(body.searchAds),
     dailyLimit: body.dailyLimit,
     postedFrom: body.postedFrom,
     postedTo: body.postedTo,
     excludedChannelIds,
-    runChannelIds: body.scanChannelIds ?? job.runChannelIds ?? [],
+    runChannelIds: body.scanChannelIds ?? [],
+    communitiesTotal: (body.scanChannelIds ?? []).length > 0 ? (body.scanChannelIds ?? []).length : channelIds.length,
     findingsCount: findings.filter((item) => TABLE_STATUSES.has(item.status ?? '')).length,
     pendingFindings: findings.filter((item) => item.status === 'pending').length,
   };
@@ -293,6 +320,27 @@ function seedFindings() {
       status: 'pending',
     },
   ];
+}
+
+export function seedWallAuditQueuedFinding() {
+  findings = [
+    ...findings,
+    {
+      id: '019a0000-find-7000-8000-000000000004',
+      communityTitle: 'Posts новости',
+      communityUrl: 'https://vk.com/club1',
+      postUrl: 'https://vk.com/wall-1_13',
+      postText: 'Займ в очереди удаления',
+      triggerWord: 'займ',
+      ad: false,
+      postedAt: '2026-12-22T10:00:00Z',
+      status: 'delete_queued',
+    },
+  ];
+}
+
+export function failWallAuditDeletes() {
+  failDeletes = true;
 }
 
 export function seedWallAuditFailedFinding() {
@@ -353,6 +401,7 @@ export function resetWallAuditStore() {
   job = null;
   excludedChannelIds = [];
   progress = {};
+  failDeletes = false;
   seedFindings();
 }
 
@@ -369,7 +418,7 @@ export const wallAuditHandlers: HttpHandler[] = [
     if (denied) return denied;
     const body = (await request.json()) as WallAuditStartRequest;
     if (job?.status?.startsWith('paused')) {
-      applyJobSettings(body);
+      applyJobSettings(String(params.workspaceId), body);
       job = {
         ...job!,
         status: 'running',
@@ -379,14 +428,15 @@ export const wallAuditHandlers: HttpHandler[] = [
       };
       return HttpResponse.json(job);
     }
-    applyJobSettings(body);
+    applyJobSettings(String(params.workspaceId), body);
+    const total = job?.communitiesTotal ?? 0;
     job = {
       ...job!,
       workspaceId: String(params.workspaceId),
       status: 'running',
-      communitiesTotal: 2,
-      communitiesChecked: 1,
-      communitiesRemaining: 1,
+      communitiesTotal: total,
+      communitiesChecked: total > 0 ? 1 : 0,
+      communitiesRemaining: Math.max(total - 1, 0),
       communitiesCheckedToday: 1,
       findingsCount: findings.filter((item) => TABLE_STATUSES.has(item.status ?? '')).length,
       pendingFindings: findings.filter((item) => item.status === 'pending').length,
@@ -413,7 +463,7 @@ export const wallAuditHandlers: HttpHandler[] = [
       return problem(409, 'conflict', 'Остановите обход, чтобы сохранить новые настройки');
     }
     const body = (await request.json()) as WallAuditStartRequest;
-    applyJobSettings(body);
+    applyJobSettings(String(params.workspaceId), body);
     return HttpResponse.json(job);
   }),
   http.post('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/pause', ({ request, params }) => {
@@ -559,11 +609,7 @@ export const wallAuditHandlers: HttpHandler[] = [
     const ids = new Set(body.ids ?? []);
     let updated = 0;
     findings = findings.map((item) => {
-      if (
-        item.id &&
-        ids.has(item.id) &&
-        (item.status === 'pending' || item.status === 'delete_failed' || item.status === 'deleted')
-      ) {
+      if (item.id && ids.has(item.id) && TABLE_STATUSES.has(item.status ?? '')) {
         updated += 1;
         return { ...item, status: 'hidden' };
       }
@@ -585,6 +631,14 @@ export const wallAuditHandlers: HttpHandler[] = [
       if (!match || (item.status !== 'pending' && item.status !== 'delete_failed')) return item;
       if (body.skipAds && item.ad) return item;
       updated += 1;
+      if (failDeletes) {
+        return {
+          ...item,
+          status: 'delete_failed',
+          deleteErrorCode: 15,
+          deleteErrorMessage: 'Недостаточно прав для удаления поста',
+        };
+      }
       return { ...item, status: 'deleted', deleteErrorCode: undefined, deleteErrorMessage: undefined };
     });
     return HttpResponse.json({ updated, job });
