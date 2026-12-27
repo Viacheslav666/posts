@@ -77,7 +77,9 @@ public final class WallAuditDtos {
             boolean ad,
             String erid,
             Instant postedAt,
-            String status) {}
+            String status,
+            Integer deleteErrorCode,
+            String deleteErrorMessage) {}
 
     @Schema(name = "WallAuditFindingList")
     public record FindingList(List<Finding> items, long total, List<String> months) {}

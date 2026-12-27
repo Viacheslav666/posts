@@ -59,10 +59,23 @@ function requireWorkspace(request: Request, workspaceId: string) {
 }
 
 function parseTriggerWords(raw: string | undefined): string[] {
-  return (raw ?? '')
-    .split(/[\n,]+/)
-    .map((item) => item.trim())
-    .filter((item) => item && item.toLowerCase() !== 'от');
+  const words: string[] = [];
+  let hasBareOt = false;
+  for (const item of (raw ?? '').split(/[\n,]+/)) {
+    const word = item.trim();
+    if (!word) {
+      continue;
+    }
+    if (word.toLowerCase() === 'от') {
+      if (!hasBareOt) {
+        words.push(word);
+        hasBareOt = true;
+      }
+      continue;
+    }
+    words.push(word);
+  }
+  return words;
 }
 
 function findingStillRelevant(item: WallAuditFinding, words: string[], searchAds: boolean): boolean {
@@ -74,13 +87,31 @@ function findingStillRelevant(item: WallAuditFinding, words: string[], searchAds
     return true;
   }
   const text = (item.postText ?? '').toLowerCase();
-  if (words.some((word) => text.includes(word.toLowerCase()))) {
+  if (words.some((word) => word.toLowerCase() !== 'от' && text.includes(word.toLowerCase()))) {
     return true;
   }
-  if (/от\s+\d/.test(text)) {
+  if (words.some((word) => word.toLowerCase() === 'от') && /от\s+\d/.test(text)) {
     return true;
   }
   return Boolean(searchAds && item.ad);
+}
+
+const TABLE_STATUSES = new Set(['pending', 'delete_queued', 'deleted', 'delete_failed']);
+
+function visibleFindings(status?: string | null) {
+  const filter = status && status !== 'all' ? status : 'all';
+  return findings.filter((item) => {
+    if (!TABLE_STATUSES.has(item.status ?? '')) {
+      return false;
+    }
+    if (filter === 'pending') {
+      return item.status === 'pending' || item.status === 'delete_queued';
+    }
+    if (filter === 'deleted' || filter === 'delete_failed') {
+      return item.status === filter;
+    }
+    return true;
+  });
 }
 
 function pruneFindings(words: string[], searchAds: boolean, postedFrom?: string, postedTo?: string) {
@@ -208,7 +239,7 @@ function applyJobSettings(body: WallAuditStartRequest) {
       communitiesChecked: 0,
       communitiesRemaining: 2,
       communitiesCheckedToday: 0,
-      findingsCount: findings.filter((item) => item.status === 'pending').length,
+      findingsCount: findings.filter((item) => TABLE_STATUSES.has(item.status ?? '')).length,
       pendingFindings: findings.filter((item) => item.status === 'pending').length,
       cancelRequested: false,
       pauseRequested: false,
@@ -231,7 +262,7 @@ function applyJobSettings(body: WallAuditStartRequest) {
     postedTo: body.postedTo,
     excludedChannelIds,
     runChannelIds: body.scanChannelIds ?? job.runChannelIds ?? [],
-    findingsCount: findings.filter((item) => item.status === 'pending').length,
+    findingsCount: findings.filter((item) => TABLE_STATUSES.has(item.status ?? '')).length,
     pendingFindings: findings.filter((item) => item.status === 'pending').length,
   };
 }
@@ -264,7 +295,28 @@ function seedFindings() {
   ];
 }
 
-export function seedWallAuditFindings(count: number) {
+export function seedWallAuditFailedFinding() {
+  findings = [
+    ...findings,
+    {
+      id: '019a0000-find-7000-8000-000000000003',
+      communityTitle: 'Posts новости',
+      communityUrl: 'https://vk.com/club1',
+      postUrl: 'https://vk.com/wall-1_12',
+      postText: 'Повторный займ',
+      triggerWord: 'займ',
+      ad: false,
+      postedAt: '2026-12-21T10:00:00Z',
+      status: 'delete_failed',
+      deleteErrorCode: 15,
+      deleteErrorMessage: 'Недостаточно прав для удаления поста',
+    },
+  ];
+}
+
+const CLEAR_TABLE_STATUSES = ['pending', 'delete_failed', 'deleted', 'delete_queued'] as const;
+
+export function seedWallAuditFindings(count: number, mixedStatuses = false) {
   findings = Array.from({ length: count }, (_, index) => ({
     id: `019a0000-find-7000-8000-${String(index + 1).padStart(12, '0')}`,
     communityTitle: `Сообщество ${index + 1}`,
@@ -274,8 +326,27 @@ export function seedWallAuditFindings(count: number) {
     triggerWord: 'займ',
     ad: false,
     postedAt: `2026-12-${String((index % 28) + 1).padStart(2, '0')}T10:00:00Z`,
-    status: 'pending',
+    status: mixedStatuses ? CLEAR_TABLE_STATUSES[index % CLEAR_TABLE_STATUSES.length] : 'pending',
   }));
+}
+
+export function seedWallAuditFindingsWithAd(count: number) {
+  seedWallAuditFindings(count, true);
+  findings = [
+    ...findings,
+    {
+      id: '019a0000-find-7000-8000-000000000099',
+      communityTitle: 'VK Витрина',
+      communityUrl: 'https://vk.com/club2',
+      postUrl: 'https://vk.com/wall-2_11',
+      postText: 'Партнёрский материал erid: 2VtzqwTest',
+      triggerWord: undefined,
+      ad: true,
+      erid: '2VtzqwTest',
+      postedAt: '2026-11-02T10:00:00Z',
+      status: 'pending',
+    },
+  ];
 }
 
 export function resetWallAuditStore() {
@@ -317,7 +388,7 @@ export const wallAuditHandlers: HttpHandler[] = [
       communitiesChecked: 1,
       communitiesRemaining: 1,
       communitiesCheckedToday: 1,
-      findingsCount: findings.length,
+      findingsCount: findings.filter((item) => TABLE_STATUSES.has(item.status ?? '')).length,
       pendingFindings: findings.filter((item) => item.status === 'pending').length,
       cancelRequested: false,
       pauseRequested: false,
@@ -463,9 +534,10 @@ export const wallAuditHandlers: HttpHandler[] = [
     const url = new URL(request.url);
     const month = url.searchParams.get('month') ?? 'all';
     const sort = url.searchParams.get('sort') ?? 'newest';
+    const status = url.searchParams.get('status') ?? 'all';
     const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? '25') || 25, 1), 100);
     const offset = Math.max(Number(url.searchParams.get('offset') ?? '0') || 0, 0);
-    let items = findings.filter((item) => item.status === 'pending');
+    let items = visibleFindings(status);
     if (month && month !== 'all') {
       items = items.filter((item) => (item.postedAt ?? '').startsWith(month));
     }
@@ -475,7 +547,9 @@ export const wallAuditHandlers: HttpHandler[] = [
       return sort === 'oldest' ? left.localeCompare(right) : right.localeCompare(left);
     });
     const total = items.length;
-    const months = Array.from(new Set(findings.filter((item) => item.status === 'pending').map((item) => (item.postedAt ?? '').slice(0, 7))));
+    const months = Array.from(
+      new Set(visibleFindings('all').map((item) => (item.postedAt ?? '').slice(0, 7))),
+    );
     return HttpResponse.json({ items: items.slice(offset, offset + limit), total, months });
   }),
   http.post('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/findings/hide', async ({ request, params }) => {
@@ -485,7 +559,11 @@ export const wallAuditHandlers: HttpHandler[] = [
     const ids = new Set(body.ids ?? []);
     let updated = 0;
     findings = findings.map((item) => {
-      if (item.id && ids.has(item.id) && item.status === 'pending') {
+      if (
+        item.id &&
+        ids.has(item.id) &&
+        (item.status === 'pending' || item.status === 'delete_failed' || item.status === 'deleted')
+      ) {
         updated += 1;
         return { ...item, status: 'hidden' };
       }
@@ -504,10 +582,21 @@ export const wallAuditHandlers: HttpHandler[] = [
     let updated = 0;
     findings = findings.map((item) => {
       const match = body.allActive || (item.id ? ids.has(item.id) : false);
-      if (!match || item.status !== 'pending') return item;
+      if (!match || (item.status !== 'pending' && item.status !== 'delete_failed')) return item;
       if (body.skipAds && item.ad) return item;
       updated += 1;
-      return { ...item, status: 'deleted' };
+      return { ...item, status: 'deleted', deleteErrorCode: undefined, deleteErrorMessage: undefined };
+    });
+    return HttpResponse.json({ updated, job });
+  }),
+  http.post('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/findings/hide-deleted', ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.manage') ?? requireWorkspace(request, String(params.workspaceId));
+    if (denied) return denied;
+    let updated = 0;
+    findings = findings.map((item) => {
+      if (item.status !== 'deleted') return item;
+      updated += 1;
+      return { ...item, status: 'hidden' };
     });
     return HttpResponse.json({ updated, job });
   }),
@@ -516,7 +605,7 @@ export const wallAuditHandlers: HttpHandler[] = [
     if (denied) return denied;
     let updated = 0;
     findings = findings.map((item) => {
-      if (item.status !== 'pending' || item.ad || item.erid) return item;
+      if (!TABLE_STATUSES.has(item.status ?? '') || item.ad || item.erid) return item;
       updated += 1;
       return { ...item, status: 'hidden' };
     });

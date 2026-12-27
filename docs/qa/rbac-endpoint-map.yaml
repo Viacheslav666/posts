@@ -2246,6 +2246,14 @@ endpoints:
   action: channels.manage
   pathParams:
     workspaceId: '{workspaceId}'
+- operationId: wallAuditFindingsHideDeleted
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/hide-deleted
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
 - operationId: wallAuditGroups
   method: GET
   path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/groups

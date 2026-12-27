@@ -32,9 +32,17 @@ public final class WallAuditMatcher {
             return List.of();
         }
         LinkedHashSet<String> words = new LinkedHashSet<>();
+        boolean hasBareOt = false;
         for (String part : raw.split("[,\\n\\r]+")) {
             String word = part.trim();
-            if (word.isEmpty() || isBareOt(word)) {
+            if (word.isEmpty()) {
+                continue;
+            }
+            if (isBareOt(word)) {
+                if (!hasBareOt) {
+                    words.add(word);
+                    hasBareOt = true;
+                }
                 continue;
             }
             words.add(word);
@@ -94,9 +102,14 @@ public final class WallAuditMatcher {
         if (haystack == null) {
             return null;
         }
+        boolean priceFromEnabled = false;
         if (triggerWords != null) {
             for (String word : triggerWords) {
-                if (word == null || word.isBlank() || isBareOt(word)) {
+                if (word == null || word.isBlank()) {
+                    continue;
+                }
+                if (isBareOt(word)) {
+                    priceFromEnabled = true;
                     continue;
                 }
                 if (containsBounded(haystack, word)) {
@@ -104,7 +117,7 @@ public final class WallAuditMatcher {
                 }
             }
         }
-        return firstPriceFrom(haystack);
+        return priceFromEnabled ? firstPriceFrom(haystack) : null;
     }
 
     static boolean containsBounded(String haystack, String word) {

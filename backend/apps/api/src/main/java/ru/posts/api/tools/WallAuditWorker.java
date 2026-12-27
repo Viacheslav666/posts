@@ -18,6 +18,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.LongConsumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
@@ -44,6 +45,9 @@ public class WallAuditWorker {
     private static final int PAGE_SIZE = 100;
     static final String VK_DISCONNECTED = "vk_disconnected";
     static final String VK_NETWORK = "vk_network";
+    static final long DELETE_PACE_MS = 400;
+    static final int TOO_MANY_REQUESTS_RETRIES = 2;
+    static final String RATE_LIMIT_REASON = "VK ограничил частоту запросов";
 
     private final WallAuditJobRepository jobRepository;
     private final WallAuditFindingRepository findingRepository;
@@ -55,6 +59,8 @@ public class WallAuditWorker {
     private final ExecutorService scanPool;
     private final Set<UUID> inFlight = ConcurrentHashMap.newKeySet();
     private final AtomicInteger roundRobin = new AtomicInteger();
+    private LongConsumer sleeper = WallAuditWorker::sleepQuietly;
+    private volatile long lastDeleteAt;
 
     public WallAuditWorker(
             WallAuditJobRepository jobRepository,
@@ -72,6 +78,10 @@ public class WallAuditWorker {
         this.vk = vk;
         this.properties = properties;
         this.scanPool = Executors.newFixedThreadPool(workerThreads(properties), scanThreadFactory());
+    }
+
+    void useSleeper(LongConsumer sleeper) {
+        this.sleeper = sleeper == null ? WallAuditWorker::sleepQuietly : sleeper;
     }
 
     @Scheduled(fixedDelay = 400)
@@ -234,6 +244,10 @@ public class WallAuditWorker {
             return false;
         }
         WallAuditFindingEntity finding = queued.get(0);
+        if (!"delete_queued".equals(finding.getStatus())) {
+            return true;
+        }
+        paceDeletes();
         try {
             ChannelEntity channel = finding.getChannelId() == null
                     ? null
@@ -243,26 +257,87 @@ public class WallAuditWorker {
             VkToolsTokenResolver.Token token = channel != null
                     ? tokens.requireChannelToken(channel)
                     : tokens.requireWorkspaceToken(finding.getWorkspaceId());
-            deleteOnVk(finding, channel, token);
-            finding.setStatus("deleted");
-            finding.setUpdatedAt(Instant.now());
-            findingRepository.save(finding);
+            deleteOnVkWithRetry(finding, channel, token);
+            markDeleted(finding);
         } catch (VkToolsVkException ex) {
-            if (ex.shouldStopJob() || ex.connectionLost()) {
+            lastDeleteAt = System.currentTimeMillis();
+            if (ex.floodControl() || ex.rateLimitReached()) {
+                stopBatchForRateLimit(finding, ex);
+                return true;
+            }
+            if (ex.captchaNeeded() || ex.connectionLost()) {
                 pauseJobsForDelete(finding.getWorkspaceId(), ex);
                 return true;
             }
-            failDelete(finding, vkDeleteError(ex));
+            failDelete(finding, ex.getErrorCode(), humanDeleteReason(ex.getErrorCode(), ex.getMessage()));
         } catch (ApiException ex) {
+            lastDeleteAt = System.currentTimeMillis();
             if (ProblemCodes.CHANNEL_REAUTH_REQUIRED.equals(ex.getCode())) {
                 pauseJobsForToken(finding.getWorkspaceId(), ex.getMessage());
                 return true;
             }
-            failDelete(finding, vkDeleteError(ex.getMessage()));
+            failDelete(finding, null, humanDeleteReason(null, ex.getMessage()));
         } catch (RuntimeException ex) {
-            failDelete(finding, vkDeleteError(ex.getMessage()));
+            lastDeleteAt = System.currentTimeMillis();
+            failDelete(finding, null, humanDeleteReason(null, ex.getMessage()));
         }
         return true;
+    }
+
+    private void deleteOnVkWithRetry(
+            WallAuditFindingEntity finding, ChannelEntity channel, VkToolsTokenResolver.Token token) {
+        int retries = 0;
+        while (true) {
+            try {
+                deleteOnVk(finding, channel, token);
+                lastDeleteAt = System.currentTimeMillis();
+                return;
+            } catch (VkToolsVkException ex) {
+                lastDeleteAt = System.currentTimeMillis();
+                if (ex.tooManyRequests() && retries < TOO_MANY_REQUESTS_RETRIES) {
+                    retries++;
+                    sleeper.accept(DELETE_PACE_MS * retries);
+                    continue;
+                }
+                throw ex;
+            }
+        }
+    }
+
+    private void paceDeletes() {
+        if (lastDeleteAt <= 0) {
+            return;
+        }
+        long wait = DELETE_PACE_MS - (System.currentTimeMillis() - lastDeleteAt);
+        if (wait > 0) {
+            sleeper.accept(wait);
+        }
+    }
+
+    private void markDeleted(WallAuditFindingEntity finding) {
+        finding.setStatus("deleted");
+        finding.setDeleteErrorCode(null);
+        finding.setDeleteErrorMessage(null);
+        finding.setUpdatedAt(Instant.now());
+        findingRepository.save(finding);
+    }
+
+    private void stopBatchForRateLimit(WallAuditFindingEntity current, VkToolsVkException ex) {
+        String reason = humanDeleteReason(ex.getErrorCode(), RATE_LIMIT_REASON);
+        failDelete(current, ex.getErrorCode(), reason);
+        for (WallAuditFindingEntity remaining :
+                findingRepository.findByWorkspaceIdAndStatus(current.getWorkspaceId(), "delete_queued")) {
+            failQueuedForRateLimit(remaining, ex.getErrorCode(), reason);
+        }
+        recordDeleteFailure(current.getWorkspaceId(), vkDeleteError(reason));
+    }
+
+    private void failQueuedForRateLimit(WallAuditFindingEntity finding, Integer errorCode, String reason) {
+        finding.setStatus("delete_failed");
+        finding.setDeleteErrorCode(errorCode);
+        finding.setDeleteErrorMessage(reason);
+        finding.setUpdatedAt(Instant.now());
+        findingRepository.save(finding);
     }
 
     private void deleteOnVk(WallAuditFindingEntity finding, ChannelEntity channel, VkToolsTokenResolver.Token token) {
@@ -315,12 +390,14 @@ public class WallAuditWorker {
         return code != null && (code == 15 || code == 210);
     }
 
-    private void failDelete(WallAuditFindingEntity finding, String message) {
-        log.warn("Wall audit delete failed finding={}: {}", finding.getId(), message);
-        finding.setStatus("pending");
+    private void failDelete(WallAuditFindingEntity finding, Integer errorCode, String reason) {
+        log.warn("Wall audit delete failed finding={}: {}", finding.getId(), reason);
+        finding.setStatus("delete_failed");
+        finding.setDeleteErrorCode(errorCode);
+        finding.setDeleteErrorMessage(reason);
         finding.setUpdatedAt(Instant.now());
         findingRepository.save(finding);
-        recordDeleteFailure(finding.getWorkspaceId(), message);
+        recordDeleteFailure(finding.getWorkspaceId(), vkDeleteError(reason));
     }
 
     private void recordDeleteFailure(UUID workspaceId, String message) {
@@ -335,12 +412,38 @@ public class WallAuditWorker {
     }
 
     static String vkDeleteError(VkToolsVkException ex) {
-        return vkDeleteError(ex.getMessage());
+        return vkDeleteError(humanDeleteReason(ex.getErrorCode(), ex.getMessage()));
     }
 
     static String vkDeleteError(String detail) {
         String suffix = detail == null || detail.isBlank() ? "ошибка VK" : detail.trim();
         return "Не удалось удалить пост во ВКонтакте: " + suffix;
+    }
+
+    static String humanDeleteReason(Integer code, String detail) {
+        if (code != null) {
+            return switch (code) {
+                case 6 -> "VK ограничил частоту запросов";
+                case 9 -> "Сработал flood-контроль VK";
+                case 29 -> "Достигнут лимит запросов VK";
+                case 15, 210 -> "Недостаточно прав для удаления поста";
+                case 100, 104 -> "Пост не найден во ВКонтакте";
+                case 5, 27, 28 -> "Нет доступа к VK. Проверьте подключение";
+                default -> detail == null || detail.isBlank() ? "ошибка VK" : detail.trim();
+            };
+        }
+        return detail == null || detail.isBlank() ? "ошибка VK" : detail.trim();
+    }
+
+    private static void sleepQuietly(long millis) {
+        if (millis <= 0) {
+            return;
+        }
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private void pauseJobsForDelete(UUID workspaceId, VkToolsVkException ex) {

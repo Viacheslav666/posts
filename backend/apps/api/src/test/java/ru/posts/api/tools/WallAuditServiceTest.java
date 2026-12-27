@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -121,16 +122,19 @@ class WallAuditServiceTest {
 
     @Test
     void findingsUsesRequestedPageSizeAndOffset() {
-        when(findingRepository.search(eq(workspaceId), eq("pending"), any(), any(), any()))
+        when(findingRepository.searchStatuses(
+                        eq(workspaceId), eq(WallAuditService.TABLE_STATUSES), any(), any(), any()))
                 .thenReturn(List.of());
-        when(findingRepository.countSearch(eq(workspaceId), eq("pending"), any(), any()))
+        when(findingRepository.countSearchStatuses(eq(workspaceId), eq(WallAuditService.TABLE_STATUSES), any(), any()))
                 .thenReturn(80L);
-        when(findingRepository.postedAtForStatus(workspaceId, "pending")).thenReturn(List.of());
+        when(findingRepository.postedAtForStatuses(workspaceId, WallAuditService.TABLE_STATUSES))
+                .thenReturn(List.of());
 
-        WallAuditDtos.FindingList page = service.findings(userId, workspaceId, "all", "newest", 25, 50);
+        WallAuditDtos.FindingList page = service.findings(userId, workspaceId, "all", "newest", 25, 50, "all");
 
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
-        verify(findingRepository).search(eq(workspaceId), eq("pending"), any(), any(), pageable.capture());
+        verify(findingRepository)
+                .searchStatuses(eq(workspaceId), eq(WallAuditService.TABLE_STATUSES), any(), any(), pageable.capture());
         assertThat(pageable.getValue().getPageNumber()).isEqualTo(2);
         assertThat(pageable.getValue().getPageSize()).isEqualTo(25);
         assertThat(page.total()).isEqualTo(80L);
@@ -221,13 +225,63 @@ class WallAuditServiceTest {
     }
 
     @Test
+    void queueDeleteRetriesFailedRowsAndSkipsAlreadyDeleted() {
+        WallAuditFindingEntity failed = finding("Ещё займ", "займ", false, Instant.parse("2026-12-03T00:00:00Z"));
+        failed.setStatus("delete_failed");
+        failed.setDeleteErrorCode(15);
+        failed.setDeleteErrorMessage("Недостаточно прав для удаления поста");
+        WallAuditFindingEntity deleted = finding("Старый займ", "займ", false, Instant.parse("2026-12-04T00:00:00Z"));
+        deleted.setStatus("deleted");
+        when(findingRepository.findByWorkspaceIdAndIdIn(eq(workspaceId), any())).thenReturn(List.of(failed, deleted));
+        when(findingRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(jobRepository.findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(eq(workspaceId), any()))
+                .thenReturn(Optional.empty());
+        when(jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(workspaceId)).thenReturn(List.of());
+
+        WallAuditDtos.ActionResponse response = service.queueDelete(
+                userId,
+                workspaceId,
+                new WallAuditDtos.FindingIdsRequest(List.of(failed.getId(), deleted.getId()), true, false, false));
+
+        assertThat(response.updated()).isEqualTo(1);
+        assertThat(failed.getStatus()).isEqualTo("delete_queued");
+        assertThat(failed.getDeleteErrorCode()).isNull();
+        assertThat(failed.getDeleteErrorMessage()).isNull();
+        assertThat(deleted.getStatus()).isEqualTo("deleted");
+    }
+
+    @Test
+    void hideDeletedRemovesOnlyRowsAlreadyDeletedFromVk() {
+        WallAuditFindingEntity deleted = finding("Быстрый займ", "займ", false, Instant.parse("2026-12-02T00:00:00Z"));
+        deleted.setStatus("deleted");
+        when(findingRepository.findByWorkspaceIdAndStatus(workspaceId, "deleted"))
+                .thenReturn(List.of(deleted));
+        when(findingRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(jobRepository.findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(eq(workspaceId), any()))
+                .thenReturn(Optional.empty());
+        when(jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(workspaceId)).thenReturn(List.of());
+
+        WallAuditDtos.ActionResponse response = service.hideDeleted(userId, workspaceId);
+
+        assertThat(response.updated()).isEqualTo(1);
+        assertThat(deleted.getStatus()).isEqualTo("hidden");
+        verify(findingRepository).save(deleted);
+    }
+
+    @Test
     void clearTableHidesNonAdFindingsAndKeepsAds() {
         WallAuditFindingEntity regular = finding("Быстрый займ", "займ", false, Instant.parse("2026-12-02T00:00:00Z"));
         WallAuditFindingEntity ad = finding("Партнёрский материал", null, true, Instant.parse("2026-12-03T00:00:00Z"));
         WallAuditFindingEntity eridOnly = finding("Маркировка", null, false, Instant.parse("2026-12-04T00:00:00Z"));
         eridOnly.setErid("2VtzqwTest");
-        when(findingRepository.findByWorkspaceIdAndStatus(workspaceId, "pending"))
-                .thenReturn(List.of(regular, ad, eridOnly));
+        WallAuditFindingEntity failed = finding("Ещё займ", "займ", false, Instant.parse("2026-12-05T00:00:00Z"));
+        failed.setStatus("delete_failed");
+        WallAuditFindingEntity deleted = finding("Старый займ", "займ", false, Instant.parse("2026-12-06T00:00:00Z"));
+        deleted.setStatus("deleted");
+        WallAuditFindingEntity queued = finding("Займ в очереди", "займ", false, Instant.parse("2026-12-07T00:00:00Z"));
+        queued.setStatus("delete_queued");
+        when(findingRepository.findByWorkspaceIdAndStatusIn(workspaceId, WallAuditService.TABLE_STATUSES))
+                .thenReturn(List.of(regular, ad, eridOnly, failed, deleted, queued));
         when(findingRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(jobRepository.findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(eq(workspaceId), any()))
                 .thenReturn(Optional.empty());
@@ -235,13 +289,49 @@ class WallAuditServiceTest {
 
         WallAuditDtos.ActionResponse response = service.clearTable(userId, workspaceId);
 
-        assertThat(response.updated()).isEqualTo(1);
+        assertThat(response.updated()).isEqualTo(4);
         assertThat(regular.getStatus()).isEqualTo("hidden");
+        assertThat(failed.getStatus()).isEqualTo("hidden");
+        assertThat(deleted.getStatus()).isEqualTo("hidden");
+        assertThat(queued.getStatus()).isEqualTo("hidden");
         assertThat(ad.getStatus()).isEqualTo("pending");
         assertThat(eridOnly.getStatus()).isEqualTo("pending");
         verify(findingRepository).save(regular);
+        verify(findingRepository).save(failed);
+        verify(findingRepository).save(deleted);
+        verify(findingRepository).save(queued);
         verify(findingRepository, never()).save(ad);
         verify(findingRepository, never()).save(eridOnly);
+    }
+
+    @Test
+    void clearTableHidesEveryNonAdFindingBeyondOnePage() {
+        List<WallAuditFindingEntity> rows = new ArrayList<>();
+        List<String> statuses = WallAuditService.TABLE_STATUSES;
+        for (int i = 0; i < 30; i++) {
+            WallAuditFindingEntity row =
+                    finding("Пост " + i + " займ", "займ", false, Instant.parse("2026-12-02T00:00:00Z"));
+            row.setStatus(statuses.get(i % statuses.size()));
+            rows.add(row);
+        }
+        WallAuditFindingEntity ad = finding("Партнёрский материал", null, true, Instant.parse("2026-12-03T00:00:00Z"));
+        rows.add(ad);
+        when(findingRepository.findByWorkspaceIdAndStatusIn(workspaceId, WallAuditService.TABLE_STATUSES))
+                .thenReturn(rows);
+        when(findingRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(jobRepository.findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(eq(workspaceId), any()))
+                .thenReturn(Optional.empty());
+        when(jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(workspaceId)).thenReturn(List.of());
+
+        WallAuditDtos.ActionResponse response = service.clearTable(userId, workspaceId);
+
+        assertThat(response.updated()).isEqualTo(30);
+        assertThat(rows.stream().filter(item -> !item.isAd()).map(WallAuditFindingEntity::getStatus))
+                .containsOnly("hidden");
+        assertThat(ad.getStatus()).isEqualTo("pending");
+        verify(findingRepository).findByWorkspaceIdAndStatusIn(workspaceId, WallAuditService.TABLE_STATUSES);
+        verify(findingRepository, never()).searchStatuses(any(), any(), any(), any(), any());
+        verify(findingRepository, never()).findByWorkspaceIdAndStatus(workspaceId, "pending");
     }
 
     private WallAuditJobEntity pausedJob(List<String> words) {

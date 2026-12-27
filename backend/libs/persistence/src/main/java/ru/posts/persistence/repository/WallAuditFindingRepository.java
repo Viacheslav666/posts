@@ -25,6 +25,8 @@ public interface WallAuditFindingRepository extends JpaRepository<WallAuditFindi
 
     List<WallAuditFindingEntity> findByWorkspaceIdAndStatus(UUID workspaceId, String status);
 
+    List<WallAuditFindingEntity> findByWorkspaceIdAndStatusIn(UUID workspaceId, Collection<String> statuses);
+
     List<WallAuditFindingEntity> findByWorkspaceId(UUID workspaceId);
 
     void deleteByWorkspaceId(UUID workspaceId);
@@ -64,4 +66,41 @@ public interface WallAuditFindingRepository extends JpaRepository<WallAuditFindi
             where f.workspaceId = :workspaceId and f.status = :status
             """)
     List<Instant> postedAtForStatus(@Param("workspaceId") UUID workspaceId, @Param("status") String status);
+
+    @Query(
+            """
+            select f from WallAuditFindingEntity f
+            where f.workspaceId = :workspaceId
+              and f.status in :statuses
+              and f.postedAt >= :fromTs
+              and f.postedAt < :toTs
+            """)
+    List<WallAuditFindingEntity> searchStatuses(
+            @Param("workspaceId") UUID workspaceId,
+            @Param("statuses") Collection<String> statuses,
+            @Param("fromTs") Instant fromTs,
+            @Param("toTs") Instant toTs,
+            Pageable pageable);
+
+    @Query(
+            """
+            select count(f) from WallAuditFindingEntity f
+            where f.workspaceId = :workspaceId
+              and f.status in :statuses
+              and f.postedAt >= :fromTs
+              and f.postedAt < :toTs
+            """)
+    long countSearchStatuses(
+            @Param("workspaceId") UUID workspaceId,
+            @Param("statuses") Collection<String> statuses,
+            @Param("fromTs") Instant fromTs,
+            @Param("toTs") Instant toTs);
+
+    @Query(
+            """
+            select f.postedAt from WallAuditFindingEntity f
+            where f.workspaceId = :workspaceId and f.status in :statuses
+            """)
+    List<Instant> postedAtForStatuses(
+            @Param("workspaceId") UUID workspaceId, @Param("statuses") Collection<String> statuses);
 }
