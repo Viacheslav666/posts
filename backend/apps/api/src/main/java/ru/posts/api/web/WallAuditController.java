@@ -75,6 +75,42 @@ public class WallAuditController {
         return audit.reset(SecurityAuthSupport.requirePrincipal().userId(), workspaceId);
     }
 
+    @GetMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/groups")
+    @Operation(operationId = "wallAuditGroups", summary = "List communities in the wall audit robot scan list")
+    public WallAuditDtos.GroupList groups(
+            @PathVariable UUID workspaceId,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Integer offset) {
+        return audit.groups(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, q, status, limit, offset);
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/groups/exclude")
+    @Operation(
+            operationId = "wallAuditGroupsExclude",
+            summary = "Remove selected communities from the robot scan list without disconnecting VK")
+    public WallAuditDtos.GroupList excludeGroups(
+            @PathVariable UUID workspaceId, @RequestBody WallAuditDtos.ChannelIdsRequest request) {
+        return audit.excludeGroups(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, request);
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/groups/include")
+    @Operation(operationId = "wallAuditGroupsInclude", summary = "Add communities back to the robot scan list")
+    public WallAuditDtos.GroupList includeGroups(
+            @PathVariable UUID workspaceId, @RequestBody WallAuditDtos.ChannelIdsRequest request) {
+        return audit.includeGroups(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, request);
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/groups/reset-progress")
+    @Operation(
+            operationId = "wallAuditGroupsResetProgress",
+            summary = "Reset community scan progress so groups can be checked again")
+    public WallAuditDtos.ActionResponse resetGroupProgress(
+            @PathVariable UUID workspaceId, @RequestBody WallAuditDtos.ConfirmRequest request) {
+        return audit.resetGroupProgress(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, request);
+    }
+
     @GetMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings")
     @Operation(operationId = "wallAuditFindings", summary = "List wall posts waiting for review")
     public WallAuditDtos.FindingList findings(
@@ -84,6 +120,15 @@ public class WallAuditController {
             @RequestParam(required = false) Integer limit,
             @RequestParam(required = false) Integer offset) {
         return audit.findings(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, month, sort, limit, offset);
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear")
+    @Operation(
+            operationId = "wallAuditFindingsClear",
+            summary = "Clear review findings without deleting VK posts and reset group scan progress")
+    public WallAuditDtos.ActionResponse clearFindings(
+            @PathVariable UUID workspaceId, @RequestBody WallAuditDtos.ConfirmRequest request) {
+        return audit.clearResults(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, request);
     }
 
     @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/hide")

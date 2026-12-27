@@ -35,6 +35,7 @@ import ru.posts.persistence.entity.WallAuditFindingEntity;
 import ru.posts.persistence.entity.WallAuditJobEntity;
 import ru.posts.persistence.repository.ChannelRepository;
 import ru.posts.persistence.repository.WallAuditFindingRepository;
+import ru.posts.persistence.repository.WallAuditGroupProgressRepository;
 import ru.posts.persistence.repository.WallAuditJobRepository;
 
 @ExtendWith(MockitoExtension.class)
@@ -45,6 +46,9 @@ class WallAuditWorkerTest {
 
     @Mock
     WallAuditFindingRepository findingRepository;
+
+    @Mock
+    WallAuditGroupProgressRepository progressRepository;
 
     @Mock
     ChannelRepository channelRepository;
@@ -64,7 +68,19 @@ class WallAuditWorkerTest {
     @BeforeEach
     void setUp() {
         worker = new WallAuditWorker(
-                jobRepository, findingRepository, channelRepository, tokens, vk, new VkToolsProperties());
+                jobRepository,
+                findingRepository,
+                progressRepository,
+                channelRepository,
+                tokens,
+                vk,
+                new VkToolsProperties());
+        org.mockito.Mockito.lenient()
+                .when(progressRepository.findByWorkspaceIdAndChannelId(any(), any()))
+                .thenReturn(Optional.empty());
+        org.mockito.Mockito.lenient()
+                .when(progressRepository.save(any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
         channel = channel("019a0000-1111-7000-8000-000000000001", "123", "Новости");
         second = channel("019a0000-1111-7000-8000-000000000002", "456", "Афиша");
         job = new WallAuditJobEntity();
@@ -117,6 +133,47 @@ class WallAuditWorkerTest {
         assertThat(job.getCursorChannelIndex()).isEqualTo(1);
         assertThat(job.getCheckedChannelIds()).containsExactly(channel.getId().toString());
         assertThat(job.getFindingsCount()).isEqualTo(1);
+    }
+
+    @Test
+    void skipsPostsNewerThanEndDateAndKeepsPostsInsideRange() {
+        job.setPostedFrom(LocalDate.parse("2023-05-01"));
+        job.setPostedTo(LocalDate.parse("2024-05-01"));
+        when(jobRepository.findById(job.getId())).thenReturn(Optional.of(job));
+        when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(channelRepository.findByIdAndDeletedAtIsNull(channel.getId())).thenReturn(Optional.of(channel));
+        when(tokens.requireChannelToken(channel))
+                .thenReturn(new VkToolsTokenResolver.Token("token", "rate", UUID.randomUUID()));
+        when(findingRepository.findByWorkspaceIdAndOwnerIdAndPostId(any(), eq(-123L), eq(20L)))
+                .thenReturn(Optional.empty());
+        when(findingRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ObjectNode response = mapper.createObjectNode();
+        ArrayNode items = response.putArray("items");
+        ObjectNode tooNew = items.addObject();
+        tooNew.put("id", 19);
+        tooNew.put("owner_id", -123);
+        tooNew.put("date", Instant.parse("2024-06-01T00:00:00Z").getEpochSecond());
+        tooNew.put("text", "Слишком новый займ");
+        ObjectNode inside = items.addObject();
+        inside.put("id", 20);
+        inside.put("owner_id", -123);
+        inside.put("date", Instant.parse("2023-12-01T00:00:00Z").getEpochSecond());
+        inside.put("text", "Займ внутри периода");
+        ObjectNode tooOld = items.addObject();
+        tooOld.put("id", 21);
+        tooOld.put("owner_id", -123);
+        tooOld.put("date", Instant.parse("2023-04-01T00:00:00Z").getEpochSecond());
+        tooOld.put("text", "Старый займ");
+        when(vk.call(eq("token"), eq("rate"), eq("wall.get"), anyMap())).thenReturn(response);
+
+        worker.processScan(job.getId());
+
+        ArgumentCaptor<WallAuditFindingEntity> saved = ArgumentCaptor.forClass(WallAuditFindingEntity.class);
+        verify(findingRepository).save(saved.capture());
+        assertThat(saved.getValue().getPostId()).isEqualTo(20L);
+        assertThat(job.getCommunitiesChecked()).isEqualTo(1);
+        verify(findingRepository, never()).findByWorkspaceIdAndOwnerIdAndPostId(any(), eq(-123L), eq(19L));
     }
 
     @Test
@@ -250,7 +307,8 @@ class WallAuditWorkerTest {
         VkToolsProperties properties = new VkToolsProperties();
         properties.setWallAuditWorkerThreads(2);
         worker.shutdown();
-        worker = new WallAuditWorker(jobRepository, findingRepository, channelRepository, tokens, vk, properties);
+        worker = new WallAuditWorker(
+                jobRepository, findingRepository, progressRepository, channelRepository, tokens, vk, properties);
         WallAuditJobEntity other =
                 job("019a0000-2222-7000-8000-000000000002", "019a0000-3333-7000-8000-000000000002", second);
         stubScanLookups(job, channel, "token-a", "rate-a");

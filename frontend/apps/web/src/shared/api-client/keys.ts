@@ -270,6 +270,10 @@ export const queryKeys = {
       workspaceId: string,
       filters: { month?: string; sort?: string; limit?: number; offset?: number },
     ) => [...queryKeys.tools.all(workspaceId), 'wall-audit-findings', filters] as const,
+    wallAuditGroups: (
+      workspaceId: string,
+      filters: { q?: string; status?: string; limit?: number; offset?: number },
+    ) => [...queryKeys.tools.all(workspaceId), 'wall-audit-groups', filters] as const,
   },
 
   communityMessages: {

@@ -11,7 +11,12 @@ import { useCan } from '@/shared/hooks/use-can';
 import { useMe } from '@/shared/hooks/use-me';
 import { getErrorMessage } from '@/shared/lib/errors';
 
-import { deleteWallAuditFindings, hideWallAuditFindings, listWallAuditFindings } from '../api/wall-audit-api';
+import {
+  clearWallAuditFindings,
+  deleteWallAuditFindings,
+  hideWallAuditFindings,
+  listWallAuditFindings,
+} from '../api/wall-audit-api';
 
 const PAGE_SIZES = [25, 50, 100] as const;
 
@@ -54,7 +59,7 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
   const [pageSize, setPageSize] = useState<(typeof PAGE_SIZES)[number]>(25);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
-  const [confirm, setConfirm] = useState<'selected' | 'non-ads' | 'single' | null>(null);
+  const [confirm, setConfirm] = useState<'selected' | 'non-ads' | 'single' | 'clear-results' | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const offset = page * pageSize;
 
@@ -97,6 +102,13 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
   const deleteMutation = useMutation({
     mutationFn: (payload: { ids?: string[]; skipAds?: boolean; allActive?: boolean }) =>
       deleteWallAuditFindings(workspaceId, { ...payload, confirm: true }),
+    onSuccess: () => {
+      setConfirm(null);
+      invalidate();
+    },
+  });
+  const clearResultsMutation = useMutation({
+    mutationFn: () => clearWallAuditFindings(workspaceId, { confirm: true }),
     onSuccess: () => {
       setConfirm(null);
       invalidate();
@@ -213,10 +225,22 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
           >
             Удалить все посты кроме рекламных
           </Button>
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="wall-audit-clear-results"
+            onClick={() => setConfirm('clear-results')}
+          >
+            Очистить все результаты
+          </Button>
         </div>
       ) : null}
 
-      {findingsQuery.error ? <p className="text-sm text-destructive">{getErrorMessage(findingsQuery.error)}</p> : null}
+      {findingsQuery.error || clearResultsMutation.error ? (
+        <p className="text-sm text-destructive">
+          {getErrorMessage(findingsQuery.error ?? clearResultsMutation.error)}
+        </p>
+      ) : null}
 
       <div className="overflow-x-auto rounded-lg border border-border">
         <table className="min-w-full text-sm">
@@ -336,6 +360,17 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
             allActive: selected.length === 0,
           })
         }
+      />
+      <ConfirmActionDialog
+        open={confirm === 'clear-results'}
+        onOpenChange={(open) => setConfirm(open ? 'clear-results' : null)}
+        title="Очистить все результаты"
+        description="Список постов на проверку будет очищен. Посты во ВКонтакте останутся. Прогресс проверки групп сбросится, и следующий запуск проверит все группы заново."
+        confirmLabel="Очистить результаты"
+        cancelLabel="Отмена"
+        confirmTestId="wall-audit-confirm-clear-results"
+        busy={clearResultsMutation.isPending}
+        onConfirm={() => clearResultsMutation.mutate()}
       />
     </div>
   );
