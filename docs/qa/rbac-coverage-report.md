@@ -1,6 +1,6 @@
 # Отчёт покрытия роль × эндпоинт (QA-6)
 
-Обновлено: 2026-12-26. Генератор: `docs/qa/generate_rbac_coverage_report.py`.
+Обновлено: 2026-12-27. Генератор: `docs/qa/generate_rbac_coverage_report.py`.
 
 Источник прав: `docs/product/roles-permissions.yaml`. Карта: `docs/qa/rbac-endpoint-map.yaml`.
 
@@ -8,12 +8,12 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 311 |
-| В матрице RBAC | 242 |
+| OpenAPI operationId | 312 |
+| В матрице RBAC | 243 |
 | Вне RBAC (auth/me/public) | 69 |
 | Роли | 5 |
-| Ячейки роль×эндпоинт | 1210 |
-| Реализованы (hint) | 241 |
+| Ячейки роль×эндпоинт | 1215 |
+| Реализованы (hint) | 242 |
 | Stub / 501 (hint) | 1 — HTTP skip до реализации |
 
 ## Матрица (ожидание HTTP)
@@ -254,6 +254,7 @@
 | `vkToolsResolve` | `channels.view` | yes | A | A | A | A | A |
 | `wallAuditCurrent` | `channels.view` | yes | A | A | A | A | A |
 | `wallAuditFindings` | `channels.view` | yes | A | A | A | A | A |
+| `wallAuditFindingsClear` | `channels.manage` | yes | A | A | D | D | D |
 | `wallAuditFindingsDelete` | `channels.manage` | yes | A | A | D | D | D |
 | `wallAuditFindingsHide` | `channels.manage` | yes | A | A | D | D | D |
 | `wallAuditPause` | `channels.manage` | yes | A | A | D | D | D |

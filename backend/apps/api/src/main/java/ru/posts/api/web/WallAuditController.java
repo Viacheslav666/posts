@@ -101,4 +101,12 @@ public class WallAuditController {
             @PathVariable UUID workspaceId, @RequestBody WallAuditDtos.FindingIdsRequest request) {
         return audit.queueDelete(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, request);
     }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear")
+    @Operation(
+            operationId = "wallAuditFindingsClear",
+            summary = "Remove non-ad review posts from the table without deleting them in VK")
+    public WallAuditDtos.ActionResponse clear(@PathVariable UUID workspaceId) {
+        return audit.clearTable(SecurityAuthSupport.requirePrincipal().userId(), workspaceId);
+    }
 }

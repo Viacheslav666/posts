@@ -168,6 +168,36 @@ describe('VK tools pages', () => {
     });
   });
 
+  it('deletes all selected review posts after confirmation', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<WallAuditFindingsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    expect(await screen.findByTestId('wall-audit-findings-page')).toBeInTheDocument();
+    await user.click(await screen.findByTestId('wall-audit-select-all'));
+    await user.click(screen.getByTestId('wall-audit-delete-selected'));
+    await user.click(screen.getByTestId('wall-audit-confirm-delete-selected'));
+    await waitFor(() => {
+      expect(screen.getByText('Пока нет постов на проверку.')).toBeInTheDocument();
+    });
+  });
+
+  it('clears non-ad findings from the table without removing ads', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<WallAuditFindingsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    expect(await screen.findByTestId('wall-audit-findings-page')).toBeInTheDocument();
+    await user.click(await screen.findByTestId('wall-audit-clear-table'));
+    expect(
+      screen.getByText(
+        'Посты будут убраны только из этой таблицы и останутся во ВКонтакте. Рекламные посты останутся в таблице.',
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByTestId('wall-audit-confirm-clear-table'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000001')).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000002')).toBeInTheDocument();
+    expect(screen.getByText('Реклама · ERID 2VtzqwTest')).toBeInTheDocument();
+  });
+
   it('caps photo cleanup at 1000 items per launch', async () => {
     renderWithProviders(<DeleteToolPage workspaceId={PERSONAL_WORKSPACE_ID} kind="photos" />);
     expect(await screen.findByTestId('tools-limit')).toHaveAttribute('max', '1000');
