@@ -111,3 +111,12 @@ export async function deleteWallAuditFindings(
     }),
   );
 }
+
+export async function clearWallAuditFindings(workspaceId: string): Promise<WallAuditActionResponse> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear', {
+      params: { path: { workspaceId } },
+    }),
+  );
+}

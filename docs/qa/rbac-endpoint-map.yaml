@@ -2214,6 +2214,14 @@ endpoints:
   action: channels.view
   pathParams:
     workspaceId: '{workspaceId}'
+- operationId: wallAuditFindingsClear
+  method: POST
+  path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear
+  implementedHint: true
+  rbac: matrix
+  action: channels.manage
+  pathParams:
+    workspaceId: '{workspaceId}'
 - operationId: wallAuditFindingsDelete
   method: POST
   path: /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/delete

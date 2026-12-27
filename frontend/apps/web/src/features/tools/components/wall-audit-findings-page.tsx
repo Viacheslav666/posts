@@ -11,7 +11,13 @@ import { useCan } from '@/shared/hooks/use-can';
 import { useMe } from '@/shared/hooks/use-me';
 import { getErrorMessage } from '@/shared/lib/errors';
 
-import { deleteWallAuditFindings, hideWallAuditFindings, listWallAuditFindings } from '../api/wall-audit-api';
+import {
+  clearWallAuditFindings,
+  deleteWallAuditFindings,
+  getWallAudit,
+  hideWallAuditFindings,
+  listWallAuditFindings,
+} from '../api/wall-audit-api';
 
 const PAGE_SIZES = [25, 50, 100] as const;
 
@@ -54,7 +60,7 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
   const [pageSize, setPageSize] = useState<(typeof PAGE_SIZES)[number]>(25);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
-  const [confirm, setConfirm] = useState<'selected' | 'non-ads' | 'single' | null>(null);
+  const [confirm, setConfirm] = useState<'selected' | 'non-ads' | 'single' | 'clear' | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const offset = page * pageSize;
 
@@ -64,6 +70,12 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
     enabled: canView,
     refetchInterval: 4000,
     placeholderData: (previous) => previous,
+  });
+  const jobQuery = useQuery({
+    queryKey: queryKeys.tools.wallAudit(workspaceId),
+    queryFn: () => getWallAudit(workspaceId),
+    enabled: canView,
+    refetchInterval: 4000,
   });
   const items = findingsQuery.data?.items ?? [];
   const total = findingsQuery.data?.total ?? 0;
@@ -99,6 +111,15 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
       deleteWallAuditFindings(workspaceId, { ...payload, confirm: true }),
     onSuccess: () => {
       setConfirm(null);
+      setPendingDeleteId(null);
+      invalidate();
+    },
+  });
+  const clearMutation = useMutation({
+    mutationFn: () => clearWallAuditFindings(workspaceId),
+    onSuccess: () => {
+      setConfirm(null);
+      setPage(0);
       invalidate();
     },
   });
@@ -213,10 +234,39 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
           >
             Удалить все посты кроме рекламных
           </Button>
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="wall-audit-clear-table"
+            disabled={clearMutation.isPending}
+            onClick={() => setConfirm('clear')}
+          >
+            Очистить таблицу (не удалять из ВК)
+          </Button>
         </div>
       ) : null}
 
       {findingsQuery.error ? <p className="text-sm text-destructive">{getErrorMessage(findingsQuery.error)}</p> : null}
+      {deleteMutation.error ? (
+        <p className="text-sm text-destructive" data-testid="wall-audit-delete-error">
+          {getErrorMessage(deleteMutation.error)}
+        </p>
+      ) : null}
+      {clearMutation.error ? (
+        <p className="text-sm text-destructive" data-testid="wall-audit-clear-error">
+          {getErrorMessage(clearMutation.error)}
+        </p>
+      ) : null}
+      {jobQuery.data?.job?.errorMessage ? (
+        <p className="text-sm text-destructive" data-testid="wall-audit-job-error">
+          {jobQuery.data.job.errorMessage}
+        </p>
+      ) : null}
+      {jobQuery.data?.job?.deleteRequested ? (
+        <p className="text-sm text-muted-foreground" data-testid="wall-audit-delete-progress">
+          Удаляем выбранные посты из ВКонтакте. Дождитесь подтверждения VK.
+        </p>
+      ) : null}
 
       <div className="overflow-x-auto rounded-lg border border-border">
         <table className="min-w-full text-sm">
@@ -336,6 +386,17 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
             allActive: selected.length === 0,
           })
         }
+      />
+      <ConfirmActionDialog
+        open={confirm === 'clear'}
+        onOpenChange={(open) => setConfirm(open ? 'clear' : null)}
+        title="Очистить таблицу"
+        description="Посты будут убраны только из этой таблицы и останутся во ВКонтакте. Рекламные посты останутся в таблице."
+        confirmLabel="Очистить таблицу"
+        cancelLabel="Отмена"
+        confirmTestId="wall-audit-confirm-clear-table"
+        busy={clearMutation.isPending}
+        onConfirm={() => clearMutation.mutate()}
       />
     </div>
   );

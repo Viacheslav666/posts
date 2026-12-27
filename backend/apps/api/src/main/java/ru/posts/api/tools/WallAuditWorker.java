@@ -238,15 +238,7 @@ public class WallAuditWorker {
             VkToolsTokenResolver.Token token = channel != null
                     ? tokens.requireChannelToken(channel)
                     : tokens.requireWorkspaceToken(finding.getWorkspaceId());
-            vk.call(
-                    token.accessToken(),
-                    token.rateKey(),
-                    "wall.delete",
-                    Map.of(
-                            "owner_id",
-                            Long.toString(finding.getOwnerId()),
-                            "post_id",
-                            Long.toString(finding.getPostId())));
+            deleteOnVk(finding, channel, token);
             finding.setStatus("deleted");
             finding.setUpdatedAt(Instant.now());
             findingRepository.save(finding);
@@ -255,26 +247,95 @@ public class WallAuditWorker {
                 pauseJobsForDelete(finding.getWorkspaceId(), ex);
                 return true;
             }
-            log.warn("Wall audit delete failed finding={}: {}", finding.getId(), ex.getMessage());
-            finding.setStatus("pending");
-            finding.setUpdatedAt(Instant.now());
-            findingRepository.save(finding);
+            failDelete(finding, vkDeleteError(ex));
         } catch (ApiException ex) {
             if (ProblemCodes.CHANNEL_REAUTH_REQUIRED.equals(ex.getCode())) {
                 pauseJobsForToken(finding.getWorkspaceId(), ex.getMessage());
                 return true;
             }
-            log.warn("Wall audit delete failed finding={}: {}", finding.getId(), ex.getMessage());
-            finding.setStatus("pending");
-            finding.setUpdatedAt(Instant.now());
-            findingRepository.save(finding);
+            failDelete(finding, vkDeleteError(ex.getMessage()));
         } catch (RuntimeException ex) {
-            log.warn("Wall audit delete failed finding={}: {}", finding.getId(), ex.getMessage());
-            finding.setStatus("pending");
-            finding.setUpdatedAt(Instant.now());
-            findingRepository.save(finding);
+            failDelete(finding, vkDeleteError(ex.getMessage()));
         }
         return true;
+    }
+
+    private void deleteOnVk(WallAuditFindingEntity finding, ChannelEntity channel, VkToolsTokenResolver.Token token) {
+        String ownerId = Long.toString(communityOwnerId(finding, channel));
+        String postId = Long.toString(finding.getPostId());
+        try {
+            requireDeleted(vk.call(
+                    token.accessToken(),
+                    token.rateKey(),
+                    "wall.delete",
+                    Map.of("owner_id", ownerId, "post_id", postId)));
+        } catch (VkToolsVkException ex) {
+            if (!accessDenied(ex) || channel == null) {
+                throw ex;
+            }
+            VkToolsTokenResolver.Token community = tokens.communityToken(channel);
+            if (community == null
+                    || community.accessToken() == null
+                    || community.accessToken().equals(token.accessToken())) {
+                throw ex;
+            }
+            requireDeleted(vk.call(
+                    community.accessToken(),
+                    community.rateKey(),
+                    "wall.delete",
+                    Map.of("owner_id", ownerId, "post_id", postId)));
+        }
+    }
+
+    static long communityOwnerId(WallAuditFindingEntity finding, ChannelEntity channel) {
+        long ownerId = finding.getOwnerId();
+        if (ownerId == 0 && channel != null) {
+            ownerId = Long.parseLong(ownerId(channel));
+        }
+        if (ownerId > 0) {
+            return -ownerId;
+        }
+        return ownerId;
+    }
+
+    static void requireDeleted(JsonNode response) {
+        if (response != null && response.asInt(0) == 1) {
+            return;
+        }
+        throw new VkToolsVkException(1, "wall.delete", "VK не подтвердил удаление поста");
+    }
+
+    static boolean accessDenied(VkToolsVkException ex) {
+        Integer code = ex.getErrorCode();
+        return code != null && (code == 15 || code == 210);
+    }
+
+    private void failDelete(WallAuditFindingEntity finding, String message) {
+        log.warn("Wall audit delete failed finding={}: {}", finding.getId(), message);
+        finding.setStatus("pending");
+        finding.setUpdatedAt(Instant.now());
+        findingRepository.save(finding);
+        recordDeleteFailure(finding.getWorkspaceId(), message);
+    }
+
+    private void recordDeleteFailure(UUID workspaceId, String message) {
+        jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(workspaceId).stream()
+                .findFirst()
+                .ifPresent(job -> {
+                    job.setErrorCode("wall_delete_failed");
+                    job.setErrorMessage(message);
+                    job.setUpdatedAt(Instant.now());
+                    jobRepository.save(job);
+                });
+    }
+
+    static String vkDeleteError(VkToolsVkException ex) {
+        return vkDeleteError(ex.getMessage());
+    }
+
+    static String vkDeleteError(String detail) {
+        String suffix = detail == null || detail.isBlank() ? "ошибка VK" : detail.trim();
+        return "Не удалось удалить пост во ВКонтакте: " + suffix;
     }
 
     private void pauseJobsForDelete(UUID workspaceId, VkToolsVkException ex) {
@@ -495,6 +556,11 @@ public class WallAuditWorker {
             return;
         }
         long ownerId = post.path("owner_id").asLong(Long.parseLong(owner));
+        if (ownerId == 0) {
+            ownerId = Long.parseLong(owner);
+        } else if (ownerId > 0) {
+            ownerId = -ownerId;
+        }
         long postId = post.path("id").asLong();
         if (findingRepository
                 .findByWorkspaceIdAndOwnerIdAndPostId(job.getWorkspaceId(), ownerId, postId)
