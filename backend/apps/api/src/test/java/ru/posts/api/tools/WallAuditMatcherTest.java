@@ -18,8 +18,8 @@ class WallAuditMatcherTest {
     }
 
     @Test
-    void dropsBareOtFromTriggerList() {
-        assertThat(WallAuditMatcher.parseTriggerWords("казино, от\nОт, займ")).containsExactly("казино", "займ");
+    void keepsBareOtInTriggerList() {
+        assertThat(WallAuditMatcher.parseTriggerWords("казино, от\nОт, займ")).containsExactly("казино", "от", "займ");
     }
 
     @Test
@@ -52,17 +52,31 @@ class WallAuditMatcherTest {
     void matchesPriceFromPattern() {
         ObjectNode spaced = mapper.createObjectNode();
         spaced.put("text", "Курс от 5000");
-        assertThat(WallAuditMatcher.match(spaced, List.of("казино"), false).triggerWord())
+        assertThat(WallAuditMatcher.match(spaced, List.of("казино", "от"), false)
+                        .triggerWord())
                 .isEqualTo("от 5000");
 
         ObjectNode ruble = mapper.createObjectNode();
         ruble.put("text", "Билеты от 500 ₽ сегодня");
-        assertThat(WallAuditMatcher.match(ruble, List.of(), false).found()).isTrue();
+        assertThat(WallAuditMatcher.match(ruble, List.of("от"), false).found()).isTrue();
 
         ObjectNode rub = mapper.createObjectNode();
         rub.put("text", "Стоимость от 1000 руб");
-        assertThat(WallAuditMatcher.match(rub, List.of("займ"), false).triggerWord())
+        assertThat(WallAuditMatcher.match(rub, List.of("займ", "от"), false).triggerWord())
                 .contains("от 1000");
+    }
+
+    @Test
+    void matchesPriceFromOnlyWhenOtIsAnExplicitTrigger() {
+        ObjectNode post = mapper.createObjectNode();
+        post.put("text", "Участок от 25 до 200 метров");
+        WallAuditMatcher.Match withoutOt = WallAuditMatcher.match(post, List.of("ERID", "ЕРИД"), false);
+        assertThat(withoutOt.found()).isFalse();
+        assertThat(withoutOt.triggerWord()).isNull();
+
+        WallAuditMatcher.Match withOt = WallAuditMatcher.match(post, List.of("ERID", "ЕРИД", "от"), false);
+        assertThat(withOt.found()).isTrue();
+        assertThat(withOt.triggerWord()).isEqualTo("от 25");
     }
 
     @Test
@@ -87,6 +101,9 @@ class WallAuditMatcherTest {
         assertThat(WallAuditMatcher.findingStillRelevant("Быстрый займ", "займ", false, List.of("займ"), false))
                 .isTrue();
         assertThat(WallAuditMatcher.findingStillRelevant("Курс от 5000", "от 5000", false, List.of("займ"), false))
+                .isFalse();
+        assertThat(WallAuditMatcher.findingStillRelevant(
+                        "Курс от 5000", "от 5000", false, List.of("займ", "от"), false))
                 .isTrue();
         assertThat(WallAuditMatcher.findingStillRelevant("Реклама erid: abcd", null, true, List.of("займ"), true))
                 .isTrue();

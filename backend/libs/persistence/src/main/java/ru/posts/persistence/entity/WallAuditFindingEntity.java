@@ -55,6 +55,12 @@ public class WallAuditFindingEntity extends BaseUuidEntity {
     @Column(nullable = false)
     private String status = "pending";
 
+    @Column(name = "delete_error_code")
+    private Integer deleteErrorCode;
+
+    @Column(name = "delete_error_message")
+    private String deleteErrorMessage;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -179,6 +185,22 @@ public class WallAuditFindingEntity extends BaseUuidEntity {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public Integer getDeleteErrorCode() {
+        return deleteErrorCode;
+    }
+
+    public void setDeleteErrorCode(Integer deleteErrorCode) {
+        this.deleteErrorCode = deleteErrorCode;
+    }
+
+    public String getDeleteErrorMessage() {
+        return deleteErrorMessage;
+    }
+
+    public void setDeleteErrorMessage(String deleteErrorMessage) {
+        this.deleteErrorMessage = deleteErrorMessage;
     }
 
     public Instant getCreatedAt() {

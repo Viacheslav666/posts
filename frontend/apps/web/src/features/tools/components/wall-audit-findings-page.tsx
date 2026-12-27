@@ -16,6 +16,7 @@ import {
   clearWallAuditResults,
   deleteWallAuditFindings,
   getWallAudit,
+  hideDeletedWallAuditFindings,
   hideWallAuditFindings,
   listWallAuditFindings,
 } from '../api/wall-audit-api';
@@ -51,6 +52,14 @@ function formatDate(value: string | undefined): string {
   return new Date(value).toLocaleString('ru-RU');
 }
 
+function canRetryDelete(item: WallAuditFinding): boolean {
+  return item.status === 'pending' || item.status === 'delete_failed';
+}
+
+function isAdFinding(item: WallAuditFinding): boolean {
+  return Boolean(item.ad || item.erid);
+}
+
 export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) {
   const me = useMe();
   const canView = useCan('channels.view', workspaceId);
@@ -58,6 +67,7 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
   const queryClient = useQueryClient();
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
   const [month, setMonth] = useState('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'deleted' | 'delete_failed'>('all');
   const [pageSize, setPageSize] = useState<(typeof PAGE_SIZES)[number]>(25);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
@@ -66,8 +76,15 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
   const offset = page * pageSize;
 
   const findingsQuery = useQuery({
-    queryKey: queryKeys.tools.wallAuditFindings(workspaceId, { month, sort, limit: pageSize, offset }),
-    queryFn: () => listWallAuditFindings(workspaceId, { month, sort, limit: pageSize, offset }),
+    queryKey: queryKeys.tools.wallAuditFindings(workspaceId, {
+      month,
+      sort,
+      status: statusFilter,
+      limit: pageSize,
+      offset,
+    }),
+    queryFn: () =>
+      listWallAuditFindings(workspaceId, { month, sort, status: statusFilter, limit: pageSize, offset }),
     enabled: canView,
     refetchInterval: 4000,
     placeholderData: (previous) => previous,
@@ -116,6 +133,10 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
       invalidate();
     },
   });
+  const hideDeletedMutation = useMutation({
+    mutationFn: () => hideDeletedWallAuditFindings(workspaceId),
+    onSuccess: invalidate,
+  });
   const clearMutation = useMutation({
     mutationFn: () => clearWallAuditFindings(workspaceId),
     onSuccess: () => {
@@ -149,6 +170,11 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
 
   const toggleOne = (id: string) => {
     setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+  };
+
+  const selectFailed = () => {
+    setStatusFilter('delete_failed');
+    setSelected(items.filter((item) => item.status === 'delete_failed' && item.id).map((item) => item.id as string));
   };
 
   return (
@@ -195,6 +221,24 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
           </select>
         </label>
         <label className="space-y-1 text-sm">
+          <span className="font-medium">Статус</span>
+          <select
+            className="h-10 rounded-md border border-border bg-background px-3"
+            value={statusFilter}
+            onChange={(event) => {
+              setStatusFilter(event.target.value as 'all' | 'pending' | 'deleted' | 'delete_failed');
+              setSelected([]);
+              setPage(0);
+            }}
+            data-testid="wall-audit-status-filter"
+          >
+            <option value="all">Все</option>
+            <option value="pending">Новые</option>
+            <option value="deleted">Удалён из ВК</option>
+            <option value="delete_failed">Не удалён из ВК</option>
+          </select>
+        </label>
+        <label className="space-y-1 text-sm">
           <span className="font-medium">На странице</span>
           <select
             className="h-10 rounded-md border border-border bg-background px-3"
@@ -228,6 +272,15 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
           <Button
             type="button"
             variant="outline"
+            disabled={selected.length === 0 || hideMutation.isPending}
+            data-testid="wall-audit-remove-selected-from-table"
+            onClick={() => hideMutation.mutate(selected)}
+          >
+            Удалить выделенные из таблицы (не удаляя из ВК)
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
             disabled={selected.length === 0}
             data-testid="wall-audit-delete-selected"
             onClick={() => setConfirm('selected')}
@@ -245,11 +298,28 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
           <Button
             type="button"
             variant="outline"
+            data-testid="wall-audit-select-failed"
+            onClick={selectFailed}
+          >
+            Выбрать не удалённые из ВК
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
             data-testid="wall-audit-clear-table"
             disabled={clearMutation.isPending}
             onClick={() => setConfirm('clear')}
           >
             Очистить таблицу от НЕрекламных постов
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="wall-audit-hide-deleted"
+            disabled={hideDeletedMutation.isPending}
+            onClick={() => hideDeletedMutation.mutate()}
+          >
+            Удалить все посты удалённые из ВК
           </Button>
           <Button
             type="button"
@@ -272,6 +342,9 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
         <p className="text-sm text-destructive" data-testid="wall-audit-clear-error">
           {getErrorMessage(clearMutation.error)}
         </p>
+      ) : null}
+      {hideDeletedMutation.error ? (
+        <p className="text-sm text-destructive">{getErrorMessage(hideDeletedMutation.error)}</p>
       ) : null}
       {clearResultsMutation.error ? (
         <p className="text-sm text-destructive">{getErrorMessage(clearResultsMutation.error)}</p>
@@ -304,13 +377,14 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
               <th className="px-3 py-2">Пост</th>
               <th className="px-3 py-2">Триггер</th>
               <th className="px-3 py-2">Дата</th>
+              <th className="px-3 py-2">Статус</th>
               <th className="px-3 py-2">Действия</th>
             </tr>
           </thead>
           <tbody>
             {items.length === 0 ? (
               <tr>
-                <td className="px-3 py-6 text-muted-foreground" colSpan={6}>
+                <td className="px-3 py-6 text-muted-foreground" colSpan={7}>
                   Пока нет постов на проверку.
                 </td>
               </tr>
@@ -367,7 +441,7 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
           }
         }}
         title="Удалить пост"
-        description="Пост будет удалён из ВКонтакте и пропадёт из списка проверки. Восстановить запись невозможно."
+        description="Пост будет удалён из ВКонтакте. Строка останется в таблице со статусом удаления. Восстановить запись невозможно."
         confirmLabel="Удалить из VK"
         cancelLabel="Отмена"
         confirmTestId="wall-audit-confirm-delete-single"
@@ -382,7 +456,7 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
         open={confirm === 'selected'}
         onOpenChange={(open) => setConfirm(open ? 'selected' : null)}
         title="Удалить выделенные посты"
-        description={`Будет удалено постов: ${selected.length}. Посты будут удалены из ВКонтакте. Восстановить записи невозможно.`}
+        description={`Будет удалено постов: ${selected.length}. Посты будут удалены из ВКонтакте, а строки останутся в таблице со статусом удаления. Восстановить записи невозможно.`}
         confirmLabel="Удалить выделенные"
         cancelLabel="Отмена"
         confirmTestId="wall-audit-confirm-delete-selected"
@@ -393,7 +467,7 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
         open={confirm === 'non-ads'}
         onOpenChange={(open) => setConfirm(open ? 'non-ads' : null)}
         title="Удалить все посты кроме рекламных"
-        description="Рекламные посты с ERID останутся в списке. Остальные найденные посты будут удалены из ВКонтакте."
+        description="Рекламные посты с ERID останутся в списке. Остальные найденные посты будут удалены из ВКонтакте, а строки останутся в таблице со статусом удаления."
         confirmLabel="Удалить кроме рекламных"
         cancelLabel="Отмена"
         confirmTestId="wall-audit-confirm-delete-non-ads"
@@ -448,8 +522,9 @@ function FindingRow({
   onDelete: (id: string) => void;
 }) {
   const id = item.id ?? '';
+  const retryable = canRetryDelete(item);
   return (
-    <tr className={item.ad ? 'bg-amber-100/80' : undefined} data-testid={`wall-audit-finding-${id}`}>
+    <tr className={isAdFinding(item) ? 'bg-amber-100/80' : undefined} data-testid={`wall-audit-finding-${id}`}>
       <td className="px-3 py-2">
         <input type="checkbox" checked={selected.has(id)} onChange={() => onToggle(id)} aria-label="Выбрать пост" />
       </td>
@@ -467,7 +542,7 @@ function FindingRow({
       <td className="px-3 py-2">
         <div className="flex flex-col gap-1">
           {item.triggerWord ? <span>{item.triggerWord}</span> : null}
-          {item.ad ? (
+          {isAdFinding(item) ? (
             <span className="inline-flex w-fit rounded-full bg-amber-200 px-2 py-0.5 text-xs font-medium text-amber-950">
               Реклама · ERID{item.erid ? ` ${item.erid}` : ''}
             </span>
@@ -476,22 +551,72 @@ function FindingRow({
       </td>
       <td className="px-3 py-2 whitespace-nowrap">{formatDate(item.postedAt)}</td>
       <td className="px-3 py-2">
+        <DeleteStatusBadge item={item} />
+      </td>
+      <td className="px-3 py-2">
         {canManage ? (
           <div className="flex flex-col gap-1">
-            <Button
-              type="button"
-              variant="outline"
-              data-testid={`wall-audit-delete-${id}`}
-              onClick={() => onDelete(id)}
-            >
-              Удалить
-            </Button>
-            <Button type="button" variant="outline" onClick={() => onHide(id)}>
-              Оставить и скрыть
-            </Button>
+            {retryable ? (
+              <Button
+                type="button"
+                variant="outline"
+                data-testid={`wall-audit-delete-${id}`}
+                onClick={() => onDelete(id)}
+              >
+                Удалить
+              </Button>
+            ) : null}
+            {item.status !== 'deleted' && item.status !== 'delete_queued' ? (
+              <Button type="button" variant="outline" onClick={() => onHide(id)}>
+                Оставить и скрыть
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </td>
     </tr>
   );
+}
+
+function DeleteStatusBadge({ item }: { item: WallAuditFinding }) {
+  if (item.status === 'deleted') {
+    return (
+      <span
+        className="inline-flex w-fit rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-900"
+        data-testid={`wall-audit-status-${item.id}`}
+      >
+        Пост удалён из ВК
+      </span>
+    );
+  }
+  if (item.status === 'delete_failed') {
+    const code = item.deleteErrorCode != null ? `Код VK: ${item.deleteErrorCode}` : undefined;
+    return (
+      <div className="flex max-w-xs flex-col gap-1" title={code}>
+        <span
+          className="inline-flex w-fit rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-900"
+          data-testid={`wall-audit-status-${item.id}`}
+        >
+          Пост не удалён из ВК
+        </span>
+        {item.deleteErrorMessage ? (
+          <span className="text-xs text-muted-foreground">{item.deleteErrorMessage}</span>
+        ) : null}
+        {item.deleteErrorCode != null ? (
+          <span className="text-xs text-muted-foreground">Код VK: {item.deleteErrorCode}</span>
+        ) : null}
+      </div>
+    );
+  }
+  if (item.status === 'delete_queued') {
+    return (
+      <span
+        className="inline-flex w-fit rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-800"
+        data-testid={`wall-audit-status-${item.id}`}
+      >
+        Удаляем из ВК
+      </span>
+    );
+  }
+  return <span className="text-muted-foreground"> </span>;
 }

@@ -118,8 +118,10 @@ public class WallAuditController {
             @RequestParam(required = false) String month,
             @RequestParam(required = false) String sort,
             @RequestParam(required = false) Integer limit,
-            @RequestParam(required = false) Integer offset) {
-        return audit.findings(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, month, sort, limit, offset);
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) String status) {
+        return audit.findings(
+                SecurityAuthSupport.requirePrincipal().userId(), workspaceId, month, sort, limit, offset, status);
     }
 
     @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear-results")
@@ -153,5 +155,13 @@ public class WallAuditController {
             summary = "Remove non-ad review posts from the table without deleting them in VK")
     public WallAuditDtos.ActionResponse clear(@PathVariable UUID workspaceId) {
         return audit.clearTable(SecurityAuthSupport.requirePrincipal().userId(), workspaceId);
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/hide-deleted")
+    @Operation(
+            operationId = "wallAuditFindingsHideDeleted",
+            summary = "Hide review rows whose VK posts were already deleted")
+    public WallAuditDtos.ActionResponse hideDeleted(@PathVariable UUID workspaceId) {
+        return audit.hideDeleted(SecurityAuthSupport.requirePrincipal().userId(), workspaceId);
     }
 }

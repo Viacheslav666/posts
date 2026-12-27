@@ -160,7 +160,8 @@ public class WallAuditOpenApiController {
             @RequestParam(required = false) String month,
             @RequestParam(required = false) String sort,
             @RequestParam(required = false) Integer limit,
-            @RequestParam(required = false) Integer offset) {
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) String status) {
         throw new NotImplementedException("wallAuditFindings");
     }
 
@@ -211,5 +212,17 @@ public class WallAuditOpenApiController {
             content = @Content(schema = @Schema(implementation = WallAuditDtos.ActionResponse.class)))
     public WallAuditDtos.ActionResponse clear(@PathVariable UUID workspaceId) {
         throw new NotImplementedException("wallAuditFindingsClear");
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/hide-deleted")
+    @Operation(
+            operationId = "wallAuditFindingsHideDeleted",
+            summary = "Hide review rows whose VK posts were already deleted")
+    @ApiResponse(
+            responseCode = "200",
+            description = "OK",
+            content = @Content(schema = @Schema(implementation = WallAuditDtos.ActionResponse.class)))
+    public WallAuditDtos.ActionResponse hideDeleted(@PathVariable UUID workspaceId) {
+        throw new NotImplementedException("wallAuditFindingsHideDeleted");
     }
 }

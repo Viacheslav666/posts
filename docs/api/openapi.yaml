@@ -20309,6 +20309,11 @@ paths:
         schema:
           type: integer
           format: int32
+      - in: query
+        name: status
+        required: false
+        schema:
+          type: string
       responses:
         "200":
           content:
@@ -20632,6 +20637,69 @@ paths:
                 $ref: "#/components/schemas/ProblemDetail"
           description: Stub — not implemented yet (BE-3)
       summary: Keep selected posts and hide them from the review list
+      tags:
+      - VK tools
+  /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/hide-deleted:
+    post:
+      operationId: wallAuditFindingsHideDeleted
+      parameters:
+      - in: path
+        name: workspaceId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WallAuditActionResponse"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Validation failed (`validation_failed`)
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Unauthorized (`unauthorized`)
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Forbidden / insufficient permissions (`forbidden`, `insufficient_permissions`)"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Not found or IDOR (`not_found`)
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: "Conflict (`conflict`, `optimistic_lock_conflict`, `trial_already_used`,\
+            \ `idempotency_conflict`)"
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Rate limited (`rate_limited`)
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: Stub — not implemented yet (BE-3)
+      summary: Hide review rows whose VK posts were already deleted
       tags:
       - VK tools
   /api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/groups:
@@ -28966,6 +29034,11 @@ components:
         communityTitle:
           type: string
         communityUrl:
+          type: string
+        deleteErrorCode:
+          type: integer
+          format: int32
+        deleteErrorMessage:
           type: string
         erid:
           type: string

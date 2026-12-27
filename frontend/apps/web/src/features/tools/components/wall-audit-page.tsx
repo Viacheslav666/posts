@@ -136,8 +136,8 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
       <div>
         <h1 className="text-2xl font-semibold">Робот проверки стен сообществ</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Обходит стены выбранных сообществ по очереди, ищет триггерные слова, цены вида «от 5000» и рекламные посты с
-          ERID. Запросы к VK идут с паузами и дневным лимитом.
+          Обходит стены выбранных сообществ по очереди, ищет триггерные слова и рекламные посты с ERID. Цены вида «от
+          5000» ищутся, только если в списке триггеров указано «от». Запросы к VK идут с паузами и дневным лимитом.
         </p>
         <p className="mt-2 text-sm">
           <Link className="text-primary underline" href={`/app/${workspaceId}/tools/wall-audit/findings`}>

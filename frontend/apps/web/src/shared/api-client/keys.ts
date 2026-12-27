@@ -268,7 +268,7 @@ export const queryKeys = {
     wallAudit: (workspaceId: string) => [...queryKeys.tools.all(workspaceId), 'wall-audit'] as const,
     wallAuditFindings: (
       workspaceId: string,
-      filters: { month?: string; sort?: string; limit?: number; offset?: number },
+      filters: { month?: string; sort?: string; status?: string; limit?: number; offset?: number },
     ) => [...queryKeys.tools.all(workspaceId), 'wall-audit-findings', filters] as const,
     wallAuditGroups: (
       workspaceId: string,

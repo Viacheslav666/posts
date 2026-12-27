@@ -3,7 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resetVkToolsStore } from '@/mocks/vk-tools-store';
-import { resetWallAuditStore, seedWallAuditFindings } from '@/mocks/wall-audit-store';
+import {
+  resetWallAuditStore,
+  seedWallAuditFailedFinding,
+  seedWallAuditFindings,
+  seedWallAuditFindingsWithAd,
+} from '@/mocks/wall-audit-store';
 import { PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
 import { setAccessToken } from '@/shared/api-client';
 import { renderWithProviders } from '@/test/render';
@@ -153,6 +158,20 @@ describe('VK tools pages', () => {
     });
   });
 
+  it('removes selected findings from the table without deleting them from VK', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<WallAuditFindingsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    expect(await screen.findByTestId('wall-audit-findings-page')).toBeInTheDocument();
+    expect(screen.getByTestId('wall-audit-remove-selected-from-table')).toHaveTextContent(
+      'Удалить выделенные из таблицы (не удаляя из ВК)',
+    );
+    await user.click(await screen.findByTestId('wall-audit-select-all'));
+    await user.click(screen.getByTestId('wall-audit-remove-selected-from-table'));
+    await waitFor(() => {
+      expect(screen.getByText('Пока нет постов на проверку.')).toBeInTheDocument();
+    });
+  });
+
   it('paginates review findings and can change the page size', async () => {
     const user = userEvent.setup();
     seedWallAuditFindings(30);
@@ -212,11 +231,18 @@ describe('VK tools pages', () => {
     renderWithProviders(<WallAuditFindingsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
     expect(await screen.findByTestId('wall-audit-findings-page')).toBeInTheDocument();
     await user.click(await screen.findByTestId('wall-audit-delete-019a0000-find-7000-8000-000000000001'));
-    expect(screen.getByText('Пост будет удалён из ВКонтакте и пропадёт из списка проверки. Восстановить запись невозможно.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Пост будет удалён из ВКонтакте. Строка останется в таблице со статусом удаления. Восстановить запись невозможно.',
+      ),
+    ).toBeInTheDocument();
     await user.click(screen.getByTestId('wall-audit-confirm-delete-single'));
     await waitFor(() => {
-      expect(screen.queryByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000001')).not.toBeInTheDocument();
+      expect(screen.getByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000001')).toBeInTheDocument();
     });
+    expect(screen.getByTestId('wall-audit-status-019a0000-find-7000-8000-000000000001')).toHaveTextContent(
+      'Пост удалён из ВК',
+    );
   });
 
   it('deletes all selected review posts after confirmation', async () => {
@@ -227,8 +253,33 @@ describe('VK tools pages', () => {
     await user.click(screen.getByTestId('wall-audit-delete-selected'));
     await user.click(screen.getByTestId('wall-audit-confirm-delete-selected'));
     await waitFor(() => {
+      expect(screen.getByTestId('wall-audit-status-019a0000-find-7000-8000-000000000001')).toHaveTextContent(
+        'Пост удалён из ВК',
+      );
+    });
+    expect(screen.getByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000002')).toBeInTheDocument();
+    await user.click(screen.getByTestId('wall-audit-hide-deleted'));
+    await waitFor(() => {
       expect(screen.getByText('Пока нет постов на проверку.')).toBeInTheDocument();
     });
+  });
+
+  it('keeps failed VK deletions in the table and can select them for retry', async () => {
+    const user = userEvent.setup();
+    seedWallAuditFailedFinding();
+    renderWithProviders(<WallAuditFindingsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    expect(await screen.findByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000003')).toBeInTheDocument();
+    expect(screen.getByTestId('wall-audit-status-019a0000-find-7000-8000-000000000003')).toHaveTextContent(
+      'Пост не удалён из ВК',
+    );
+    expect(screen.getByText('Недостаточно прав для удаления поста')).toBeInTheDocument();
+    expect(screen.getByText('Код VK: 15')).toBeInTheDocument();
+    await user.click(screen.getByTestId('wall-audit-select-failed'));
+    await waitFor(() => {
+      expect(screen.getByTestId('wall-audit-status-filter')).toHaveValue('delete_failed');
+    });
+    expect(screen.getByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000003')).toBeInTheDocument();
+    expect(screen.queryByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000001')).not.toBeInTheDocument();
   });
 
   it('clears non-ad findings from the table without removing ads', async () => {
@@ -250,6 +301,30 @@ describe('VK tools pages', () => {
     });
     expect(screen.getByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000002')).toBeInTheDocument();
     expect(screen.getByText('Реклама · ERID 2VtzqwTest')).toBeInTheDocument();
+  });
+
+  it('clears every non-ad finding across pages and groups', async () => {
+    const user = userEvent.setup();
+    seedWallAuditFindingsWithAd(30);
+    renderWithProviders(<WallAuditFindingsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    expect(await screen.findByTestId('wall-audit-findings-page')).toBeInTheDocument();
+    expect(await screen.findByTestId('wall-audit-findings-total')).toHaveTextContent('Всего: 31');
+    expect(screen.getByTestId('wall-audit-page-indicator')).toHaveTextContent('Страница 1 из 2');
+    await user.click(screen.getByTestId('wall-audit-page-next'));
+    await waitFor(() => {
+      expect(screen.getByTestId('wall-audit-page-indicator')).toHaveTextContent('Страница 2 из 2');
+    });
+    await user.click(screen.getByTestId('wall-audit-clear-table'));
+    await user.click(screen.getByTestId('wall-audit-confirm-clear-table'));
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('wall-audit-findings-total')).toHaveTextContent('Всего: 1');
+      },
+      { timeout: 5000 },
+    );
+    expect(screen.getByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000099')).toBeInTheDocument();
+    expect(screen.queryByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000001')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000030')).not.toBeInTheDocument();
   });
 
   it('caps photo cleanup at 1000 items per launch', async () => {

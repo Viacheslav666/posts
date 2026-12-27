@@ -40,6 +40,8 @@ public class WallAuditService {
     static final List<String> OPEN_STATUSES =
             List.of("queued", "running", "paused", "paused_rate_limit", "paused_captcha", "paused_daily_limit");
     static final Set<Integer> DAILY_LIMITS = Set.of(100, 200, 500, 1000, 1500, 2000);
+    static final List<String> TABLE_STATUSES = List.of("pending", "delete_queued", "deleted", "delete_failed");
+    static final List<String> RETRYABLE_DELETE_STATUSES = List.of("pending", "delete_failed");
 
     private final WorkspaceAccessService access;
     private final ChannelRepository channelRepository;
@@ -337,7 +339,7 @@ public class WallAuditService {
     }
 
     public WallAuditDtos.FindingList findings(
-            UUID userId, UUID workspaceId, String month, String sort, Integer limit, Integer offset) {
+            UUID userId, UUID workspaceId, String month, String sort, Integer limit, Integer offset, String status) {
         access.requirePermission(workspaceId, userId, "channels.view");
         Instant from = Instant.EPOCH;
         Instant to = Instant.parse("9999-12-31T00:00:00Z");
@@ -351,10 +353,22 @@ public class WallAuditService {
         Sort order = "oldest".equals(sort)
                 ? Sort.by("postedAt").ascending()
                 : Sort.by("postedAt").descending();
-        List<WallAuditFindingEntity> rows =
-                findingRepository.search(workspaceId, "pending", from, to, PageRequest.of(skip / size, size, order));
-        long total = findingRepository.countSearch(workspaceId, "pending", from, to);
+        List<String> statuses = tableStatuses(status);
+        List<WallAuditFindingEntity> rows = findingRepository.searchStatuses(
+                workspaceId, statuses, from, to, PageRequest.of(skip / size, size, order));
+        long total = findingRepository.countSearchStatuses(workspaceId, statuses, from, to);
         return new WallAuditDtos.FindingList(rows.stream().map(this::toFinding).toList(), total, months(workspaceId));
+    }
+
+    static List<String> tableStatuses(String status) {
+        String filter =
+                status == null || status.isBlank() ? "all" : status.trim().toLowerCase(Locale.ROOT);
+        return switch (filter) {
+            case "pending", "new" -> List.of("pending", "delete_queued");
+            case "deleted" -> List.of("deleted");
+            case "delete_failed", "failed" -> List.of("delete_failed");
+            default -> TABLE_STATUSES;
+        };
     }
 
     @Transactional
@@ -362,7 +376,7 @@ public class WallAuditService {
         access.requirePermission(workspaceId, userId, "channels.manage");
         int updated = 0;
         for (WallAuditFindingEntity finding : resolveFindings(workspaceId, request, false)) {
-            if (!"pending".equals(finding.getStatus())) {
+            if (!canHide(finding.getStatus())) {
                 continue;
             }
             finding.setStatus("hidden");
@@ -386,13 +400,15 @@ public class WallAuditService {
         int updated = 0;
         List<String> queued = new ArrayList<>();
         for (WallAuditFindingEntity finding : resolveFindings(workspaceId, request, true)) {
-            if (!"pending".equals(finding.getStatus())) {
+            if (!RETRYABLE_DELETE_STATUSES.contains(finding.getStatus())) {
                 continue;
             }
             if (skipAds && finding.isAd()) {
                 continue;
             }
             finding.setStatus("delete_queued");
+            finding.setDeleteErrorCode(null);
+            finding.setDeleteErrorMessage(null);
             finding.setUpdatedAt(Instant.now());
             findingRepository.save(finding);
             queued.add(finding.getId().toString());
@@ -415,7 +431,8 @@ public class WallAuditService {
     public WallAuditDtos.ActionResponse clearTable(UUID userId, UUID workspaceId) {
         access.requirePermission(workspaceId, userId, "channels.manage");
         int updated = 0;
-        for (WallAuditFindingEntity finding : findingRepository.findByWorkspaceIdAndStatus(workspaceId, "pending")) {
+        for (WallAuditFindingEntity finding :
+                findingRepository.findByWorkspaceIdAndStatusIn(workspaceId, TABLE_STATUSES)) {
             if (isAdFinding(finding)) {
                 continue;
             }
@@ -426,6 +443,24 @@ public class WallAuditService {
         }
         return new WallAuditDtos.ActionResponse(
                 updated, current(userId, workspaceId).job());
+    }
+
+    @Transactional
+    public WallAuditDtos.ActionResponse hideDeleted(UUID userId, UUID workspaceId) {
+        access.requirePermission(workspaceId, userId, "channels.manage");
+        int updated = 0;
+        for (WallAuditFindingEntity finding : findingRepository.findByWorkspaceIdAndStatus(workspaceId, "deleted")) {
+            finding.setStatus("hidden");
+            finding.setUpdatedAt(Instant.now());
+            findingRepository.save(finding);
+            updated++;
+        }
+        return new WallAuditDtos.ActionResponse(
+                updated, current(userId, workspaceId).job());
+    }
+
+    static boolean canHide(String status) {
+        return "pending".equals(status) || "delete_failed".equals(status) || "deleted".equals(status);
     }
 
     static boolean isAdFinding(WallAuditFindingEntity finding) {
@@ -657,18 +692,18 @@ public class WallAuditService {
     private List<WallAuditFindingEntity> resolveFindings(
             UUID workspaceId, WallAuditDtos.FindingIdsRequest request, boolean allowAll) {
         if (request != null && Boolean.TRUE.equals(request.allActive()) && allowAll) {
-            return findingRepository.search(
+            return findingRepository.searchStatuses(
                     workspaceId,
-                    "pending",
+                    RETRYABLE_DELETE_STATUSES,
                     Instant.EPOCH,
                     Instant.parse("9999-12-31T00:00:00Z"),
                     PageRequest.of(0, 5000));
         }
         List<UUID> ids = request == null || request.ids() == null ? List.of() : request.ids();
         if (ids.isEmpty() && allowAll && request != null && Boolean.TRUE.equals(request.skipAds())) {
-            return findingRepository.search(
+            return findingRepository.searchStatuses(
                     workspaceId,
-                    "pending",
+                    RETRYABLE_DELETE_STATUSES,
                     Instant.EPOCH,
                     Instant.parse("9999-12-31T00:00:00Z"),
                     PageRequest.of(0, 5000));
@@ -694,7 +729,7 @@ public class WallAuditService {
 
     private List<String> months(UUID workspaceId) {
         LinkedHashSet<String> months = new LinkedHashSet<>();
-        findingRepository.postedAtForStatus(workspaceId, "pending").stream()
+        findingRepository.postedAtForStatuses(workspaceId, TABLE_STATUSES).stream()
                 .sorted((a, b) -> b.compareTo(a))
                 .forEach(instant -> months.add(
                         YearMonth.from(instant.atZone(ZoneOffset.UTC)).toString()));
@@ -749,7 +784,9 @@ public class WallAuditService {
                 finding.isAd(),
                 finding.getErid(),
                 finding.getPostedAt(),
-                finding.getStatus());
+                finding.getStatus(),
+                finding.getDeleteErrorCode(),
+                finding.getDeleteErrorMessage());
     }
 
     private List<ChannelEntity> robotChannels(UUID workspaceId, WallAuditJobEntity job) {

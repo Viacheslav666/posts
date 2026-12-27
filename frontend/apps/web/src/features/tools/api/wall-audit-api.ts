@@ -152,7 +152,7 @@ export async function clearWallAuditResults(
 
 export async function listWallAuditFindings(
   workspaceId: string,
-  query: { month?: string; sort?: string; limit?: number; offset?: number },
+  query: { month?: string; sort?: string; status?: string; limit?: number; offset?: number },
 ): Promise<WallAuditFindingList> {
   const client = getApiClient();
   return unwrapApi(
@@ -184,6 +184,15 @@ export async function deleteWallAuditFindings(
     await client.POST('/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/delete', {
       params: { path: { workspaceId } },
       body,
+    }),
+  );
+}
+
+export async function hideDeletedWallAuditFindings(workspaceId: string): Promise<WallAuditActionResponse> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/hide-deleted', {
+      params: { path: { workspaceId } },
     }),
   );
 }
