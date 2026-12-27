@@ -45,7 +45,7 @@ function seedConversations(): StoreConversation[] {
       peerId: 43,
       title: 'Иван Петров',
       lastMessage: 'Спасибо, всё получила',
-      lastMessageAt: new Date(now - 3_600_000).toISOString(),
+      lastMessageAt: new Date(now - 30_000).toISOString(),
       unreadCount: 0,
       messages: [
         {
@@ -54,7 +54,7 @@ function seedConversations(): StoreConversation[] {
           fromId: 43,
           outgoing: false,
           text: 'Спасибо, всё получила',
-          sentAt: new Date(now - 3_600_000).toISOString(),
+          sentAt: new Date(now - 30_000).toISOString(),
           senderName: 'Иван Петров',
         },
       ],
@@ -140,7 +140,14 @@ function listPayload(): CommunityMessageConnectionList {
 function conversationList(connectionId: string, filter: string | null): CommunityConversationList {
   const items = (state.conversations[connectionId] ?? [])
     .filter((item) => (filter === 'unread' ? (item.unreadCount ?? 0) > 0 : true))
-    .map(({ messages: _messages, ...rest }) => rest);
+    .map(({ messages: _messages, ...rest }) => rest)
+    .sort((left, right) => {
+      const unreadDelta = Number((right.unreadCount ?? 0) > 0) - Number((left.unreadCount ?? 0) > 0);
+      if (unreadDelta !== 0) {
+        return unreadDelta;
+      }
+      return Date.parse(right.lastMessageAt ?? '') - Date.parse(left.lastMessageAt ?? '');
+    });
   const unreadCount = (state.conversations[connectionId] ?? []).reduce(
     (sum, item) => sum + (item.unreadCount ?? 0),
     0,

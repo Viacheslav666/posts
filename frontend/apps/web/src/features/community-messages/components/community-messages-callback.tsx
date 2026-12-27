@@ -8,22 +8,15 @@ import { useTranslations } from 'next-intl';
 import { getErrorMessage } from '@/shared/lib/errors';
 
 import { finishCommunityMessagesOauth } from '../api/community-messages-api';
+import {
+  clearCommunityMessagesOauthSession,
+  readCommunityMessagesOauthSession,
+  readImplicitOauthParams,
+} from '../lib/oauth-session';
 
 type Props = {
   workspaceId: string;
 };
-
-function readOauthParams(): { accessToken: string | null; state: string | null } {
-  if (typeof window === 'undefined') {
-    return { accessToken: null, state: null };
-  }
-  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-  const query = new URLSearchParams(window.location.search);
-  return {
-    accessToken: hash.get('access_token') ?? query.get('access_token'),
-    state: hash.get('state') ?? query.get('state'),
-  };
-}
 
 export function CommunityMessagesCallback({ workspaceId }: Props) {
   const t = useTranslations('communityMessages');
@@ -31,14 +24,17 @@ export function CommunityMessagesCallback({ workspaceId }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const { accessToken, state } = readOauthParams();
-    if (!accessToken || !state) {
+    const { accessToken, state } = readImplicitOauthParams();
+    const session = readCommunityMessagesOauthSession();
+    const resolvedWorkspace = workspaceId || session?.workspaceId || '';
+    if (!accessToken || !state || !resolvedWorkspace) {
       setError(t('oauthMissing'));
       return;
     }
-    finishCommunityMessagesOauth(workspaceId, { accessToken, state })
+    finishCommunityMessagesOauth(resolvedWorkspace, { accessToken, state })
       .then(() => {
-        router.replace(`/app/${workspaceId}/messages`);
+        clearCommunityMessagesOauthSession();
+        router.replace(`/app/${resolvedWorkspace}/messages`);
       })
       .catch((err: unknown) => {
         setError(getErrorMessage(err, t('oauthError')));

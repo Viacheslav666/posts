@@ -43,6 +43,12 @@ public class SocialConnectClient {
     /** VK {@code groups.get} returns at most 1000 communities per request. */
     static final int VK_GROUPS_PAGE_SIZE = 1000;
 
+    /**
+     * Managed communities: administrator, editor, and moderator. {@code editor} already includes
+     * admins, {@code moder} includes admins and editors; listing all three keeps the union explicit.
+     */
+    static final String VK_GROUPS_MANAGED_FILTER = "admin,editor,moder";
+
     /** Protective cap while paging {@code groups.get}; tariff/storage still use {@link ChannelTechnicalLimit}. */
     static final int VK_GROUPS_FETCH_CAP = 10_000;
 
@@ -251,7 +257,7 @@ public class SocialConnectClient {
                         .path("/method/groups.get")
                         .queryParam("access_token", accessToken)
                         .queryParam("extended", "1")
-                        .queryParam("filter", "admin")
+                        .queryParam("filter", VK_GROUPS_MANAGED_FILTER)
                         .queryParam("count", Integer.toString(VK_GROUPS_PAGE_SIZE))
                         .queryParam("offset", Integer.toString(offset))
                         .build())
@@ -575,7 +581,7 @@ public class SocialConnectClient {
         params.put("access_token", accessToken);
         params.put("v", properties.vkApiVersion());
         params.put("extended", "1");
-        params.put("filter", properties.vkIdMode() ? "admin,editor" : "admin");
+        params.put("filter", VK_GROUPS_MANAGED_FILTER);
         params.put("count", Integer.toString(VK_GROUPS_PAGE_SIZE));
         params.put("offset", Integer.toString(offset));
         return params;
@@ -814,7 +820,10 @@ public class SocialConnectClient {
             return result;
         }
         for (JsonNode item : items) {
-            boolean admin = item.path("is_admin").asInt(0) == 1
+            // groups.get is already filtered to managed communities. Missing flags still count:
+            // editor/moder rows sometimes omit is_admin, and dropping them hid groups after sync.
+            boolean admin = (!item.has("is_admin") && !item.has("admin_level"))
+                    || item.path("is_admin").asInt(0) == 1
                     || item.path("admin_level").asInt(0) > 0;
             String id = item.path("id").asText();
             String avatar = firstText(item, "photo_100", "photo_50");

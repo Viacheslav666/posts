@@ -145,6 +145,14 @@ public class ChannelProperties {
         return firstNonBlank(okAuthorizationUri, socialPublicBaseUrl() + "/oauth/ok/authorize");
     }
 
+    /**
+     * Community-messages OAuth uses the same VK redirect as channel connect. That URI is the one
+     * registered in the VK app ({@code POSTS_CHANNELS_VK_REDIRECT_URI} or the workspace callback).
+     */
+    public String communityMessagesOauthRedirectUri(UUID workspaceId) {
+        return channelConnectRedirectUri("vk", workspaceId);
+    }
+
     public String channelConnectRedirectUri(String network, UUID workspaceId) {
         if ("vk".equals(network) && vkRedirectUri != null && !vkRedirectUri.isBlank()) {
             return vkRedirectUri;

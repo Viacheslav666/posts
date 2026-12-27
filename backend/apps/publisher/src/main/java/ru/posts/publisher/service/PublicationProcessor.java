@@ -380,12 +380,14 @@ public class PublicationProcessor {
         String providerMethod = social == null ? null : social.method().orElse(null);
         String providerSubcode =
                 social == null ? null : social.providerSubcode().orElse(null);
-        boolean vkNoPermissions =
-                VkWallPostGate.PROFILE_TYPE_ERROR.equals(providerCode) || VkWallPostGate.isBlockMessage(rawMessage);
+        boolean vkNoPermissions = VkWallPostGate.PROFILE_TYPE_ERROR.equals(providerCode)
+                || VkWallPostGate.isBlockMessage(rawMessage)
+                || VkWallPostGate.isCommunityWallDenial(rawMessage);
         if (vkNoPermissions) {
             errorCode = "no_permissions";
         }
-        final String message = VkFailureLog.redact(vkNoPermissions ? VkWallPostGate.BLOCK_MESSAGE : rawMessage);
+        final String denialMessage = VkWallPostGate.profileTypeErrorMessage(claim.externalChannelId(), null);
+        final String message = VkFailureLog.redact(vkNoPermissions ? denialMessage : rawMessage);
         if ("vk".equals(claim.network())) {
             VkFailureLog.warn(
                     log,
@@ -496,9 +498,12 @@ public class PublicationProcessor {
                         finalCode,
                         attemptExcerpt);
                 if (vkNoPermissions) {
-                    lifecycleJdbc.markChannelNoPermissions(claim.channelId(), VkWallPostGate.BLOCK_MESSAGE);
+                    lifecycleJdbc.markChannelNoPermissions(claim.channelId(), denialMessage);
                     outboxJdbc.append(
-                            "channel", claim.channelId(), "channel.no_permissions", channelNoPermissionsPayload(claim));
+                            "channel",
+                            claim.channelId(),
+                            "channel.no_permissions",
+                            channelNoPermissionsPayload(claim, denialMessage));
                 } else if (finalClass == ErrorClass.AUTH && !"15".equals(providerCode)) {
                     lifecycleJdbc.markChannelReauthRequired(claim.channelId());
                     outboxJdbc.append(
@@ -786,7 +791,7 @@ public class PublicationProcessor {
         return current;
     }
 
-    private String channelNoPermissionsPayload(PublicationClaim claim) {
+    private String channelNoPermissionsPayload(PublicationClaim claim, String denialMessage) {
         return PublicationFailedEvent.payload(
                 objectMapper,
                 claim.network(),
@@ -795,7 +800,7 @@ public class PublicationProcessor {
                 claim.postId(),
                 claim.channelId(),
                 claim.id(),
-                VkWallPostGate.BLOCK_MESSAGE);
+                denialMessage);
     }
 
     private void deferLimiter(PublicationClaim claim, Duration waitTime, String errorCode, String message) {

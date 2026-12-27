@@ -34,6 +34,8 @@ describe('CommunityMessagesPage', () => {
     const list = await screen.findByTestId('community-messages-conversations');
     expect(await within(list).findByText('Анна Иванова')).toBeInTheDocument();
     expect(screen.getByTestId('community-unread-42')).toBeInTheDocument();
+    const conversationButtons = within(list).getAllByRole('button');
+    expect(conversationButtons[0]).toHaveAttribute('data-testid', 'community-conversation-42');
 
     await user.click(screen.getByTestId('community-conversation-42'));
     await waitFor(() => {
@@ -73,8 +75,10 @@ describe('CommunityMessagesPage', () => {
     renderWithProviders(<CommunityMessagesPage workspaceId={PERSONAL_WORKSPACE_ID} />);
 
     await user.click(await screen.findByTestId('community-messages-connect'));
-    expect(await screen.findByTestId('community-messages-connect-dialog')).toBeInTheDocument();
+    const dialog = await screen.findByTestId('community-messages-connect-dialog');
+    expect(dialog.className).toContain('overflow-x-hidden');
     expect(await screen.findByTestId(`community-messages-connect-item-${CHANNEL_IDS.vkNews}`)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Закрыть' })).toBeInTheDocument();
     expect(screen.getByText('Подключено')).toBeInTheDocument();
 
     await user.type(screen.getByTestId('community-messages-connect-search'), '503');

@@ -8,7 +8,9 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -158,12 +160,15 @@ public class CommunityMessagesServiceImpl implements CommunityMessagesService {
     public CommunityMessagesDtos.CommunityMessagesOauthStartResponse startOauth(
             UUID userId, UUID workspaceId, CommunityMessagesDtos.CommunityMessagesOauthStartRequest request) {
         access.requirePermission(workspaceId, userId, "channels.manage");
-        String redirectUri =
+        String requestedRedirect =
                 request.redirectUri() == null ? "" : request.redirectUri().trim();
-        if (!isAllowedRedirect(redirectUri, workspaceId)) {
+        if (!isAllowedRedirect(requestedRedirect, workspaceId)) {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST, ProblemCodes.VALIDATION_FAILED, "Некорректный адрес возврата OAuth");
         }
+        // VK rejects unregistered redirect_uri values. Community messages must use the same URI as
+        // channel connect, which is already configured in the VK application.
+        String redirectUri = properties.communityMessagesOauthRedirectUri(workspaceId);
         Long vkGroupId = request.vkGroupId();
         if (properties.vkIdMode() && (vkGroupId == null || vkGroupId <= 0)) {
             throw new ApiException(
@@ -219,8 +224,28 @@ public class CommunityMessagesServiceImpl implements CommunityMessagesService {
         VkCommunityMessageConnectionEntity row = requireActive(workspaceId, connectionId);
         int pageSize = count == null ? 40 : Math.min(Math.max(count, 1), 200);
         int pageOffset = offset == null ? 0 : Math.max(offset, 0);
-        String vkFilter = "unread".equalsIgnoreCase(filter) ? "unread" : "all";
-        JsonNode response = vk.call(
+        boolean unreadOnly = "unread".equalsIgnoreCase(filter);
+        JsonNode response = fetchConversations(row, unreadOnly ? "unread" : "all", pageOffset, pageSize);
+        List<CommunityMessagesDtos.CommunityConversation> items = parseConversations(response);
+        if (!unreadOnly && pageOffset == 0) {
+            // Unread threads can sit outside the latest page. Pull them in and keep them on top.
+            try {
+                JsonNode unreadResponse = fetchConversations(row, "unread", 0, Math.max(pageSize, 200));
+                items = mergeUnreadFirst(parseConversations(unreadResponse), items);
+            } catch (ApiException ex) {
+                // The main list still succeeds if the unread page is temporarily unavailable.
+            }
+        }
+        items = sortUnreadFirst(items);
+        return new CommunityMessagesDtos.CommunityConversationList(
+                items,
+                response.path("unread_count").asInt(0),
+                response.path("count").asInt(items.size()));
+    }
+
+    private JsonNode fetchConversations(
+            VkCommunityMessageConnectionEntity row, String vkFilter, int pageOffset, int pageSize) {
+        return vk.call(
                 token(row),
                 "messages.getConversations",
                 Map.of(
@@ -233,6 +258,9 @@ public class CommunityMessagesServiceImpl implements CommunityMessagesService {
                         "filter",
                         vkFilter),
                 rateKey(row));
+    }
+
+    private List<CommunityMessagesDtos.CommunityConversation> parseConversations(JsonNode response) {
         Map<Long, JsonNode> profiles = indexById(response.path("profiles"));
         Map<Long, JsonNode> groups = indexById(response.path("groups"));
         List<CommunityMessagesDtos.CommunityConversation> items = new ArrayList<>();
@@ -253,10 +281,31 @@ public class CommunityMessagesServiceImpl implements CommunityMessagesService {
                             .path("unread_count")
                             .asInt(item.path("unread_count").asInt(0))));
         }
-        return new CommunityMessagesDtos.CommunityConversationList(
-                items,
-                response.path("unread_count").asInt(0),
-                response.path("count").asInt(items.size()));
+        return items;
+    }
+
+    static List<CommunityMessagesDtos.CommunityConversation> mergeUnreadFirst(
+            List<CommunityMessagesDtos.CommunityConversation> unread,
+            List<CommunityMessagesDtos.CommunityConversation> latest) {
+        Map<Long, CommunityMessagesDtos.CommunityConversation> merged = new LinkedHashMap<>();
+        for (CommunityMessagesDtos.CommunityConversation item : unread) {
+            merged.put(item.peerId(), item);
+        }
+        for (CommunityMessagesDtos.CommunityConversation item : latest) {
+            merged.putIfAbsent(item.peerId(), item);
+        }
+        return new ArrayList<>(merged.values());
+    }
+
+    static List<CommunityMessagesDtos.CommunityConversation> sortUnreadFirst(
+            List<CommunityMessagesDtos.CommunityConversation> items) {
+        List<CommunityMessagesDtos.CommunityConversation> sorted = new ArrayList<>(items);
+        sorted.sort(Comparator.comparing((CommunityMessagesDtos.CommunityConversation item) -> item.unreadCount() > 0)
+                .reversed()
+                .thenComparing(
+                        CommunityMessagesDtos.CommunityConversation::lastMessageAt,
+                        Comparator.nullsLast(Comparator.reverseOrder())));
+        return sorted;
     }
 
     @Override
@@ -487,15 +536,30 @@ public class CommunityMessagesServiceImpl implements CommunityMessagesService {
                 return false;
             }
             String path = uri.getPath() == null ? "" : uri.getPath();
-            String expected = "/app/" + workspaceId + "/messages/callback";
-            if (!path.equals(expected) && !path.equals(expected + "/")) {
+            String messagesCallback = "/app/" + workspaceId + "/messages/callback";
+            String channelCallback = "/app/" + workspaceId + "/channels/connect/vk/callback";
+            boolean knownPath = path.equals(messagesCallback)
+                    || path.equals(messagesCallback + "/")
+                    || path.equals(channelCallback)
+                    || path.equals(channelCallback + "/")
+                    || path.equals("/channels/connect/vk/callback")
+                    || path.equals("/channels/connect/vk/callback/");
+            if (!knownPath && !matchesConfiguredRedirect(redirectUri)) {
                 return false;
+            }
+            if (matchesConfiguredRedirect(redirectUri)) {
+                return true;
             }
             URI app = URI.create(properties.appBaseUrl());
             return uri.getHost() != null && uri.getHost().equalsIgnoreCase(app.getHost());
         } catch (IllegalArgumentException ex) {
             return false;
         }
+    }
+
+    private boolean matchesConfiguredRedirect(String redirectUri) {
+        String configured = properties.vkRedirectUri();
+        return configured != null && !configured.isBlank() && configured.equals(redirectUri);
     }
 
     private static Map<Long, JsonNode> indexById(JsonNode array) {

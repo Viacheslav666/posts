@@ -21,6 +21,9 @@ public final class PublicationFailedEvent {
     private PublicationFailedEvent() {}
 
     public static String russianMessage(String network, String errorCode, String raw) {
+        if (VkWallPostGate.isCommunityWallDenial(raw)) {
+            return VkWallPostGate.COMMUNITY_WALL_MESSAGE;
+        }
         if (VkWallPostGate.isBlockMessage(raw)) {
             return VkWallPostGate.BLOCK_MESSAGE;
         }

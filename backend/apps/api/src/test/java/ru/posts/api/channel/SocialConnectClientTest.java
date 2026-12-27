@@ -284,6 +284,33 @@ class SocialConnectClientTest {
     }
 
     @Test
+    void listVkAdminTargetsKeepsEditorGroupsWhenAdminFlagsAreMissing() {
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/groups.get"))
+                .andExpect(
+                        request -> assertThat(request.getBody().toString()).contains("filter=admin%2Ceditor%2Cmoder"))
+                .andRespond(withSuccess(
+                        """
+                        {"response":{"count":1,"items":[{"id":77,"name":"Editor Club","screen_name":"editor_club"}]}}
+                        """,
+                        MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/users.get"))
+                .andRespond(withSuccess(
+                        "{\"response\":[{\"id\":9,\"first_name\":\"A\",\"last_name\":\"B\"}]}",
+                        MediaType.APPLICATION_JSON));
+        vkApiServer
+                .expect(requestTo(VK_API + "/method/users.get"))
+                .andRespond(withSuccess("{\"response\":[{\"id\":9}]}", MediaType.APPLICATION_JSON));
+
+        List<SocialConnectClient.RemoteChannel> targets = client.listVkAdminTargets("user-token", "vk-user:9");
+
+        vkApiServer.verify();
+        assertThat(targets.getFirst().externalId()).isEqualTo("-77");
+        assertThat(targets.getFirst().admin()).isTrue();
+    }
+
+    @Test
     void emulatorExchangeStillUsesClientSecret() {
         ChannelProperties emulatorProps = new ChannelProperties();
         emulatorProps.setSocialBaseUrl("http://emulator:8090");
@@ -373,6 +400,7 @@ class SocialConnectClientTest {
                     String body = request.getBody().toString();
                     assertThat(body).contains("count=1000");
                     assertThat(body).contains("offset=0");
+                    assertThat(body).contains("filter=admin%2Ceditor%2Cmoder");
                 })
                 .andRespond(withSuccess(vkGroupsPage(2500, 0, 1000), MediaType.APPLICATION_JSON));
         vkApiServer
