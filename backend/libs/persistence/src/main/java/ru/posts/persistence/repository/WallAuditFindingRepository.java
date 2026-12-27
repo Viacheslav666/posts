@@ -23,6 +23,8 @@ public interface WallAuditFindingRepository extends JpaRepository<WallAuditFindi
 
     long countByWorkspaceIdAndStatus(UUID workspaceId, String status);
 
+    List<WallAuditFindingEntity> findByWorkspaceIdAndStatus(UUID workspaceId, String status);
+
     @Query(
             """
             select f from WallAuditFindingEntity f

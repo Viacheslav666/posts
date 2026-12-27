@@ -59,6 +59,13 @@ public class WallAuditJobEntity extends BaseUuidEntity {
     @Column(name = "cursor_wall_offset", nullable = false)
     private int cursorWallOffset;
 
+    @Column(name = "posted_from")
+    private LocalDate postedFrom;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "checked_channel_ids", nullable = false, columnDefinition = "jsonb")
+    private List<String> checkedChannelIds = new ArrayList<>();
+
     @Column(name = "daily_counter_date")
     private LocalDate dailyCounterDate;
 
@@ -206,6 +213,22 @@ public class WallAuditJobEntity extends BaseUuidEntity {
 
     public void setCursorWallOffset(int cursorWallOffset) {
         this.cursorWallOffset = cursorWallOffset;
+    }
+
+    public LocalDate getPostedFrom() {
+        return postedFrom;
+    }
+
+    public void setPostedFrom(LocalDate postedFrom) {
+        this.postedFrom = postedFrom;
+    }
+
+    public List<String> getCheckedChannelIds() {
+        return checkedChannelIds;
+    }
+
+    public void setCheckedChannelIds(List<String> checkedChannelIds) {
+        this.checkedChannelIds = checkedChannelIds == null ? new ArrayList<>() : new ArrayList<>(checkedChannelIds);
     }
 
     public LocalDate getDailyCounterDate() {
