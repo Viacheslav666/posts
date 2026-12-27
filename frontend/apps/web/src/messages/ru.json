@@ -710,6 +710,10 @@
     "batch": "Пакетная загрузка",
     "collectionsCta": "Наборы страниц",
     "untitled": "Без названия",
+    "community": "Сообщество",
+    "columns": {
+      "post": "Пост"
+    },
     "selectAll": "Выбрать все на странице",
     "count": "{count} на странице",
     "backToList": "К списку постов",
@@ -819,7 +823,17 @@
       "rescheduleSuccess": "Время публикации обновлено",
       "rescheduleError": "Не удалось изменить время публикации",
       "cancel": "Отмена",
-      "scheduledAtInput": "Дата и время публикации"
+      "scheduledAtInput": "Дата и время публикации",
+      "media": "Вложения",
+      "mediaPhoto": "Фото",
+      "mediaVideo": "Видео",
+      "mediaDoc": "Документ",
+      "mediaAttachment": "Вложение",
+      "mediaExternal": "Внешняя ссылка",
+      "mediaFile": "Файл",
+      "mediaLoading": "Загрузка…",
+      "mediaUnavailable": "Файл недоступен",
+      "openPhoto": "Открыть фото {name}"
     },
     "batchHub": {
       "title": "Пакетная загрузка",
@@ -1199,6 +1213,9 @@
       "title": "Опции поста",
       "publishTitle": "Параметры публикации",
       "taskTitle": "Дополнительно",
+      "extraAttachments": "Дополнительные вложения и параметры",
+      "extraAttachmentsShow": "Показать",
+      "extraAttachmentsHide": "Скрыть",
       "titleField": "Название поста",
       "publishMode": "Режим публикации",
       "mode": {
@@ -2191,6 +2208,10 @@
         "days": "Дни недели",
         "hoursFrom": "С часа",
         "hoursTo": "До часа (24 = конец суток)",
+        "groupStagger": "Разброс между группами (мин)",
+        "groupStaggerMin": "От",
+        "groupStaggerMax": "До",
+        "groupStaggerHint": "Если граббер публикует в несколько групп, каждая следующая группа получает свою дату со случайной паузой в этом диапазоне. 0 в поле «до» публикует во все группы в одну минуту.",
         "day": {
           "1": "Пн",
           "2": "Вт",
@@ -2292,6 +2313,7 @@
         "attributionRequired": "Шаблон атрибуции обязателен",
         "responsibilityRequired": "Нужно подтвердить ответственность",
         "scheduleDaysRequired": "Выберите хотя бы один день",
+        "groupStaggerRange": "Разброс между группами: минимум не больше максимума",
 
         "userAttachmentsTooLong": "Не больше 4000 символов",
         "userAttachmentsNested": "Вложенные блоки [rand]/[keyTextEntry] не поддерживаются",

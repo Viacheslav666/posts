@@ -80,6 +80,8 @@ const ALL = [
   'posts.view',
   'posts.create',
   'posts.schedule',
+  'posts.bulk',
+  'channel_sets.view',
   'calendar.view',
   'analytics.view',
   'ord.view',
@@ -260,8 +262,8 @@ describe('AppSidebar', () => {
     expect(flyout).toBeInTheDocument();
     expect(screen.getByTestId('app-sidebar').contains(flyout)).toBe(false);
     expect(screen.getByTestId('nav-child-stories-create')).toBeInTheDocument();
-    expect(screen.getByTestId('nav-child-story-now')).toBeInTheDocument();
-    expect(screen.getByTestId('nav-child-story-schedule')).toBeInTheDocument();
+    expect(screen.queryByTestId('nav-child-story-now')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('nav-child-story-schedule')).not.toBeInTheDocument();
     expect(screen.getByTestId('nav-child-stories-all')).toBeInTheDocument();
     expect(screen.getByTestId('nav-child-stories-scheduled')).toBeInTheDocument();
     expect(screen.getByTestId('nav-child-stories-published')).toBeInTheDocument();
@@ -288,13 +290,21 @@ describe('AppSidebar', () => {
     expect(screen.getByTestId('nav-child-stories-drafts')).not.toHaveClass('bg-primary/10');
   });
 
-  it('highlights only the current wall-audit tools page', () => {
+  it('opens useful tools as a direct link without a submenu', async () => {
+    const user = userEvent.setup();
     pathname = '/app/ws/tools/wall-audit/findings';
     renderWithProviders(<AppSidebar workspaceId="ws" />);
-    expect(screen.getByTestId('nav-child-tools-wall-audit-findings')).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByTestId('nav-child-tools-wall-audit-findings')).toHaveClass('bg-primary/10');
-    expect(screen.getByTestId('nav-child-tools-wall-audit')).not.toHaveAttribute('aria-current');
-    expect(screen.getByTestId('nav-child-tools-wall-audit')).not.toHaveClass('bg-primary/10');
+    expect(screen.getByTestId('nav-item-tools')).toHaveAttribute('href', '/app/ws/tools');
+    expect(screen.queryByTestId('nav-chevron-tools')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('nav-accordion-tools')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('nav-child-tools-wall-audit-findings')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('nav-item-posts'));
+    expect(screen.queryByTestId('nav-child-posts-schedule')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('nav-item-channels'));
+    expect(screen.getByTestId('nav-child-channels-sets')).toHaveAttribute('href', '/app/ws/channels?tab=sets');
+    expect(screen.getByTestId('nav-child-channels-sets')).toHaveTextContent('Наборы');
+    await user.click(screen.getByTestId('nav-item-grabber'));
+    expect(screen.getByTestId('nav-child-grabber-sources')).toHaveTextContent('Создать граббер');
   });
 
   it('places the workspace switcher in the sidebar footer and keeps a compact icon when collapsed', async () => {

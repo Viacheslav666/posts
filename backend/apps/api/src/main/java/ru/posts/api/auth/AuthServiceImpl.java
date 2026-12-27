@@ -30,6 +30,7 @@ import ru.posts.api.web.dto.auth.AuthDtos;
 import ru.posts.api.web.dto.common.ApiEnums;
 import ru.posts.api.web.dto.common.CursorPage;
 import ru.posts.api.web.dto.user.UserDtos;
+import ru.posts.api.workspace.DefaultProjectEnsurer;
 import ru.posts.common.uuid.UuidV7;
 import ru.posts.persistence.entity.AuthTokenEntity;
 import ru.posts.persistence.entity.OauthLinkChallengeEntity;
@@ -96,6 +97,7 @@ public class AuthServiceImpl implements AuthService {
     private final AnnouncementRepository announcementRepository;
     private final ServiceAdminService serviceAdminService;
     private final AccountService accountService;
+    private final DefaultProjectEnsurer defaultProjectEnsurer;
 
     public AuthServiceImpl(
             UserRepository userRepository,
@@ -122,7 +124,8 @@ public class AuthServiceImpl implements AuthService {
             FeatureFlagResolver featureFlagResolver,
             AnnouncementRepository announcementRepository,
             ServiceAdminService serviceAdminService,
-            AccountService accountService) {
+            AccountService accountService,
+            DefaultProjectEnsurer defaultProjectEnsurer) {
         this.userRepository = userRepository;
         this.userIdentityRepository = userIdentityRepository;
         this.sessionRepository = sessionRepository;
@@ -148,6 +151,7 @@ public class AuthServiceImpl implements AuthService {
         this.announcementRepository = announcementRepository;
         this.serviceAdminService = serviceAdminService;
         this.accountService = accountService;
+        this.defaultProjectEnsurer = defaultProjectEnsurer;
     }
 
     @Override
@@ -664,6 +668,7 @@ public class AuthServiceImpl implements AuthService {
         member.setUserId(user.getId());
         member.setRole("owner");
         workspaceMemberRepository.save(member);
+        defaultProjectEnsurer.ensure(workspace.getId());
     }
 
     private void issueEmailVerification(UserEntity user) {

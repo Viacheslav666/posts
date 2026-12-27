@@ -25,6 +25,50 @@ describe('grabber config helpers', () => {
     expect(config.filters).toMatchObject({ max_age_days: 60 });
     expect(config.firstComment).toMatchObject({ pending_be23: false, enabled: false });
     expect(config.aiRewriteEnabled).toBe(false);
+    expect(config.schedule).toMatchObject({
+      group_stagger_min_minutes: 3,
+      group_stagger_max_minutes: 5,
+    });
+  });
+
+  it('round-trips the group stagger and treats a missing value as 3–5 minutes', () => {
+    const values = {
+      ...defaultFormValues('019a0000-chan-7000-8000-000000000001'),
+      name: 'Stagger',
+      sourceIdsText: '-100',
+      userResponsibilityAccepted: true,
+      groupStaggerMinMinutes: 0,
+      groupStaggerMaxMinutes: 0,
+    };
+    const config = buildGrabberConfig(values);
+    expect(config.schedule).toMatchObject({
+      group_stagger_min_minutes: 0,
+      group_stagger_max_minutes: 0,
+    });
+    const restored = formValuesFromRule({
+      id: 'r1',
+      name: values.name,
+      type: 'grabber',
+      targetChannelId: values.targetChannelId,
+      status: 'active',
+      userResponsibilityAcceptedAt: new Date().toISOString(),
+      config,
+      version: 1,
+    });
+    expect(restored.groupStaggerMinMinutes).toBe(0);
+    expect(restored.groupStaggerMaxMinutes).toBe(0);
+
+    const legacy = formValuesFromRule({
+      id: 'r2',
+      name: 'Legacy',
+      type: 'grabber',
+      targetChannelId: values.targetChannelId,
+      status: 'active',
+      config: { schedule: { enabled: false } as never },
+      version: 1,
+    });
+    expect(legacy.groupStaggerMinMinutes).toBe(3);
+    expect(legacy.groupStaggerMaxMinutes).toBe(5);
   });
 
   it('round-trips BE-27 filter/transform/schedule/limits fields without loss', () => {

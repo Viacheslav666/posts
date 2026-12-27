@@ -54,6 +54,7 @@ public class WorkspaceServiceImpl implements WorkspaceService {
     private final AuditLogRepository auditLogRepository;
     private final WorkspaceAccessService access;
     private final AuditRecorder auditRecorder;
+    private final DefaultProjectEnsurer defaultProjectEnsurer;
 
     public WorkspaceServiceImpl(
             WorkspaceRepository workspaceRepository,
@@ -64,7 +65,8 @@ public class WorkspaceServiceImpl implements WorkspaceService {
             UserRepository userRepository,
             AuditLogRepository auditLogRepository,
             WorkspaceAccessService access,
-            AuditRecorder auditRecorder) {
+            AuditRecorder auditRecorder,
+            DefaultProjectEnsurer defaultProjectEnsurer) {
         this.workspaceRepository = workspaceRepository;
         this.workspaceMemberRepository = workspaceMemberRepository;
         this.projectRepository = projectRepository;
@@ -74,6 +76,7 @@ public class WorkspaceServiceImpl implements WorkspaceService {
         this.auditLogRepository = auditLogRepository;
         this.access = access;
         this.auditRecorder = auditRecorder;
+        this.defaultProjectEnsurer = defaultProjectEnsurer;
     }
 
     @Override
@@ -125,6 +128,7 @@ public class WorkspaceServiceImpl implements WorkspaceService {
         member.setRole(RbacRole.owner.name());
         member.setCreatedAt(Instant.now());
         workspaceMemberRepository.save(member);
+        defaultProjectEnsurer.ensure(workspace.getId());
 
         auditRecorder.record(
                 workspace.getId(),

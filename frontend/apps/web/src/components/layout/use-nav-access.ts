@@ -25,6 +25,8 @@ export function useNavAccess(workspaceId: string): NavAccess {
   const postsView = useCan('posts.view', workspaceId);
   const postsCreate = useCan('posts.create', workspaceId);
   const postsSchedule = useCan('posts.schedule', workspaceId);
+  const postsBulk = useCan('posts.bulk', workspaceId);
+  const channelSetsView = useCan('channel_sets.view', workspaceId);
   const calendarView = useCan('calendar.view', workspaceId);
   const analyticsView = useCan('analytics.view', workspaceId);
   const ordView = useCan('ord.view', workspaceId);
@@ -50,6 +52,8 @@ export function useNavAccess(workspaceId: string): NavAccess {
       'posts.view': postsView,
       'posts.create': postsCreate,
       'posts.schedule': postsSchedule,
+      'posts.bulk': postsBulk,
+      'channel_sets.view': channelSetsView,
       'calendar.view': calendarView,
       'analytics.view': analyticsView,
       'ord.view': ordView,
@@ -85,6 +89,8 @@ export function useNavAccess(workspaceId: string): NavAccess {
     notifications,
     ordReports,
     ordView,
+    channelSetsView,
+    postsBulk,
     postsCreate,
     postsSchedule,
     postsView,

@@ -57,6 +57,14 @@ export function ChannelPicker({
     return [...map.entries()];
   }, [filtered]);
 
+  const selectedCount = useMemo(() => {
+    if (loading) {
+      return selectedIds.length;
+    }
+    const available = new Set(channels.map((channel) => channel.id));
+    return selectedIds.filter((id) => available.has(id)).length;
+  }, [channels, loading, selectedIds]);
+
   const toggle = (id: string) => {
     if (selectedIds.includes(id)) {
       onChange(selectedIds.filter((item) => item !== id));
@@ -72,8 +80,8 @@ export function ChannelPicker({
         <div className="flex items-center gap-2">
           <Badge variant="draft">
             {collapsed
-              ? t('collapsedCount', { count: selectedIds.length })
-              : t('selected', { count: selectedIds.length })}
+              ? t('collapsedCount', { count: selectedCount })
+              : t('selected', { count: selectedCount })}
           </Badge>
           <button
             type="button"

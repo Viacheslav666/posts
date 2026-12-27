@@ -20,7 +20,9 @@ import {
 } from '@posts/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ShieldOff, Users } from 'lucide-react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { useEffect, useState } from 'react';
 
 import { queryKeys } from '@/shared/api-client';
 import { useCan } from '@/shared/hooks/use-can';
@@ -150,6 +152,21 @@ export function TeamPage({ workspaceId, initialTab = 'members' }: TeamPageProps)
   const t = useTranslations('team');
   const tRoles = useTranslations('roles');
   const queryClient = useQueryClient();
+  const router = useRouter();
+  const pathname = usePathname() ?? `/app/${workspaceId}/team`;
+  const searchParams = useSearchParams();
+  const tabFromUrl = searchParams?.get('tab');
+  const urlTab = searchParams
+    ? tabFromUrl === 'invitations'
+      ? 'invitations'
+      : 'members'
+    : initialTab === 'invitations'
+      ? 'invitations'
+      : 'members';
+  const [tab, setTab] = useState(urlTab);
+  useEffect(() => {
+    setTab(urlTab);
+  }, [urlTab]);
 
   const canViewMembers = useCan('members.view', workspaceId);
   const canInvite = useCan('members.invite', workspaceId);
@@ -209,7 +226,20 @@ export function TeamPage({ workspaceId, initialTab = 'members' }: TeamPageProps)
         <p className="mt-1 text-sm text-muted-foreground">{t('description')}</p>
       </div>
 
-      <Tabs defaultValue={initialTab === 'invitations' ? 'invitations' : 'members'}>
+      <Tabs
+        value={tab}
+        onValueChange={(value) => {
+          setTab(value === 'invitations' ? 'invitations' : 'members');
+          const params = new URLSearchParams(searchParams?.toString() ?? '');
+          if (value === 'invitations') {
+            params.set('tab', 'invitations');
+          } else {
+            params.delete('tab');
+          }
+          const query = params.toString();
+          router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+        }}
+      >
         <TabsList>
           <TabsTrigger value="members">{t('tabs.members')}</TabsTrigger>
           <TabsTrigger value="invitations">{t('tabs.invitations')}</TabsTrigger>

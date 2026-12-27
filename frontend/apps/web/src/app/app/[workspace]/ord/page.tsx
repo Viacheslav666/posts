@@ -1,3 +1,5 @@
+import { Suspense } from 'react';
+
 import { OrdSettingsPanel } from '@/features/ord/components/ord-settings-panel';
 
 type OrdSettingsPageProps = {
@@ -13,5 +15,9 @@ export default async function OrdSettingsPage({ params, searchParams }: OrdSetti
   const raw = query.tab;
   const value = Array.isArray(raw) ? raw[0] : raw;
   const tab = TABS.find((item) => item === value) ?? 'connection';
-  return <OrdSettingsPanel workspaceId={workspace} initialTab={tab} />;
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Загрузка…</div>}>
+      <OrdSettingsPanel workspaceId={workspace} initialTab={tab} />
+    </Suspense>
+  );
 }

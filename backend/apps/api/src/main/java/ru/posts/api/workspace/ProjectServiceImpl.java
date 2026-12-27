@@ -37,24 +37,27 @@ public class ProjectServiceImpl implements ProjectService {
     private final WorkspaceMemberRepository workspaceMemberRepository;
     private final WorkspaceAccessService access;
     private final AuditRecorder auditRecorder;
+    private final DefaultProjectEnsurer defaultProjectEnsurer;
 
     public ProjectServiceImpl(
             ProjectRepository projectRepository,
             ProjectMemberRepository projectMemberRepository,
             WorkspaceMemberRepository workspaceMemberRepository,
             WorkspaceAccessService access,
-            AuditRecorder auditRecorder) {
+            AuditRecorder auditRecorder,
+            DefaultProjectEnsurer defaultProjectEnsurer) {
         this.projectRepository = projectRepository;
         this.projectMemberRepository = projectMemberRepository;
         this.workspaceMemberRepository = workspaceMemberRepository;
         this.access = access;
         this.auditRecorder = auditRecorder;
+        this.defaultProjectEnsurer = defaultProjectEnsurer;
     }
 
     @Override
-    @Transactional(readOnly = true)
     public CursorPage.ProjectPage list(UUID userId, UUID workspaceId, CursorPage.Params page) {
         WorkspaceMembership membership = access.requirePermission(workspaceId, userId, "projects.view");
+        defaultProjectEnsurer.ensure(workspaceId);
         List<ProjectEntity> projects = projectRepository.findByWorkspaceIdAndDeletedAtIsNull(workspaceId).stream()
                 .sorted(Comparator.comparing(ProjectEntity::getId).reversed())
                 .toList();

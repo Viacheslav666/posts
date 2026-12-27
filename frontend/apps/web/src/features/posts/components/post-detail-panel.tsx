@@ -31,6 +31,7 @@ import {
 } from '../api/posts-api';
 import { isRetryablePublication } from '../model/status';
 import { useWorkspaceChannels } from '@/features/channels/hooks/use-workspace-channels';
+import { PostDetailMedia } from './post-detail-media';
 import { ScheduledPostActions } from './scheduled-post-actions';
 
 type PostDetailPanelProps = {
@@ -151,6 +152,7 @@ export function PostDetailPanel({ workspaceId, postId }: PostDetailPanelProps) {
             {post.baseContent.text}
           </p>
         ) : null}
+        <PostDetailMedia workspaceId={workspaceId} post={post} />
         <AdMarkingSlot
           enabled={adMarking.enabled}
           erid={adMarking.erid}

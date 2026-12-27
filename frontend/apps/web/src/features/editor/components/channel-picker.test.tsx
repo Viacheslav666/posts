@@ -41,4 +41,13 @@ describe('ChannelPicker', () => {
     expect(screen.getByText('Новости')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Свернуть список' })).toBeInTheDocument();
   });
+
+  it('counts only communities that exist in the picker', () => {
+    renderWithProviders(
+      <ChannelPicker channels={channels} selectedIds={['missing-id']} onChange={vi.fn()} />,
+    );
+    expect(screen.getByText('Выбрано: 0')).toBeInTheDocument();
+    const boxes = screen.getByLabelText('Сообщества').querySelectorAll('input[type="checkbox"]');
+    expect([...boxes].some((box) => (box as HTMLInputElement).checked)).toBe(false);
+  });
 });

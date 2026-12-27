@@ -92,13 +92,35 @@ function createInitialState(): PostStoreState {
       updatedAt: now,
       channelIds: [CHANNEL_IDS.vkNews, CHANNEL_IDS.tgNews],
       networks: ['vk', 'tg'],
-      baseContent: { text: 'Доброе утро! Новости бренда за сутки.' },
+      baseContent: {
+        text: 'Доброе утро! Новости бренда за сутки.',
+        mediaIds: [
+          '019a0000-00m0-7000-8000-000000000001',
+          '019a0000-00m0-7000-8000-000000000002',
+        ],
+        stringAttachments: [
+          'https://cdn.example.com/digest-extra.jpg',
+          'https://cdn.example.com/digest-clip.mp4',
+          'photo-1_2',
+        ],
+      },
       variants: [
         {
           id: '019a0000-nvar-7000-8000-000000000001',
           channelId: CHANNEL_IDS.vkNews,
           network: 'vk',
-          content: { text: 'Доброе утро! Новости бренда за сутки.' },
+          content: {
+            text: 'Доброе утро! Новости бренда за сутки.',
+            mediaIds: [
+              '019a0000-00m0-7000-8000-000000000001',
+              '019a0000-00m0-7000-8000-000000000002',
+            ],
+            stringAttachments: [
+              'https://cdn.example.com/digest-extra.jpg',
+              'https://cdn.example.com/digest-clip.mp4',
+              'photo-1_2',
+            ],
+          },
         },
         {
           id: '019a0000-nvar-7000-8000-000000000002',
@@ -899,8 +921,17 @@ export function applyPublicationUpdate(
 
 export function toApiPost(post: StoredPost): Post {
   const { channelIds: _c, networks: _n, adPayload: _payload, ...rest } = post;
+  const variants =
+    post.variants && post.variants.length > 0
+      ? post.variants
+      : post.channelIds.map((channelId) => ({
+          channelId,
+          network: CHANNEL_NETWORK[channelId] ?? 'vk',
+          content: post.baseContent,
+        }));
   return {
     ...rest,
+    variants,
     contentKind: post.contentKind ?? 'post',
     story: post.story,
     ...(post.adMarking ? { adMarking: post.adMarking } : {}),

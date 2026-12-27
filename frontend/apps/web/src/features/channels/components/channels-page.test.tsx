@@ -17,6 +17,8 @@ vi.mock('@/shared/hooks/use-can', () => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
   useParams: () => ({ workspace: PERSONAL_WORKSPACE_ID }),
+  usePathname: () => `/app/${PERSONAL_WORKSPACE_ID}/channels`,
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 import { ChannelsPage } from './channels-page';

@@ -146,6 +146,10 @@ public final class GrabberConfigSupport {
         schedule.putIfAbsent("days_of_week", List.of(1, 2, 3, 4, 5, 6, 7));
         schedule.putIfAbsent("hours_from", 0);
         schedule.putIfAbsent("hours_to", 24);
+        schedule.putIfAbsent(
+                "group_stagger_min_minutes", ru.posts.grabber.schedule.GroupStaggerSchedule.DEFAULT_MIN_MINUTES);
+        schedule.putIfAbsent(
+                "group_stagger_max_minutes", ru.posts.grabber.schedule.GroupStaggerSchedule.DEFAULT_MAX_MINUTES);
         config.put("schedule", schedule);
 
         Map<String, Object> firstComment = map(config.get("first_comment"));
@@ -541,6 +545,34 @@ public final class GrabberConfigSupport {
                 throw new IllegalArgumentException("Первый комментарий включён, но текст пустой.");
             }
         }
+        Map<String, Object> schedule = schedule(config);
+        int staggerMin = staggerMinutes(schedule.get("group_stagger_min_minutes"), "минимум");
+        int staggerMax = staggerMinutes(schedule.get("group_stagger_max_minutes"), "максимум");
+        if (staggerMax > 0 && staggerMin > staggerMax) {
+            throw new IllegalArgumentException("Разброс между группами: минимум не может быть больше максимума.");
+        }
+    }
+
+    private static int staggerMinutes(Object raw, String label) {
+        if (raw == null) {
+            return 0;
+        }
+        int value;
+        if (raw instanceof Number n) {
+            value = n.intValue();
+        } else {
+            try {
+                value = Integer.parseInt(raw.toString().trim());
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("Разброс между группами: " + label + " должен быть числом минут.");
+            }
+        }
+        if (value < 0 || value > ru.posts.grabber.schedule.GroupStaggerSchedule.MAX_MINUTES) {
+            throw new IllegalArgumentException("Разброс между группами: " + label + " от 0 до "
+                    + ru.posts.grabber.schedule.GroupStaggerSchedule.MAX_MINUTES
+                    + " минут.");
+        }
+        return value;
     }
 
     /** The client cannot set the neural price. The charge is {@code posts.grabber.ai.cost-kopecks}. */

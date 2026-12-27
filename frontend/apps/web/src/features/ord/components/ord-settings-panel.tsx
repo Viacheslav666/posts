@@ -2,7 +2,9 @@
 
 import { EmptyState, Tabs, TabsContent, TabsList, TabsTrigger } from '@posts/ui';
 import { ShieldOff } from 'lucide-react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { useEffect, useState } from 'react';
 
 import { useCan } from '@/shared/hooks/use-can';
 
@@ -19,9 +21,25 @@ type OrdSettingsPanelProps = {
   initialTab?: OrdTab;
 };
 
+const ORD_TABS: OrdTab[] = ['connection', 'contractors', 'contracts', 'registry', 'reports'];
+
+function parseOrdTab(value: string | null | undefined, fallback: OrdTab): OrdTab {
+  return ORD_TABS.find((item) => item === value) ?? fallback;
+}
+
 export function OrdSettingsPanel({ workspaceId, initialTab = 'connection' }: OrdSettingsPanelProps) {
   const t = useTranslations('ord');
   const canView = useCan('ord.view', workspaceId);
+  const router = useRouter();
+  const pathname = usePathname() ?? `/app/${workspaceId}/ord`;
+  const searchParams = useSearchParams();
+  const urlTab = searchParams
+    ? parseOrdTab(searchParams.get('tab'), 'connection')
+    : initialTab;
+  const [tab, setTab] = useState<OrdTab>(urlTab);
+  useEffect(() => {
+    setTab(urlTab);
+  }, [urlTab]);
 
   if (!canView) {
     return (
@@ -43,7 +61,21 @@ export function OrdSettingsPanel({ workspaceId, initialTab = 'connection' }: Ord
         <p className="mt-1 text-sm text-muted-foreground">{t('description')}</p>
       </div>
 
-      <Tabs defaultValue={initialTab}>
+      <Tabs
+        value={tab}
+        onValueChange={(value) => {
+          const next = parseOrdTab(value, 'connection');
+          setTab(next);
+          const params = new URLSearchParams(searchParams?.toString() ?? '');
+          if (next === 'connection') {
+            params.delete('tab');
+          } else {
+            params.set('tab', next);
+          }
+          const query = params.toString();
+          router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+        }}
+      >
         <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1">
           <TabsTrigger value="connection">{t('tabs.connection')}</TabsTrigger>
           <TabsTrigger value="contractors">{t('tabs.contractors')}</TabsTrigger>

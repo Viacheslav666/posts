@@ -697,6 +697,147 @@ class PostsApiIntegrationTest {
                 .andExpect(jsonPath("$.items").isEmpty());
     }
 
+    @Test
+    @DisplayName("multi-group schedule and publish-now stagger each group by 3–5 minutes")
+    void multiGroupPostsStaggerAcrossChannels() throws Exception {
+        String token = registerVerifyLogin("posts-stagger-" + UUID.randomUUID() + "@example.com", "Owner Stagger");
+        UUID workspaceId = firstWorkspaceId(token);
+        ChannelEntity first = seedChannel(workspaceId, "vk");
+        ChannelEntity second = seedChannel(workspaceId, "vk");
+        ChannelEntity third = seedChannel(workspaceId, "vk");
+        Instant scheduledAt = Instant.now().plus(3, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
+
+        JsonNode created = readJson(mockMvc.perform(post("/api/v1/posts")
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "workspaceId",
+                                workspaceId.toString(),
+                                "title",
+                                "Stagger schedule",
+                                "baseContent",
+                                Map.of("text", "В три группы", "mediaIds", List.of()),
+                                "scheduledAt",
+                                scheduledAt.toString(),
+                                "variants",
+                                List.of(
+                                        variant(first, "В три группы"),
+                                        variant(second, "В три группы"),
+                                        variant(third, "В три группы"))))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("scheduled"))
+                .andReturn());
+
+        List<PostEntity> scheduled = postsTitled(workspaceId, "Stagger schedule");
+        assertThat(scheduled).hasSize(3);
+        assertThat(scheduled)
+                .allMatch(
+                        post -> postVariantRepository.findByPostId(post.getId()).size() == 1);
+        assertStaggered(scheduled, scheduledAt);
+        assertThat(UUID.fromString(created.get("id").asText()))
+                .isIn(scheduled.stream().map(PostEntity::getId).toList());
+
+        Instant beforeNow = Instant.now();
+        mockMvc.perform(post("/api/v1/posts")
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "workspaceId",
+                                workspaceId.toString(),
+                                "title",
+                                "Stagger now",
+                                "baseContent",
+                                Map.of("text", "Сейчас в группы", "mediaIds", List.of()),
+                                "scheduledAt",
+                                beforeNow.toString(),
+                                "variants",
+                                List.of(variant(first, "Сейчас в группы"), variant(second, "Сейчас в группы"))))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("scheduled"));
+        List<PostEntity> immediate = postsTitled(workspaceId, "Stagger now");
+        assertThat(immediate).hasSize(2);
+        List<Instant> nowTimes =
+                immediate.stream().map(PostEntity::getScheduledAt).sorted().toList();
+        assertThat(nowTimes.getFirst()).isAfterOrEqualTo(beforeNow.minusSeconds(5));
+        assertThat(nowTimes.getFirst()).isBefore(beforeNow.plus(2, ChronoUnit.MINUTES));
+        assertThat(Duration.between(nowTimes.get(0), nowTimes.get(1)).toMinutes())
+                .isBetween(3L, 5L);
+
+        PostEntity legacy = new PostEntity();
+        legacy.setId(UuidV7.generate());
+        legacy.setWorkspaceId(workspaceId);
+        legacy.setTitle("Stagger publish now");
+        legacy.setBaseContent(Map.of("text", "legacy"));
+        legacy.setStatus("scheduled");
+        legacy.setScheduledAt(Instant.now().plus(5, ChronoUnit.HOURS));
+        legacy.setTimezone("Europe/Moscow");
+        legacy.setSourceType("manual");
+        legacy.setCreatedAt(Instant.now());
+        legacy.setUpdatedAt(Instant.now());
+        postRepository.saveAndFlush(legacy);
+        saveVariant(legacy.getId(), first);
+        saveVariant(legacy.getId(), second);
+        PostEntity storedLegacy = postRepository.findById(legacy.getId()).orElseThrow();
+        Instant beforePublish = Instant.now();
+        mockMvc.perform(post("/api/v1/posts/" + legacy.getId() + "/publish-now")
+                        .with(csrf())
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("version", storedLegacy.getVersion()))))
+                .andExpect(status().isOk());
+        List<PostEntity> afterNow = postsTitled(workspaceId, "Stagger publish now");
+        assertThat(afterNow).hasSize(2);
+        List<Instant> publishTimes =
+                afterNow.stream().map(PostEntity::getScheduledAt).sorted().toList();
+        assertThat(publishTimes.getFirst()).isAfterOrEqualTo(beforePublish.minusSeconds(5));
+        assertThat(publishTimes.getFirst()).isBefore(beforePublish.plus(2, ChronoUnit.MINUTES));
+        assertThat(Duration.between(publishTimes.get(0), publishTimes.get(1)).toMinutes())
+                .isBetween(3L, 5L);
+    }
+
+    private void saveVariant(UUID postId, ChannelEntity channel) {
+        PostVariantEntity variant = new PostVariantEntity();
+        variant.setId(UuidV7.generate());
+        variant.setPostId(postId);
+        variant.setChannelId(channel.getId());
+        variant.setNetwork(channel.getNetwork());
+        variant.setContent(Map.of("text", "legacy"));
+        variant.setCreatedAt(Instant.now());
+        variant.setUpdatedAt(Instant.now());
+        postVariantRepository.save(variant);
+    }
+
+    private static Map<String, Object> variant(ChannelEntity channel, String text) {
+        return Map.of("channelId", channel.getId().toString(), "network", "vk", "content", Map.of("text", text));
+    }
+
+    private List<PostEntity> postsTitled(UUID workspaceId, String title) {
+        return postRepository.findAll().stream()
+                .filter(post -> workspaceId.equals(post.getWorkspaceId()) && title.equals(post.getTitle()))
+                .toList();
+    }
+
+    private void assertStaggered(List<PostEntity> posts, Instant base) {
+        List<Instant> times =
+                posts.stream().map(PostEntity::getScheduledAt).sorted().toList();
+        assertThat(times.getFirst()).isEqualTo(base);
+        for (int i = 1; i < times.size(); i++) {
+            long gap = Duration.between(times.get(i - 1), times.get(i)).toMinutes();
+            assertThat(gap).isBetween(3L, 5L);
+            Instant slot = times.get(i);
+            UUID postId = posts.stream()
+                    .filter(post -> slot.equals(post.getScheduledAt()))
+                    .findFirst()
+                    .orElseThrow()
+                    .getId();
+            assertThat(publicationRepository.findByPostId(postId))
+                    .extracting(PublicationEntity::getRunAt)
+                    .containsExactly(times.get(i));
+        }
+    }
+
     private JsonNode createScheduledPost(
             String token, UUID workspaceId, ChannelEntity channel, String title, Instant scheduledAt) throws Exception {
         return readJson(mockMvc.perform(post("/api/v1/posts")

@@ -3,10 +3,15 @@ package ru.posts.grabber.publish;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
@@ -20,7 +25,9 @@ import ru.posts.grabber.config.GrabberProperties;
 import ru.posts.grabber.fetch.SourceNames;
 import ru.posts.grabber.media.GrabberMediaResolver;
 import ru.posts.grabber.notify.GrabberSettingReporter;
+import ru.posts.grabber.schedule.GroupStaggerSchedule;
 import ru.posts.grabber.ssrf.UrlRedactor;
+import ru.posts.grabber.target.GrabberModeMatrix;
 import ru.posts.grabber.target.GrabberPublishSchedule;
 import ru.posts.grabber.target.GrabberRepostObject;
 import ru.posts.grabber.target.GrabberTargetMode;
@@ -62,6 +69,7 @@ public class GrabberPostFactory {
     private final GrabberSettingReporter settingReporter;
     private final GrabberProperties grabberProperties;
     private final TransactionTemplate tx;
+    private Random staggerRandom = ThreadLocalRandom.current();
 
     public GrabberPostFactory(
             PostRepository postRepository,
@@ -184,18 +192,42 @@ public class GrabberPostFactory {
             }
         }
         Instant scheduledAt = plan.pipelineRunAt();
+        boolean draftEarly =
+                GrabberConfigSupport.PUBLISH_MODE_DRAFT.equals(GrabberConfigSupport.publishMode(rule.getConfig()));
+        boolean stagger = !draftEarly && channels.size() > 1 && GroupStaggerSchedule.enabled(rule.getConfig());
+        List<ChannelEntity> ordered = orderChannels(channels, targetIds);
+        if (stagger) {
+            ordered = new ArrayList<>(ordered);
+            Collections.shuffle(ordered, staggerRandom);
+        }
+        Instant staggerBase =
+                plan.vkPublishDateEpoch() == null ? scheduledAt : Instant.ofEpochSecond(plan.vkPublishDateEpoch());
+        List<Instant> slotTimes = stagger
+                ? GroupStaggerSchedule.times(rule.getConfig(), staggerBase, ordered.size(), staggerRandom)
+                : Collections.nCopies(ordered.size(), scheduledAt);
+        if (stagger && plan.vkPublishDateEpoch() != null) {
+            Instant horizon = now.plus(GrabberModeMatrix.POSTPONED_HORIZON_DAYS, ChronoUnit.DAYS);
+            if (slotTimes.stream().anyMatch(slot -> slot.isAfter(horizon))) {
+                return failValidation(item, "postponed_horizon");
+            }
+        }
+        Instant latestSlot = slotTimes.stream().max(Instant::compareTo).orElse(scheduledAt);
         ensurePublicationPartition(scheduledAt);
+        if (latestSlot.isAfter(scheduledAt)) {
+            ensurePublicationPartition(latestSlot);
+        }
+        final List<ChannelEntity> destinations = ordered;
 
         Map<UUID, GrabberMediaResolver.Resolution> resolved = new LinkedHashMap<>();
-        for (ChannelEntity destination : channels) {
-            var media = !"active".equals(destination.getStatus()) && channels.size() > 1
+        for (ChannelEntity destination : destinations) {
+            var media = !"active".equals(destination.getStatus()) && destinations.size() > 1
                     ? GrabberMediaResolver.Resolution.failed(
                             "channel_unavailable", "channel_unavailable", "Group unavailable")
                     : GrabberTargetMode.isRepost(targetMode)
                             ? GrabberMediaResolver.Resolution.ok(List.of(), false)
                             : mediaResolver.resolve(rule, destination, transformed.attachments(), transformed.text());
             if (media.failed()
-                    && (channels.size() == 1
+                    && (destinations.size() == 1
                             || GrabberConfigSupport.PUBLISH_MODE_DRAFT.equals(
                                     GrabberConfigSupport.publishMode(rule.getConfig())))) {
                 return tx.execute(status -> failLocked(rule, item, media));
@@ -208,7 +240,7 @@ public class GrabberPostFactory {
         return tx.execute(status -> persistPublished(
                 rule,
                 item,
-                channels,
+                destinations,
                 actor,
                 overrideText,
                 finalTextLocked,
@@ -218,7 +250,9 @@ public class GrabberPostFactory {
                 scheduledAt,
                 targetMode,
                 repostObjectLocked,
-                plan));
+                plan,
+                slotTimes,
+                stagger));
     }
 
     private PublishResult failValidation(GrabberItemEntity item, String skipReason) {
@@ -249,7 +283,9 @@ public class GrabberPostFactory {
             Instant scheduledAt,
             String targetMode,
             String repostObject,
-            GrabberPublishSchedule.Plan plan) {
+            GrabberPublishSchedule.Plan plan,
+            List<Instant> slotTimes,
+            boolean stagger) {
         GrabberItemEntity item = lockItem(passed);
         if (item.getPostId() != null) {
             return alreadyPublished(item, passed);
@@ -278,7 +314,158 @@ public class GrabberPostFactory {
             item.setContentText(overrideText);
         }
         Instant now = Instant.now();
+        boolean allFailed = resolved.values().stream().allMatch(GrabberMediaResolver.Resolution::failed);
+        String sourceType = "rss".equals(rule.getType()) ? "rss" : "grabber";
+        List<UUID> publications = new ArrayList<>();
+        UUID firstPostId = null;
+        boolean multiTarget = channels.size() > 1;
 
+        int groups = stagger ? channels.size() : 1;
+        for (int index = 0; index < groups; index++) {
+            List<ChannelEntity> postChannels = stagger ? List.of(channels.get(index)) : channels;
+            Instant slotAt = stagger ? slotTimes.get(index) : scheduledAt;
+            Instant visibleAt =
+                    stagger && plan.vkPublishDateEpoch() != null ? slotAt : (stagger ? slotAt : scheduledAt);
+            Instant runAt = plan.vkPublishDateEpoch() != null ? scheduledAt : visibleAt;
+            Long vkPublishDate = plan.vkPublishDateEpoch() == null
+                    ? null
+                    : (stagger ? slotAt.getEpochSecond() : plan.vkPublishDateEpoch());
+
+            PostEntity post = newPost(
+                    rule,
+                    item,
+                    actor,
+                    finalText,
+                    postChannels,
+                    resolved,
+                    repostObject,
+                    draft,
+                    visibleAt,
+                    sourceType,
+                    now);
+            postRepository.save(post);
+            if (firstPostId == null) {
+                firstPostId = post.getId();
+            }
+
+            GrabberPublishOptions.Built built = GrabberPublishOptions.build(
+                    rule.getConfig(),
+                    macroCtx,
+                    runAt,
+                    grabberProperties.getActionButton().isEnabled());
+            if (index == 0) {
+                for (GrabberPublishOptions.Notice notice : built.notices()) {
+                    settingReporter.reportUserNotice(actor, rule, notice.setting(), notice.code(), notice.message());
+                }
+            }
+            for (ChannelEntity channel : postChannels) {
+                var media = resolved.get(channel.getId());
+                var stringAttachments = media.attachments();
+                boolean carousel = media.carousel();
+                Map<String, Object> options = new LinkedHashMap<>(built.options());
+                options.remove("primaryAttachmentsMode");
+                if (carousel) {
+                    options.put("primaryAttachmentsMode", "carousel");
+                }
+                options.put("grabberTargetMode", targetMode);
+                if (repostObject != null) {
+                    Map<String, Object> repost = new LinkedHashMap<>();
+                    repost.put("object", repostObject);
+                    repost.put("message", finalText == null ? "" : finalText);
+                    options.put("repost", repost);
+                }
+                if (vkPublishDate != null) {
+                    options.put("vkPublishDate", vkPublishDate);
+                }
+
+                PostVariantEntity variant = new PostVariantEntity();
+                variant.setId(UuidV7.generate());
+                variant.setPostId(post.getId());
+                variant.setChannelId(channel.getId());
+                variant.setNetwork(channel.getNetwork());
+                Map<String, Object> variantContent = new LinkedHashMap<>();
+                variantContent.put("text", finalText == null ? "" : finalText);
+                variantContent.put("mediaIds", List.of());
+                if (!stringAttachments.isEmpty()) {
+                    variantContent.put("stringAttachments", stringAttachments);
+                }
+                variant.setContent(variantContent);
+                variant.setOptions(options);
+                variant.setCreatedAt(now);
+                variant.setUpdatedAt(now);
+                postVariantRepository.save(variant);
+
+                if (draft) continue;
+                PublicationEntity pub = new PublicationEntity();
+                pub.setId(UuidV7.generate());
+                pub.setWorkspaceId(rule.getWorkspaceId());
+                pub.setPostId(post.getId());
+                pub.setVariantId(variant.getId());
+                pub.setChannelId(channel.getId());
+                pub.setNetwork(channel.getNetwork());
+                pub.setRunAt(runAt);
+                pub.setIdempotencyKey(
+                        multiTarget
+                                ? "grabber:" + item.getId() + ":" + channel.getId()
+                                : "grabber-item:" + item.getId());
+                pub.setState("pending");
+                pub.setCreatedAt(now);
+                if (media.failed()) {
+                    pub.setState("failed_permanent");
+                    pub.setErrorCode(media.failureCode());
+                    boolean unavailable = "channel_unavailable".equals(media.failureReason());
+                    boolean incomplete = !unavailable || (repostObject == null && !transformedAttachmentsEmpty);
+                    if (incomplete) {
+                        pub.setMeta(Map.of("grabber_media_incomplete", true));
+                        pub.setErrorCode("grabber_media_incomplete");
+                    }
+                    pub.setErrorMessage(
+                            unavailable
+                                    ? incomplete
+                                            ? "Нет доступа к группе. После восстановления подготовьте пост с вложениями заново."
+                                            : "Восстановите доступ к группе и повторите отправку."
+                                    : "Не удалось подготовить вложения. Подготовьте пост заново перед отправкой.");
+                }
+                publicationRepository.save(pub);
+                publications.add(pub.getId());
+            }
+            if (!draft && !"failed".equals(post.getStatus())) {
+                OutboxEntity outbox = new OutboxEntity();
+                outbox.setAggregate("post");
+                outbox.setAggregateId(post.getId());
+                outbox.setEventType("post.scheduled");
+                outbox.setPayload(Map.of(
+                        "workspaceId", rule.getWorkspaceId().toString(),
+                        "postId", post.getId().toString(),
+                        "sourceType", sourceType,
+                        "itemId", item.getId().toString(),
+                        "status", post.getStatus()));
+                outbox.setCreatedAt(now);
+                outboxRepository.save(outbox);
+            }
+        }
+
+        item.setPostId(firstPostId);
+        item.setPublicationIds(publications.toArray(UUID[]::new));
+        item.setStatus(draft ? "approved" : allFailed ? "publish_failed" : "scheduled");
+        item.setUpdatedAt(now);
+        itemRepository.save(item);
+        copyPublishState(item, passed);
+        return new PublishResult(firstPostId, List.copyOf(publications), false);
+    }
+
+    private PostEntity newPost(
+            AutomationRuleEntity rule,
+            GrabberItemEntity item,
+            UUID actor,
+            String finalText,
+            List<ChannelEntity> postChannels,
+            Map<UUID, GrabberMediaResolver.Resolution> resolved,
+            String repostObject,
+            boolean draft,
+            Instant scheduledAt,
+            String sourceType,
+            Instant now) {
         PostEntity post = new PostEntity();
         post.setId(UuidV7.generate());
         post.setWorkspaceId(rule.getWorkspaceId());
@@ -288,8 +475,9 @@ public class GrabberPostFactory {
         Map<String, Object> baseContent = new LinkedHashMap<>();
         baseContent.put("text", finalText == null ? "" : finalText);
         baseContent.put("mediaIds", List.of());
-        List<String> sharedAttachments =
-                channels.size() == 1 ? resolved.values().iterator().next().attachments() : List.of();
+        List<String> sharedAttachments = postChannels.size() == 1
+                ? resolved.get(postChannels.getFirst().getId()).attachments()
+                : List.of();
         if (!sharedAttachments.isEmpty()) {
             baseContent.put("stringAttachments", sharedAttachments);
         }
@@ -301,11 +489,11 @@ public class GrabberPostFactory {
             baseContent.put("repost", repost);
         }
         post.setBaseContent(baseContent);
-        boolean allFailed = resolved.values().stream().allMatch(GrabberMediaResolver.Resolution::failed);
-        post.setStatus(draft ? "draft" : allFailed ? "failed" : "scheduled");
+        boolean postFailed = postChannels.stream()
+                .allMatch(channel -> resolved.get(channel.getId()).failed());
+        post.setStatus(draft ? "draft" : postFailed ? "failed" : "scheduled");
         post.setScheduledAt(draft ? null : scheduledAt);
         post.setContentKind("post");
-        String sourceType = "rss".equals(rule.getType()) ? "rss" : "grabber";
         post.setSourceType(sourceType);
         Map<String, Object> sourceRef = new LinkedHashMap<>();
         sourceRef.put("ruleId", rule.getId().toString());
@@ -320,111 +508,26 @@ public class GrabberPostFactory {
         post.setTimezone(GrabberConfigSupport.scheduleTimezone(rule.getConfig()));
         post.setCreatedAt(now);
         post.setUpdatedAt(now);
-        postRepository.save(post);
+        return post;
+    }
 
-        GrabberPublishOptions.Built built = GrabberPublishOptions.build(
-                rule.getConfig(),
-                macroCtx,
-                scheduledAt,
-                grabberProperties.getActionButton().isEnabled());
-        for (GrabberPublishOptions.Notice notice : built.notices()) {
-            settingReporter.reportUserNotice(actor, rule, notice.setting(), notice.code(), notice.message());
-        }
-        List<UUID> publications = new java.util.ArrayList<>();
+    private static List<ChannelEntity> orderChannels(List<ChannelEntity> channels, List<UUID> targetIds) {
+        Map<UUID, ChannelEntity> byId = new LinkedHashMap<>();
         for (ChannelEntity channel : channels) {
-            var media = resolved.get(channel.getId());
-            var stringAttachments = media.attachments();
-            boolean carousel = media.carousel();
-            Map<String, Object> options = new LinkedHashMap<>(built.options());
-            options.remove("primaryAttachmentsMode");
-            if (carousel) {
-                options.put("primaryAttachmentsMode", "carousel");
-            }
-            options.put("grabberTargetMode", targetMode);
-            if (repostObject != null) {
-                Map<String, Object> repost = new LinkedHashMap<>();
-                repost.put("object", repostObject);
-                repost.put("message", finalText == null ? "" : finalText);
-                options.put("repost", repost);
-            }
-            if (plan.vkPublishDateEpoch() != null) {
-                options.put("vkPublishDate", plan.vkPublishDateEpoch());
-            }
-
-            PostVariantEntity variant = new PostVariantEntity();
-            variant.setId(UuidV7.generate());
-            variant.setPostId(post.getId());
-            variant.setChannelId(channel.getId());
-            variant.setNetwork(channel.getNetwork());
-            Map<String, Object> variantContent = new LinkedHashMap<>();
-            variantContent.put("text", finalText == null ? "" : finalText);
-            variantContent.put("mediaIds", List.of());
-            if (!stringAttachments.isEmpty()) {
-                variantContent.put("stringAttachments", stringAttachments);
-            }
-            variant.setContent(variantContent);
-            variant.setOptions(options);
-            variant.setCreatedAt(now);
-            variant.setUpdatedAt(now);
-            postVariantRepository.save(variant);
-
-            if (draft) continue;
-            PublicationEntity pub = new PublicationEntity();
-            pub.setId(UuidV7.generate());
-            pub.setWorkspaceId(rule.getWorkspaceId());
-            pub.setPostId(post.getId());
-            pub.setVariantId(variant.getId());
-            pub.setChannelId(channel.getId());
-            pub.setNetwork(channel.getNetwork());
-            pub.setRunAt(scheduledAt);
-            pub.setIdempotencyKey(
-                    channels.size() == 1
-                            ? "grabber-item:" + item.getId()
-                            : "grabber:" + item.getId() + ":" + channel.getId());
-            pub.setState("pending");
-            pub.setCreatedAt(now);
-            if (media.failed()) {
-                pub.setState("failed_permanent");
-                pub.setErrorCode(media.failureCode());
-                boolean unavailable = "channel_unavailable".equals(media.failureReason());
-                boolean incomplete = !unavailable || (repostObject == null && !transformedAttachmentsEmpty);
-                if (incomplete) {
-                    pub.setMeta(Map.of("grabber_media_incomplete", true));
-                    pub.setErrorCode("grabber_media_incomplete");
-                }
-                pub.setErrorMessage(
-                        unavailable
-                                ? incomplete
-                                        ? "Нет доступа к группе. После восстановления подготовьте пост с вложениями заново."
-                                        : "Восстановите доступ к группе и повторите отправку."
-                                : "Не удалось подготовить вложения. Подготовьте пост заново перед отправкой.");
-            }
-            publicationRepository.save(pub);
-            publications.add(pub.getId());
+            byId.put(channel.getId(), channel);
         }
-        if (!draft && !allFailed) {
-
-            OutboxEntity outbox = new OutboxEntity();
-            outbox.setAggregate("post");
-            outbox.setAggregateId(post.getId());
-            outbox.setEventType("post.scheduled");
-            outbox.setPayload(Map.of(
-                    "workspaceId", rule.getWorkspaceId().toString(),
-                    "postId", post.getId().toString(),
-                    "sourceType", sourceType,
-                    "itemId", item.getId().toString(),
-                    "status", post.getStatus()));
-            outbox.setCreatedAt(now);
-            outboxRepository.save(outbox);
+        List<ChannelEntity> ordered = new ArrayList<>();
+        for (UUID id : targetIds) {
+            ChannelEntity channel = byId.get(id);
+            if (channel != null) {
+                ordered.add(channel);
+            }
         }
+        return ordered;
+    }
 
-        item.setPostId(post.getId());
-        item.setPublicationIds(publications.toArray(UUID[]::new));
-        item.setStatus(draft ? "approved" : allFailed ? "publish_failed" : "scheduled");
-        item.setUpdatedAt(now);
-        itemRepository.save(item);
-        copyPublishState(item, passed);
-        return new PublishResult(post.getId(), List.copyOf(publications), false);
+    void setStaggerRandom(Random random) {
+        this.staggerRandom = random;
     }
 
     private PublishResult failLocked(

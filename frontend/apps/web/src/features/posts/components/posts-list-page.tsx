@@ -1,7 +1,7 @@
 'use client';
 
 import { AdLabel } from './ad-label';
-import type { Post } from '@posts/api-client';
+import type { Channel, Post } from '@posts/api-client';
 import {
   Button,
   EmptyState,
@@ -21,9 +21,9 @@ import { format } from 'date-fns';
 import { ru } from 'date-fns/locale';
 import { Megaphone, Plus, ShieldOff } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { listChannels } from '@/features/channels/api/channels-api';
 import { listMembers } from '@/features/team/api/team-api';
@@ -39,9 +39,10 @@ import {
   type BulkAction,
 } from '../model/bulk';
 import {
-  defaultPostsFilters,
   POST_STATUS_OPTIONS,
+  postsFiltersFromSearchParams,
   postsFiltersToQuery,
+  postsFiltersToSearchParams,
   type PostsFiltersState,
   type PostsSort,
 } from '../model/filters';
@@ -49,33 +50,29 @@ import { BulkActionsBar } from './bulk-actions-bar';
 
 const NETWORK_OPTIONS = ['vk', 'tg', 'ok', 'max', 'rutube'] as const;
 
+const POSTS_LIST_GRID =
+  'grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-3 sm:grid-cols-[1.25rem_minmax(0,1fr)_12rem_minmax(0,1fr)_9.5rem]';
+
+type ChannelLinkSource = Channel & {
+  url?: string;
+  screenName?: string;
+};
+
+type CommunityTarget = {
+  name: string;
+  href?: string;
+};
+
 type PostsListPageProps = {
   workspaceId: string;
 };
 
-function filtersFromSearchParams(params: URLSearchParams): PostsFiltersState {
-  const base = defaultPostsFilters();
-  const status = params.get('status') ?? undefined;
-  const network = params.get('network') ?? undefined;
-  const q = params.get('q') ?? undefined;
-  const channelId = params.get('channelId') ?? undefined;
-  const projectId = params.get('projectId') ?? undefined;
-  const contentKind = params.get('contentKind');
-  return {
-    ...base,
-    ...(status ? { status } : {}),
-    ...(network ? { network } : {}),
-    ...(q ? { q } : {}),
-    ...(channelId ? { channelId } : {}),
-    ...(projectId ? { projectId } : {}),
-    ...(contentKind === 'post' || contentKind === 'story' ? { contentKind } : {}),
-  };
-}
-
 export function PostsListPage({ workspaceId }: PostsListPageProps) {
   const t = useTranslations('posts');
   const router = useRouter();
+  const pathname = usePathname() ?? `/app/${workspaceId}/posts`;
   const searchParams = useSearchParams();
+  const searchKey = searchParams.toString();
   const queryClient = useQueryClient();
   const canView = useCan('posts.view', workspaceId);
   const canBulk = useCan('posts.bulk', workspaceId);
@@ -84,11 +81,25 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
   usePublicationUpdates({ workspaceId, enabled: canView });
 
   const [filters, setFilters] = useState<PostsFiltersState>(() =>
-    filtersFromSearchParams(searchParams),
+    postsFiltersFromSearchParams(searchParams),
   );
   const [selected, setSelected] = useState<Set<string>>(() => clearSelection());
   const [cursorStack, setCursorStack] = useState<(string | undefined)[]>([undefined]);
   const currentCursor = cursorStack[cursorStack.length - 1];
+
+  useEffect(() => {
+    setFilters(postsFiltersFromSearchParams(new URLSearchParams(searchKey)));
+    setCursorStack([undefined]);
+    setSelected(clearSelection());
+  }, [searchKey]);
+
+  const commitFilters = (next: PostsFiltersState) => {
+    setCursorStack([undefined]);
+    setFilters(next);
+    const params = postsFiltersToSearchParams(next);
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
 
   const listQuery = useQuery({
     queryKey: queryKeys.posts.list(workspaceId, {
@@ -118,11 +129,12 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
   });
 
   const posts = useMemo(() => listQuery.data?.items ?? [], [listQuery.data?.items]);
+  const channels = useMemo(() => channelsQuery.data?.items ?? [], [channelsQuery.data?.items]);
   const parentRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: posts.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 64,
+    estimateSize: () => 72,
     overscan: 8,
   });
 
@@ -228,8 +240,7 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
           <Input
             value={filters.q ?? ''}
             onChange={(e) => {
-              setCursorStack([undefined]);
-              setFilters((f) => ({ ...f, q: e.target.value }));
+              commitFilters({ ...filters, q: e.target.value });
             }}
             placeholder={t('filters.searchPlaceholder')}
             data-testid="posts-filter-q"
@@ -240,8 +251,7 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
           label={t('filters.status')}
           value={filters.status ?? 'all'}
           onChange={(value) => {
-            setCursorStack([undefined]);
-            setFilters((f) => ({ ...f, status: value === 'all' ? undefined : value }));
+            commitFilters({ ...filters, status: value === 'all' ? undefined : value });
           }}
           options={[
             { value: 'all', label: t('filters.allStatuses') },
@@ -257,8 +267,7 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
           label={t('filters.network')}
           value={filters.network ?? 'all'}
           onChange={(value) => {
-            setCursorStack([undefined]);
-            setFilters((f) => ({ ...f, network: value === 'all' ? undefined : value }));
+            commitFilters({ ...filters, network: value === 'all' ? undefined : value });
           }}
           options={[
             { value: 'all', label: t('filters.allNetworks') },
@@ -274,11 +283,10 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
           label={t('filters.contentKind')}
           value={filters.contentKind ?? 'all'}
           onChange={(value) => {
-            setCursorStack([undefined]);
-            setFilters((f) => ({
-              ...f,
+            commitFilters({
+              ...filters,
               contentKind: value === 'all' ? undefined : (value as 'post' | 'story'),
-            }));
+            });
           }}
           options={[
             { value: 'all', label: t('filters.allKinds') },
@@ -292,12 +300,11 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
           label={t('filters.channel')}
           value={filters.channelId ?? 'all'}
           onChange={(value) => {
-            setCursorStack([undefined]);
-            setFilters((f) => ({ ...f, channelId: value === 'all' ? undefined : value }));
+            commitFilters({ ...filters, channelId: value === 'all' ? undefined : value });
           }}
           options={[
             { value: 'all', label: t('filters.allChannels') },
-            ...(channelsQuery.data?.items ?? []).map((ch) => ({
+            ...channels.map((ch) => ({
               value: ch.id!,
               label: ch.title ?? ch.id!,
             })),
@@ -309,8 +316,7 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
           label={t('filters.author')}
           value={filters.authorId ?? 'all'}
           onChange={(value) => {
-            setCursorStack([undefined]);
-            setFilters((f) => ({ ...f, authorId: value === 'all' ? undefined : value }));
+            commitFilters({ ...filters, authorId: value === 'all' ? undefined : value });
           }}
           options={[
             { value: 'all', label: t('filters.allAuthors') },
@@ -328,11 +334,10 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
             type="date"
             value={filters.from?.slice(0, 10) ?? ''}
             onChange={(e) => {
-              setCursorStack([undefined]);
-              setFilters((f) => ({
-                ...f,
+              commitFilters({
+                ...filters,
                 from: e.target.value ? new Date(e.target.value).toISOString() : undefined,
-              }));
+              });
             }}
             data-testid="posts-filter-from"
           />
@@ -343,11 +348,10 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
             type="date"
             value={filters.to?.slice(0, 10) ?? ''}
             onChange={(e) => {
-              setCursorStack([undefined]);
-              setFilters((f) => ({
-                ...f,
+              commitFilters({
+                ...filters,
                 to: e.target.value ? new Date(`${e.target.value}T23:59:59`).toISOString() : undefined,
-              }));
+              });
             }}
             data-testid="posts-filter-to"
           />
@@ -357,8 +361,7 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
           label={t('filters.sort')}
           value={filters.sort}
           onChange={(value) => {
-            setCursorStack([undefined]);
-            setFilters((f) => ({ ...f, sort: value as PostsSort }));
+            commitFilters({ ...filters, sort: value as PostsSort });
           }}
           options={[
             { value: 'scheduledAt_desc', label: t('sort.scheduledDesc') },
@@ -399,38 +402,56 @@ export function PostsListPage({ workspaceId }: PostsListPageProps) {
             </span>
           </div>
 
-          <div
-            ref={parentRef}
-            className="h-[min(70vh,36rem)] overflow-auto rounded-md border border-border"
-            data-testid="posts-virtual-list"
-          >
+          <div className="overflow-hidden rounded-md border border-border">
             <div
-              style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}
+              className={`${POSTS_LIST_GRID} border-b border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground`}
+              data-testid="posts-list-header"
             >
-              {virtualizer.getVirtualItems().map((row) => {
-                const post = posts[row.index]!;
-                return (
-                  <PostListRow
-                    key={post.id}
-                    post={post}
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      width: '100%',
-                      height: row.size,
-                      transform: `translateY(${row.start}px)`,
-                    }}
-                    selected={Boolean(post.id && selected.has(post.id))}
-                    onToggle={() => post.id && setSelected((s) => toggleSelection(s, post.id!))}
-                    onOpen={() =>
-                      post.id && router.push(`/app/${workspaceId}/posts/${post.id}`)
-                    }
-                    statusLabel={t(`status.${post.status ?? 'draft'}`)}
-                    untitled={t('untitled')}
-                  />
-                );
-              })}
+              <span className="w-4" aria-hidden />
+              <span className="min-w-0 truncate">{t('columns.post')}</span>
+              <span
+                className="hidden min-w-0 truncate text-center sm:block"
+                data-testid="posts-community-header"
+              >
+                {t('community')}
+              </span>
+              <span className="hidden sm:block" aria-hidden />
+              <span className="text-right">{t('filters.status')}</span>
+            </div>
+            <div
+              ref={parentRef}
+              className="h-[min(70vh,36rem)] overflow-auto overflow-x-hidden"
+              data-testid="posts-virtual-list"
+            >
+              <div
+                style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}
+              >
+                {virtualizer.getVirtualItems().map((row) => {
+                  const post = posts[row.index]!;
+                  return (
+                    <PostListRow
+                      key={post.id}
+                      post={post}
+                      channels={channels}
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        height: row.size,
+                        transform: `translateY(${row.start}px)`,
+                      }}
+                      selected={Boolean(post.id && selected.has(post.id))}
+                      onToggle={() => post.id && setSelected((s) => toggleSelection(s, post.id!))}
+                      onOpen={() =>
+                        post.id && router.push(`/app/${workspaceId}/posts/${post.id}`)
+                      }
+                      statusLabel={t(`status.${post.status ?? 'draft'}`)}
+                      untitled={t('untitled')}
+                    />
+                  );
+                })}
+              </div>
             </div>
           </div>
 
@@ -504,6 +525,7 @@ function FilterSelect({ label, value, onChange, options, testId }: FilterSelectP
 
 type PostListRowProps = {
   post: Post;
+  channels: Channel[];
   selected: boolean;
   onToggle: () => void;
   onOpen: () => void;
@@ -512,8 +534,107 @@ type PostListRowProps = {
   style: CSSProperties;
 };
 
+export function targetChannelIds(post: Post): string[] {
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const variant of post.variants ?? []) {
+    const id = variant.channelId;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+  }
+  return ids;
+}
+
+export function communityHref(channel: ChannelLinkSource): string | undefined {
+  const explicit = channel.url?.trim();
+  if (explicit) {
+    return explicit;
+  }
+  const screenName = (channel.screenName ?? channel.username)?.trim().replace(/^@/, '');
+  if (channel.network && channel.network !== 'vk') {
+    if (channel.network === 'tg' && screenName) {
+      return `https://t.me/${screenName}`;
+    }
+    return undefined;
+  }
+  if (screenName) {
+    return `https://vk.com/${screenName}`;
+  }
+  const external = channel.externalId?.trim();
+  if (!external || !/^-?\d+$/.test(external)) {
+    return undefined;
+  }
+  const numeric = Number.parseInt(external, 10);
+  if (!Number.isFinite(numeric) || numeric === 0) {
+    return undefined;
+  }
+  if (channel.type === 'profile' || numeric > 0) {
+    return `https://vk.com/id${Math.abs(numeric)}`;
+  }
+  return `https://vk.com/club${Math.abs(numeric)}`;
+}
+
+export function resolveCommunityTargets(channelIds: string[], channels: Channel[]): CommunityTarget[] {
+  const byId = new Map(
+    channels
+      .filter((channel) => channel.id)
+      .map((channel) => [channel.id!, channel as ChannelLinkSource]),
+  );
+  return channelIds.flatMap((id) => {
+    const channel = byId.get(id);
+    if (!channel) {
+      return [];
+    }
+    const name = channel.title?.trim() || channel.username?.trim() || channel.id!;
+    return [{ name, href: communityHref(channel) }];
+  });
+}
+
+export function resolveCommunityNames(channelIds: string[], channels: Channel[]): string[] {
+  return resolveCommunityTargets(channelIds, channels).map((target) => target.name);
+}
+
+export function formatCommunityLabel(names: string[]): { label: string; title: string } {
+  if (names.length === 0) {
+    return { label: '', title: '' };
+  }
+  if (names.length === 1) {
+    return { label: names[0]!, title: names[0]! };
+  }
+  return {
+    label: `${names[0]} +${names.length - 1}`,
+    title: names.join(', '),
+  };
+}
+
+function CommunityName({
+  target,
+  className,
+}: {
+  target: CommunityTarget;
+  className?: string;
+}) {
+  if (!target.href) {
+    return <span className={className}>{target.name}</span>;
+  }
+  return (
+    <a
+      href={target.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(event) => event.stopPropagation()}
+      className={`text-primary hover:underline ${className ?? ''}`}
+      data-testid="posts-row-community-link"
+    >
+      {target.name}
+    </a>
+  );
+}
+
 function PostListRow({
   post,
+  channels,
   selected,
   onToggle,
   onOpen,
@@ -521,10 +642,16 @@ function PostListRow({
   untitled,
   style,
 }: PostListRowProps) {
+  const communityTargets = resolveCommunityTargets(targetChannelIds(post), channels);
+  const communityNames = communityTargets.map((target) => target.name);
+  const community = formatCommunityLabel(communityNames);
+  const extraCommunities = Math.max(communityTargets.length - 1, 0);
+  const firstCommunity = communityTargets[0];
+
   return (
     <div
       style={style}
-      className="flex items-center gap-3 border-b border-border px-3 hover:bg-muted/40"
+      className={`${POSTS_LIST_GRID} overflow-hidden border-b border-border px-3 hover:bg-muted/40`}
       data-testid="posts-row"
       data-post-id={post.id}
     >
@@ -533,24 +660,48 @@ function PostListRow({
         checked={selected}
         onChange={onToggle}
         aria-label={post.title ?? untitled}
+        className="h-4 w-4"
         data-testid="posts-row-select"
       />
-      <button
-        type="button"
-        className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        onClick={onOpen}
-      >
-        <div className="min-w-0 flex-1">
+      <div className="min-w-0">
+        <button
+          type="button"
+          className="block w-full min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={onOpen}
+        >
           <div className="truncate font-medium">{post.title || untitled}</div>
           <div className="truncate text-xs text-muted-foreground">
             {post.scheduledAt
               ? format(new Date(post.scheduledAt), 'd MMM yyyy, HH:mm', { locale: ru })
               : '—'}
           </div>
+        </button>
+        <div
+          className="truncate text-xs sm:hidden"
+          title={community.title || undefined}
+          data-testid="posts-row-community-mobile"
+        >
+          {firstCommunity ? <CommunityName target={firstCommunity} /> : null}
+          {extraCommunities > 0 ? (
+            <span className="text-muted-foreground">{` +${extraCommunities}`}</span>
+          ) : null}
         </div>
+      </div>
+      <span
+        className="hidden min-w-0 items-center justify-center text-sm sm:flex"
+        title={community.title || undefined}
+        data-testid="posts-row-community"
+      >
+        {firstCommunity ? <CommunityName target={firstCommunity} className="truncate" /> : null}
+        {extraCommunities > 0 ? (
+          <span className="shrink-0 text-muted-foreground">{` +${extraCommunities}`}</span>
+        ) : null}
+      </span>
+      <span className="hidden sm:block" aria-hidden />
+      <span className="flex items-center justify-end gap-2 whitespace-nowrap">
         <AdLabel ad={post.ad} />
         <PostStatusBadge status={post.status ?? 'draft'} label={statusLabel} />
-      </button>
+      </span>
     </div>
   );
 }

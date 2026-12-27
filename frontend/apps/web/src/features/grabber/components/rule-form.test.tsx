@@ -150,6 +150,9 @@ describe('RuleForm (FE-14)', () => {
     expect(screen.getByTestId('grabber-section-strip')).toBeInTheDocument();
     expect(screen.getByTestId('grabber-section-replacements')).toBeInTheDocument();
     expect(screen.getByTestId('grabber-section-schedule')).toBeInTheDocument();
+    expect(screen.getByText('Разброс между группами (мин)')).toBeInTheDocument();
+    expect(screen.getByTestId('grabber-group-stagger-min')).toHaveValue(3);
+    expect(screen.getByTestId('grabber-group-stagger-max')).toHaveValue(5);
     expect(screen.getByTestId('grabber-section-limits')).toBeInTheDocument();
     expect(screen.getByTestId('grabber-section-first-comment')).toBeInTheDocument();
     expect(screen.getByTestId('grabber-section-attached')).toBeInTheDocument();

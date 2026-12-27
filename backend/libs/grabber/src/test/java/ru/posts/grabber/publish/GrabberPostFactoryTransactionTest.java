@@ -99,7 +99,8 @@ class GrabberPostFactoryTransactionTest {
         rule.setCreatedBy(UUID.randomUUID());
         rule.setTargetChannelId(channel.getId());
         rule.setType("grabber");
-        rule.setConfig(GrabberConfigSupport.withDefaults(java.util.Map.of()));
+        rule.setConfig(GrabberConfigSupport.withDefaults(java.util.Map.of(
+                "schedule", java.util.Map.of("group_stagger_min_minutes", 0, "group_stagger_max_minutes", 0))));
         row.setId(UUID.randomUUID());
         row.setContentText("hello");
         row.setAttachmentsJson(List.of());
@@ -183,6 +184,62 @@ class GrabberPostFactoryTransactionTest {
         assertThat(captor.getAllValues())
                 .extracting(pub -> pub.getIdempotencyKey())
                 .doesNotHaveDuplicates();
+    }
+
+    @Test
+    void multiGroupStaggerCreatesOneScheduledPostPerGroup() {
+        grabberProperties.setMultiTargetEnabled(true);
+        factory.setStaggerRandom(new java.util.Random(5));
+        rule.setConfig(GrabberConfigSupport.withDefaults(java.util.Map.of()));
+        var second = new ChannelEntity();
+        second.setId(UUID.randomUUID());
+        second.setWorkspaceId(rule.getWorkspaceId());
+        second.setNetwork("vk");
+        second.setStatus("active");
+        var third = new ChannelEntity();
+        third.setId(UUID.randomUUID());
+        third.setWorkspaceId(rule.getWorkspaceId());
+        third.setNetwork("vk");
+        third.setStatus("active");
+        var ids = List.of(channel.getId(), second.getId(), third.getId());
+        rule.setTargetChannelIds(ids);
+        row.setTargetChannelIds(ids);
+        when(channelRepository.findAllById(ids)).thenReturn(List.of(channel, second, third));
+        when(mediaResolver.resolve(any(), any(), any(), any()))
+                .thenReturn(GrabberMediaResolver.Resolution.ok(List.of(), false));
+
+        Instant base = Instant.now().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        factory.publishItem(rule, detachedItem(), rule.getCreatedBy(), null, base);
+
+        var posts = org.mockito.ArgumentCaptor.forClass(ru.posts.persistence.entity.PostEntity.class);
+        verify(postRepository, times(3)).save(posts.capture());
+        var publications = org.mockito.ArgumentCaptor.forClass(ru.posts.persistence.entity.PublicationEntity.class);
+        verify(publicationRepository, times(3)).save(publications.capture());
+        var times = posts.getAllValues().stream()
+                .map(post -> post.getScheduledAt())
+                .sorted()
+                .toList();
+        assertThat(times.getFirst()).isEqualTo(base);
+        for (int i = 1; i < times.size(); i++) {
+            long gap =
+                    java.time.Duration.between(times.get(i - 1), times.get(i)).toMinutes();
+            assertThat(gap).isBetween(3L, 5L);
+        }
+        assertThat(publications.getAllValues())
+                .extracting(pub -> pub.getRunAt())
+                .containsExactlyInAnyOrderElementsOf(times);
+        assertThat(row.getPublicationIds()).hasSize(3);
+    }
+
+    @Test
+    void singleGroupKeepsOnePostAtTheBaseTime() {
+        when(mediaResolver.resolve(any(), any(), any(), any()))
+                .thenReturn(GrabberMediaResolver.Resolution.ok(List.of(), false));
+        Instant base = Instant.now().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        factory.publishItem(rule, detachedItem(), rule.getCreatedBy(), null, base);
+        var posts = org.mockito.ArgumentCaptor.forClass(ru.posts.persistence.entity.PostEntity.class);
+        verify(postRepository).save(posts.capture());
+        assertThat(posts.getValue().getScheduledAt()).isEqualTo(base);
     }
 
     @Test

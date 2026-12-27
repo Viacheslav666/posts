@@ -13,8 +13,9 @@ import { format } from 'date-fns';
 import { ru } from 'date-fns/locale';
 import { Layers3, Plus, ShieldOff } from 'lucide-react';
 import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { listPosts } from '@/features/posts/api/posts-api';
 import { queryKeys } from '@/shared/api-client';
@@ -24,16 +25,33 @@ const STORY_STATUSES = new Set(['draft', 'scheduled', 'published', 'failed', 'pa
 
 type StoriesListPageProps = {
   workspaceId: string;
-  initialStatus?: string;
 };
 
-export function StoriesListPage({ workspaceId, initialStatus }: StoriesListPageProps) {
+export function StoriesListPage({ workspaceId }: StoriesListPageProps) {
   const t = useTranslations('stories');
+  const router = useRouter();
+  const pathname = usePathname() ?? `/app/${workspaceId}/stories`;
+  const searchParams = useSearchParams();
   const canView = useCan('posts.view', workspaceId);
   const canCreate = useCan('posts.create', workspaceId);
-  const [status, setStatus] = useState<string | undefined>(
-    initialStatus && STORY_STATUSES.has(initialStatus) ? initialStatus : undefined,
-  );
+  const rawStatus = searchParams.get('status') ?? undefined;
+  const urlStatus = rawStatus && STORY_STATUSES.has(rawStatus) ? rawStatus : undefined;
+  const [status, setStatusState] = useState<string | undefined>(urlStatus);
+  useEffect(() => {
+    setStatusState(urlStatus);
+  }, [urlStatus]);
+
+  const setStatus = (next: string | undefined) => {
+    setStatusState(next);
+    const params = new URLSearchParams(searchParams.toString());
+    if (next) {
+      params.set('status', next);
+    } else {
+      params.delete('status');
+    }
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
 
   const listQuery = useQuery({
     queryKey: queryKeys.posts.list(workspaceId, {
@@ -99,6 +117,7 @@ export function StoriesListPage({ workspaceId, initialStatus }: StoriesListPageP
               setStatus(event.target.value === 'all' ? undefined : event.target.value)
             }
             aria-label={t('filters.status')}
+            data-testid="stories-filter-status"
           >
             <option value="all">{t('filters.allStatuses')}</option>
             <option value="draft">{t('status.draft')}</option>
