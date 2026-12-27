@@ -157,6 +157,23 @@ class PlanLimitServiceTest {
     }
 
     @Test
+    void unlimitedTrialCanHoldMoreThanFiveThousandChannels() {
+        WorkspaceEntity workspace = workspace(planId, "trial");
+        java.util.HashMap<String, Object> limits = new java.util.HashMap<>();
+        limits.put("channels", null);
+        limits.put("grabber_rules", null);
+        PlanEntity plan = plan(limits);
+        when(workspaceRepository.findByIdAndDeletedAtIsNull(workspaceId)).thenReturn(Optional.of(workspace));
+        when(planRepository.findById(planId)).thenReturn(Optional.of(plan));
+        when(channelRepository.countActiveByWorkspaceId(workspaceId)).thenReturn(5000L);
+
+        org.assertj.core.api.Assertions.assertThat(ChannelTechnicalLimit.MAX).isGreaterThanOrEqualTo(10_000);
+        org.assertj.core.api.Assertions.assertThat(service.effectiveChannelLimit(workspaceId))
+                .isEqualTo(ChannelTechnicalLimit.MAX);
+        assertThatCode(() -> service.ensureCanAddChannels(workspaceId, 1)).doesNotThrowAnyException();
+    }
+
+    @Test
     void storyMonthLimitEnforced() {
         WorkspaceEntity workspace = workspace(planId, "active");
         PlanEntity plan = plan(Map.of("stories_month", 2));

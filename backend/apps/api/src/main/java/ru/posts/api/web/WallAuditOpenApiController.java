@@ -164,9 +164,9 @@ public class WallAuditOpenApiController {
         throw new NotImplementedException("wallAuditFindings");
     }
 
-    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear")
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear-results")
     @Operation(
-            operationId = "wallAuditFindingsClear",
+            operationId = "wallAuditFindingsClearResults",
             summary = "Clear review findings without deleting VK posts and reset group scan progress")
     @ApiResponse(
             responseCode = "200",
@@ -174,7 +174,7 @@ public class WallAuditOpenApiController {
             content = @Content(schema = @Schema(implementation = WallAuditDtos.ActionResponse.class)))
     public WallAuditDtos.ActionResponse clearFindings(
             @PathVariable UUID workspaceId, @RequestBody WallAuditDtos.ConfirmRequest request) {
-        throw new NotImplementedException("wallAuditFindingsClear");
+        throw new NotImplementedException("wallAuditFindingsClearResults");
     }
 
     @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/hide")
@@ -199,5 +199,17 @@ public class WallAuditOpenApiController {
     public WallAuditDtos.ActionResponse delete(
             @PathVariable UUID workspaceId, @RequestBody WallAuditDtos.FindingIdsRequest request) {
         throw new NotImplementedException("wallAuditFindingsDelete");
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear")
+    @Operation(
+            operationId = "wallAuditFindingsClear",
+            summary = "Remove non-ad review posts from the table without deleting them in VK")
+    @ApiResponse(
+            responseCode = "200",
+            description = "OK",
+            content = @Content(schema = @Schema(implementation = WallAuditDtos.ActionResponse.class)))
+    public WallAuditDtos.ActionResponse clear(@PathVariable UUID workspaceId) {
+        throw new NotImplementedException("wallAuditFindingsClear");
     }
 }

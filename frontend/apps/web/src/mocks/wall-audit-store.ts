@@ -442,7 +442,7 @@ export const wallAuditHandlers: HttpHandler[] = [
     }
     return HttpResponse.json({ updated: 0, job });
   }),
-  http.post('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/findings/clear', async ({ request, params }) => {
+  http.post('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/findings/clear-results', async ({ request, params }) => {
     const denied = requirePermission(request, 'channels.manage') ?? requireWorkspace(request, String(params.workspaceId));
     if (denied) return denied;
     const body = (await request.json()) as WallAuditConfirmRequest;
@@ -508,6 +508,17 @@ export const wallAuditHandlers: HttpHandler[] = [
       if (body.skipAds && item.ad) return item;
       updated += 1;
       return { ...item, status: 'deleted' };
+    });
+    return HttpResponse.json({ updated, job });
+  }),
+  http.post('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/findings/clear', ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.manage') ?? requireWorkspace(request, String(params.workspaceId));
+    if (denied) return denied;
+    let updated = 0;
+    findings = findings.map((item) => {
+      if (item.status !== 'pending' || item.ad || item.erid) return item;
+      updated += 1;
+      return { ...item, status: 'hidden' };
     });
     return HttpResponse.json({ updated, job });
   }),

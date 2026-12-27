@@ -122,9 +122,9 @@ public class WallAuditController {
         return audit.findings(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, month, sort, limit, offset);
     }
 
-    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear")
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear-results")
     @Operation(
-            operationId = "wallAuditFindingsClear",
+            operationId = "wallAuditFindingsClearResults",
             summary = "Clear review findings without deleting VK posts and reset group scan progress")
     public WallAuditDtos.ActionResponse clearFindings(
             @PathVariable UUID workspaceId, @RequestBody WallAuditDtos.ConfirmRequest request) {
@@ -145,5 +145,13 @@ public class WallAuditController {
     public WallAuditDtos.ActionResponse delete(
             @PathVariable UUID workspaceId, @RequestBody WallAuditDtos.FindingIdsRequest request) {
         return audit.queueDelete(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, request);
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear")
+    @Operation(
+            operationId = "wallAuditFindingsClear",
+            summary = "Remove non-ad review posts from the table without deleting them in VK")
+    public WallAuditDtos.ActionResponse clear(@PathVariable UUID workspaceId) {
+        return audit.clearTable(SecurityAuthSupport.requirePrincipal().userId(), workspaceId);
     }
 }

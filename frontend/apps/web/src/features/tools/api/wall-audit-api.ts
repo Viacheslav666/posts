@@ -128,13 +128,22 @@ export async function resetWallAuditGroupProgress(
   );
 }
 
-export async function clearWallAuditFindings(
+export async function clearWallAuditFindings(workspaceId: string): Promise<WallAuditActionResponse> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear', {
+      params: { path: { workspaceId } },
+    }),
+  );
+}
+
+export async function clearWallAuditResults(
   workspaceId: string,
   body: WallAuditConfirmRequest,
 ): Promise<WallAuditActionResponse> {
   const client = getApiClient();
   return unwrapApi(
-    await client.POST('/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear', {
+    await client.POST('/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear-results', {
       params: { path: { workspaceId } },
       body,
     }),

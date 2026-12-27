@@ -179,6 +179,71 @@ class WallAuditServiceTest {
         verify(channelRepository, never()).save(any());
     }
 
+    @Test
+    void queueDeleteMarksSelectedFindingsWithoutTouchingAdsWhenSkipped() {
+        WallAuditFindingEntity regular = finding("Быстрый займ", "займ", false, Instant.parse("2026-12-02T00:00:00Z"));
+        WallAuditFindingEntity ad =
+                finding("Партнёрский erid: 2Vtz", null, true, Instant.parse("2026-12-03T00:00:00Z"));
+        when(findingRepository.findByWorkspaceIdAndIdIn(eq(workspaceId), any())).thenReturn(List.of(regular, ad));
+        when(findingRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(jobRepository.findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(eq(workspaceId), any()))
+                .thenReturn(Optional.empty());
+        when(jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(workspaceId)).thenReturn(List.of());
+
+        WallAuditDtos.ActionResponse response = service.queueDelete(
+                userId,
+                workspaceId,
+                new WallAuditDtos.FindingIdsRequest(List.of(regular.getId(), ad.getId()), true, true, false));
+
+        assertThat(response.updated()).isEqualTo(1);
+        assertThat(regular.getStatus()).isEqualTo("delete_queued");
+        assertThat(ad.getStatus()).isEqualTo("pending");
+    }
+
+    @Test
+    void queueDeleteMarksEverySelectedFindingForVkRemoval() {
+        WallAuditFindingEntity first = finding("Быстрый займ", "займ", false, Instant.parse("2026-12-02T00:00:00Z"));
+        WallAuditFindingEntity second = finding("Ещё займ", "займ", false, Instant.parse("2026-12-03T00:00:00Z"));
+        when(findingRepository.findByWorkspaceIdAndIdIn(eq(workspaceId), any())).thenReturn(List.of(first, second));
+        when(findingRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(jobRepository.findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(eq(workspaceId), any()))
+                .thenReturn(Optional.empty());
+        when(jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(workspaceId)).thenReturn(List.of());
+
+        WallAuditDtos.ActionResponse response = service.queueDelete(
+                userId,
+                workspaceId,
+                new WallAuditDtos.FindingIdsRequest(List.of(first.getId(), second.getId()), true, false, false));
+
+        assertThat(response.updated()).isEqualTo(2);
+        assertThat(first.getStatus()).isEqualTo("delete_queued");
+        assertThat(second.getStatus()).isEqualTo("delete_queued");
+    }
+
+    @Test
+    void clearTableHidesNonAdFindingsAndKeepsAds() {
+        WallAuditFindingEntity regular = finding("Быстрый займ", "займ", false, Instant.parse("2026-12-02T00:00:00Z"));
+        WallAuditFindingEntity ad = finding("Партнёрский материал", null, true, Instant.parse("2026-12-03T00:00:00Z"));
+        WallAuditFindingEntity eridOnly = finding("Маркировка", null, false, Instant.parse("2026-12-04T00:00:00Z"));
+        eridOnly.setErid("2VtzqwTest");
+        when(findingRepository.findByWorkspaceIdAndStatus(workspaceId, "pending"))
+                .thenReturn(List.of(regular, ad, eridOnly));
+        when(findingRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(jobRepository.findFirstByWorkspaceIdAndStatusInOrderByCreatedAtDesc(eq(workspaceId), any()))
+                .thenReturn(Optional.empty());
+        when(jobRepository.findByWorkspaceIdOrderByCreatedAtDesc(workspaceId)).thenReturn(List.of());
+
+        WallAuditDtos.ActionResponse response = service.clearTable(userId, workspaceId);
+
+        assertThat(response.updated()).isEqualTo(1);
+        assertThat(regular.getStatus()).isEqualTo("hidden");
+        assertThat(ad.getStatus()).isEqualTo("pending");
+        assertThat(eridOnly.getStatus()).isEqualTo("pending");
+        verify(findingRepository).save(regular);
+        verify(findingRepository, never()).save(ad);
+        verify(findingRepository, never()).save(eridOnly);
+    }
+
     private WallAuditJobEntity pausedJob(List<String> words) {
         WallAuditJobEntity job = new WallAuditJobEntity();
         job.setId(UUID.fromString("019a0000-2222-7000-8000-000000000001"));

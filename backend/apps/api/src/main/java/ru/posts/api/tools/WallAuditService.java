@@ -411,6 +411,31 @@ public class WallAuditService {
         return new WallAuditDtos.ActionResponse(updated, job == null ? null : toJob(job));
     }
 
+    @Transactional
+    public WallAuditDtos.ActionResponse clearTable(UUID userId, UUID workspaceId) {
+        access.requirePermission(workspaceId, userId, "channels.manage");
+        int updated = 0;
+        for (WallAuditFindingEntity finding : findingRepository.findByWorkspaceIdAndStatus(workspaceId, "pending")) {
+            if (isAdFinding(finding)) {
+                continue;
+            }
+            finding.setStatus("hidden");
+            finding.setUpdatedAt(Instant.now());
+            findingRepository.save(finding);
+            updated++;
+        }
+        return new WallAuditDtos.ActionResponse(
+                updated, current(userId, workspaceId).job());
+    }
+
+    static boolean isAdFinding(WallAuditFindingEntity finding) {
+        if (finding.isAd()) {
+            return true;
+        }
+        String erid = finding.getErid();
+        return erid != null && !erid.isBlank();
+    }
+
     List<ChannelEntity> resolveChannels(UUID workspaceId, String scope, List<UUID> selected) {
         List<ChannelEntity> vk = new ArrayList<>();
         for (ChannelEntity channel : channelRepository.findByWorkspaceIdAndDeletedAtIsNull(workspaceId)) {

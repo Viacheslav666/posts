@@ -66,6 +66,19 @@ public class VkToolsTokenResolver {
                 .orElseThrow(this::missingToken);
     }
 
+    /** Community token for wall moderation when the user token cannot delete the post. */
+    public Token communityToken(ChannelEntity channel) {
+        if (channel == null || channel.getGroupTokenEnc() == null || channel.getGroupTokenEnc().length == 0) {
+            return null;
+        }
+        String token = tokenVault.unseal(channel.getWorkspaceId(), channel.getGroupTokenEnc());
+        if (token == null || token.isBlank()) {
+            return null;
+        }
+        UUID rateId = channel.getId() == null ? channel.getWorkspaceId() : channel.getId();
+        return new Token(token, "vk-group-" + rateId, channel.getSocialAccountId());
+    }
+
     private Token unseal(UUID workspaceId, SocialAccountEntity account) {
         SocialAccountEntity fresh = tokenRefresh.ensureFresh(account);
         String token = tokenVault.unseal(workspaceId, fresh.getAccessTokenEnc());
