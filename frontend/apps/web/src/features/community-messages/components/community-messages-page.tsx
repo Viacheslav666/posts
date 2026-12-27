@@ -50,6 +50,7 @@ import {
   readCommunityMessagesOauthBatch,
   saveCommunityMessagesOauthBatch,
   uniquePositiveGroupIds,
+  updateCommunityMessagesOauthBatchProgress,
   type CommunityMessagesOauthBatch,
 } from '../lib/oauth-batch';
 import { saveCommunityMessagesOauthSession } from '../lib/oauth-session';
@@ -201,7 +202,7 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
       const batch = readCommunityMessagesOauthBatch();
       if (batch?.workspaceId === workspaceId) {
         const next = { ...batch, inFlight: false, awaitingContinue: true };
-        saveCommunityMessagesOauthBatch(next);
+        updateCommunityMessagesOauthBatchProgress({ inFlight: false, awaitingContinue: true });
         setOauthBatch(next);
       }
       setActionError(getErrorMessage(error, t('oauthError')));
@@ -390,12 +391,17 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
       return;
     }
     const nextBatch = chunkGroupIds(pending)[0] ?? [];
-    persistBatch({
-      workspaceId,
-      targetGroupIds: oauthBatch?.targetGroupIds ?? pending,
-      inFlight: true,
-      awaitingContinue: false,
-    });
+    updateCommunityMessagesOauthBatchProgress({ inFlight: true, awaitingContinue: false });
+    setOauthBatch((current) =>
+      current
+        ? { ...current, inFlight: true, awaitingContinue: false }
+        : {
+            workspaceId,
+            targetGroupIds: pending,
+            inFlight: true,
+            awaitingContinue: false,
+          },
+    );
     oauthMutation.mutate(nextBatch);
   };
 
@@ -439,7 +445,9 @@ export function CommunityMessagesPage({ workspaceId }: CommunityMessagesPageProp
     }
     const restored =
       stored.inFlight ? { ...stored, inFlight: false, awaitingContinue: true } : stored;
-    saveCommunityMessagesOauthBatch(restored);
+    if (stored.inFlight) {
+      updateCommunityMessagesOauthBatchProgress({ inFlight: false, awaitingContinue: true });
+    }
     setOauthBatch(restored);
     setConnectOpen(true);
   }, [workspaceId]);

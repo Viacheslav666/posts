@@ -63,4 +63,21 @@ describe('community messages oauth batch', () => {
     clearCommunityMessagesOauthBatch();
     expect(readCommunityMessagesOauthBatch()).toBeNull();
   });
+
+  it('stores group ids separately from progress flags', () => {
+    saveCommunityMessagesOauthBatch({
+      workspaceId: 'ws-1',
+      targetGroupIds: [501, 503],
+      inFlight: true,
+      awaitingContinue: false,
+    });
+    expect(window.sessionStorage.getItem('posts.community-messages.oauth-batch')).toBe('501,503');
+    markCommunityMessagesOauthBatchReturned();
+    expect(window.sessionStorage.getItem('posts.community-messages.oauth-batch')).toBe('501,503');
+    expect(readCommunityMessagesOauthBatch()).toMatchObject({
+      targetGroupIds: [501, 503],
+      inFlight: false,
+      awaitingContinue: true,
+    });
+  });
 });
