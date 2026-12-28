@@ -2,17 +2,32 @@
 
 import { Button, EmptyState } from '@posts/ui';
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 
 import { queryKeys } from '@/shared/api-client';
 import { useCan } from '@/shared/hooks/use-can';
 import { useMe } from '@/shared/hooks/use-me';
 import { getErrorMessage } from '@/shared/lib/errors';
 
-import { exportVkGroups } from '../api/tools-api';
+import { downloadVkGroupsExport, exportVkGroups, type VkGroupsExportFormat } from '../api/tools-api';
+
+function triggerDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.rel = 'noopener';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
 
 export function GroupsExportPage({ workspaceId }: { workspaceId: string }) {
   const me = useMe();
   const canView = useCan('channels.view', workspaceId);
+  const [downloading, setDownloading] = useState<VkGroupsExportFormat | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const exportQuery = useQuery({
     queryKey: queryKeys.tools.exportGroups(workspaceId),
     queryFn: () => exportVkGroups(workspaceId),
@@ -28,20 +43,17 @@ export function GroupsExportPage({ workspaceId }: { workspaceId: string }) {
 
   const items = exportQuery.data?.items ?? [];
 
-  const download = () => {
-    const header = 'id,name,screenName,url,source';
-    const rows = items.map((item) =>
-      [item.id, item.name, item.screenName, item.url, item.source]
-        .map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`)
-        .join(','),
-    );
-    const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'vk-groups.csv';
-    link.click();
-    URL.revokeObjectURL(url);
+  const download = async (format: VkGroupsExportFormat) => {
+    setDownloadError(null);
+    setDownloading(format);
+    try {
+      const file = await downloadVkGroupsExport(workspaceId, format);
+      triggerDownload(file.blob, file.filename);
+    } catch (error) {
+      setDownloadError(getErrorMessage(error));
+    } finally {
+      setDownloading(null);
+    }
   };
 
   return (
@@ -49,8 +61,8 @@ export function GroupsExportPage({ workspaceId }: { workspaceId: string }) {
       <div>
         <h1 className="text-2xl font-semibold">Экспорт списка групп</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          ID, короткое имя и ссылка для групп VK. Метод groups.get отдаёт не больше 1000 администрируемых
-          сообществ за один запрос.
+          ID, название, ссылка и число подписчиков для групп VK. Метод groups.get отдаёт не больше 1000
+          администрируемых сообществ за один запрос.
         </p>
       </div>
       {exportQuery.isError ? (
@@ -58,16 +70,38 @@ export function GroupsExportPage({ workspaceId }: { workspaceId: string }) {
           {getErrorMessage(exportQuery.error)}
         </p>
       ) : null}
-      <Button type="button" onClick={download} disabled={items.length === 0} data-testid="tools-export-download">
-        Скачать CSV
-      </Button>
+      {downloadError ? (
+        <p className="text-sm text-destructive" role="alert">
+          {downloadError}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          onClick={() => void download('csv')}
+          disabled={items.length === 0 || downloading != null}
+          data-testid="tools-export-download"
+        >
+          {downloading === 'csv' ? 'Готовим CSV…' : 'Скачать CSV'}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => void download('xlsx')}
+          disabled={items.length === 0 || downloading != null}
+          data-testid="tools-export-download-xlsx"
+        >
+          {downloading === 'xlsx' ? 'Готовим XLSX…' : 'Скачать XLSX'}
+        </Button>
+      </div>
       <div className="overflow-x-auto rounded-lg border border-border">
         <table className="w-full text-left text-sm">
           <thead className="bg-muted">
             <tr>
-              <th className="px-3 py-2">ID</th>
-              <th className="px-3 py-2">Название</th>
-              <th className="px-3 py-2">Ссылка</th>
+              <th className="px-3 py-2">ID группы</th>
+              <th className="px-3 py-2">Наименование группы</th>
+              <th className="px-3 py-2">Ссылка на группу</th>
+              <th className="px-3 py-2">Количество подписчиков</th>
             </tr>
           </thead>
           <tbody>
@@ -82,6 +116,7 @@ export function GroupsExportPage({ workspaceId }: { workspaceId: string }) {
                     </a>
                   ) : null}
                 </td>
+                <td className="px-3 py-2">{item.membersCount ?? ''}</td>
               </tr>
             ))}
           </tbody>

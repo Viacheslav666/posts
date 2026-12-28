@@ -284,6 +284,7 @@ class WallAuditWorkerTest {
         stubScanLookups(third, thirdChannel, "token-c", "rate-c");
         when(findingRepository.findDistinctWorkspaceIdsByStatus("delete_queued"))
                 .thenReturn(List.of());
+        when(findingRepository.findDistinctWorkspaceIdsByStatus("deleting")).thenReturn(List.of());
         when(jobRepository.findByStatusInOrderByUpdatedAtAsc(List.of("queued", "running")))
                 .thenReturn(List.of(job, other, third));
         when(jobRepository.findByStatusInOrderByCreatedAtAsc(List.of("paused_daily_limit")))
@@ -376,6 +377,22 @@ class WallAuditWorkerTest {
 
         assertThat(calls.get()).isEqualTo(1);
         assertThat(job.getCommunitiesChecked()).isEqualTo(1);
+    }
+
+    @Test
+    void skipsVkDeleteWhenQueuedFindingWasReturnedToPending() {
+        WallAuditFindingEntity finding = queuedFinding(-123L, 10L);
+        WallAuditFindingEntity stopped = queuedFinding(-123L, 10L);
+        stopped.setId(finding.getId());
+        stopped.setStatus("pending");
+        stubQueuedDeletes(finding);
+        when(findingRepository.findById(finding.getId())).thenReturn(Optional.of(stopped));
+
+        worker.processOnce();
+
+        verify(vk, never()).call(any(), any(), eq("wall.delete"), anyMap());
+        assertThat(finding.getStatus()).isEqualTo("delete_queued");
+        assertThat(stopped.getStatus()).isEqualTo("pending");
     }
 
     @Test
@@ -723,28 +740,33 @@ class WallAuditWorkerTest {
             lenient().when(findingRepository.findById(finding.getId())).thenReturn(Optional.of(finding));
         }
         lenient()
-                .when(findingRepository.findDistinctWorkspaceIdsByStatus("delete_queued"))
-                .thenAnswer(invocation -> queue.stream()
-                        .filter(item -> "delete_queued".equals(item.getStatus()))
-                        .map(WallAuditFindingEntity::getWorkspaceId)
-                        .distinct()
-                        .toList());
+                .when(findingRepository.findDistinctWorkspaceIdsByStatus(any()))
+                .thenAnswer(invocation -> {
+                    String status = invocation.getArgument(0);
+                    return queue.stream()
+                            .filter(item -> status.equals(item.getStatus()))
+                            .map(WallAuditFindingEntity::getWorkspaceId)
+                            .distinct()
+                            .toList();
+                });
         lenient()
-                .when(findingRepository.findFirstByWorkspaceIdAndStatusOrderByUpdatedAtAsc(any(), eq("delete_queued")))
+                .when(findingRepository.findFirstByWorkspaceIdAndStatusOrderByUpdatedAtAsc(any(), any()))
                 .thenAnswer(invocation -> {
                     UUID workspaceId = invocation.getArgument(0);
+                    String status = invocation.getArgument(1);
                     return queue.stream()
-                            .filter(item -> workspaceId.equals(item.getWorkspaceId())
-                                    && "delete_queued".equals(item.getStatus()))
+                            .filter(item ->
+                                    workspaceId.equals(item.getWorkspaceId()) && status.equals(item.getStatus()))
                             .findFirst();
                 });
         lenient()
-                .when(findingRepository.findByWorkspaceIdAndStatus(any(), eq("delete_queued")))
+                .when(findingRepository.findByWorkspaceIdAndStatus(any(), any()))
                 .thenAnswer(invocation -> {
                     UUID workspaceId = invocation.getArgument(0);
+                    String status = invocation.getArgument(1);
                     return queue.stream()
-                            .filter(item -> workspaceId.equals(item.getWorkspaceId())
-                                    && "delete_queued".equals(item.getStatus()))
+                            .filter(item ->
+                                    workspaceId.equals(item.getWorkspaceId()) && status.equals(item.getStatus()))
                             .toList();
                 });
     }

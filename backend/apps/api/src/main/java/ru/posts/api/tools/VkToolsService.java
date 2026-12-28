@@ -29,6 +29,8 @@ public interface VkToolsService {
 
     VkToolsDtos.GroupExport exportGroups(UUID userId, UUID workspaceId);
 
+    VkToolsDtos.GroupExportFile exportGroupsFile(UUID userId, UUID workspaceId, String format);
+
     VkToolsDtos.JobList listJobs(UUID userId, UUID workspaceId);
 
     VkToolsDtos.Job getJob(UUID userId, UUID workspaceId, UUID jobId);

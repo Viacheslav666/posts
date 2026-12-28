@@ -835,7 +835,12 @@
       "mediaFile": "Файл",
       "mediaLoading": "Загрузка…",
       "mediaUnavailable": "Файл недоступен",
-      "openPhoto": "Открыть фото {name}"
+      "openPhoto": "Открыть фото {name}",
+      "actionsMenu": "Действия",
+      "ordUpdateCreative": "Обновить креатив в ОРД",
+      "ordUpdatePending": "Обновление креатива…",
+      "ordUpdateSuccess": "Креатив обновлён в ОРД",
+      "ordUpdateError": "Не удалось обновить креатив в ОРД"
     },
     "batchHub": {
       "title": "Пакетная загрузка",
@@ -1384,6 +1389,9 @@
       "register": "Получить erid",
       "registering": "Регистрация…",
       "registerOk": "Креатив зарегистрирован",
+      "updateOnSave": "Обновить креатив в ОРД при сохранении",
+      "updateOk": "Креатив обновлён в ОРД",
+      "updateError": "Не удалось обновить креатив в ОРД",
       "errors": {
         "advertiserNameRequired": "Укажите наименование рекламодателя",
         "innInvalid": "Некорректный ИНН (контрольная сумма)",

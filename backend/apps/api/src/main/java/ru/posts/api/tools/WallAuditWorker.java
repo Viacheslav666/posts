@@ -251,13 +251,26 @@ public class WallAuditWorker {
     }
 
     boolean processDeletes(boolean parallel) {
-        List<UUID> workspaceIds = findingRepository.findDistinctWorkspaceIdsByStatus("delete_queued");
-        if (workspaceIds == null || workspaceIds.isEmpty()) {
+        LinkedHashSet<UUID> workspaceIds = new LinkedHashSet<>();
+        addWorkspaceIds(workspaceIds, findingRepository.findDistinctWorkspaceIdsByStatus("delete_queued"));
+        addWorkspaceIds(workspaceIds, findingRepository.findDistinctWorkspaceIdsByStatus("deleting"));
+        if (workspaceIds.isEmpty()) {
             clearDeleteFlags();
             return false;
         }
-        dispatchDeletes(workspaceIds, parallel);
+        dispatchDeletes(new ArrayList<>(workspaceIds), parallel);
         return true;
+    }
+
+    private static void addWorkspaceIds(Set<UUID> target, List<UUID> source) {
+        if (source == null) {
+            return;
+        }
+        for (UUID workspaceId : source) {
+            if (workspaceId != null) {
+                target.add(workspaceId);
+            }
+        }
     }
 
     void dispatchDeletes(List<UUID> workspaceIds, boolean parallel) {
@@ -314,13 +327,20 @@ public class WallAuditWorker {
         Optional<WallAuditFindingEntity> queued =
                 findingRepository.findFirstByWorkspaceIdAndStatusOrderByUpdatedAtAsc(workspaceId, "delete_queued");
         if (queued.isEmpty()) {
+            queued = findingRepository.findFirstByWorkspaceIdAndStatusOrderByUpdatedAtAsc(workspaceId, "deleting");
+        }
+        if (queued.isEmpty()) {
             return;
         }
-        WallAuditFindingEntity finding = refreshQueued(queued.get());
-        if (finding == null) {
+        WallAuditFindingEntity finding = reloadFinding(queued.get());
+        if (!isQueuedDelete(finding.getStatus())) {
             return;
         }
         paceDeletes(workspaceId);
+        finding = reloadFinding(finding);
+        if (!isQueuedDelete(finding.getStatus())) {
+            return;
+        }
         try {
             ChannelEntity channel = finding.getChannelId() == null
                     ? null
@@ -360,15 +380,11 @@ public class WallAuditWorker {
     }
 
     private WallAuditFindingEntity refreshQueued(WallAuditFindingEntity finding) {
-        if (finding == null || finding.getId() == null) {
-            return finding != null && "delete_queued".equals(finding.getStatus()) ? finding : null;
-        }
-        Optional<WallAuditFindingEntity> latest = findingRepository.findById(finding.getId());
-        if (latest.isEmpty()) {
+        if (finding == null) {
             return null;
         }
-        WallAuditFindingEntity current = latest.get();
-        return "delete_queued".equals(current.getStatus()) ? current : null;
+        WallAuditFindingEntity current = reloadFinding(finding);
+        return isQueuedDelete(current.getStatus()) ? current : null;
     }
 
     private static String abortDeleteReason(VkToolsVkException ex) {
@@ -387,9 +403,10 @@ public class WallAuditWorker {
     }
 
     private void failRemainingQueued(UUID workspaceId, Integer errorCode, String reason) {
-        for (WallAuditFindingEntity remaining :
-                findingRepository.findByWorkspaceIdAndStatus(workspaceId, "delete_queued")) {
-            failQueued(remaining, errorCode, reason);
+        for (String status : List.of("delete_queued", "deleting")) {
+            for (WallAuditFindingEntity remaining : findingRepository.findByWorkspaceIdAndStatus(workspaceId, status)) {
+                failQueued(remaining, errorCode, reason);
+            }
         }
     }
 
@@ -428,6 +445,17 @@ public class WallAuditWorker {
         if (wait > 0) {
             sleeper.accept(wait);
         }
+    }
+
+    private WallAuditFindingEntity reloadFinding(WallAuditFindingEntity finding) {
+        if (finding.getId() == null) {
+            return finding;
+        }
+        return findingRepository.findById(finding.getId()).orElse(finding);
+    }
+
+    private static boolean isQueuedDelete(String status) {
+        return "delete_queued".equals(status) || "deleting".equals(status);
     }
 
     private void markDeleted(WallAuditFindingEntity finding) {
@@ -518,11 +546,11 @@ public class WallAuditWorker {
     }
 
     private void failDelete(WallAuditFindingEntity finding, Integer errorCode, String reason) {
-        log.warn("Wall audit delete failed finding={}: {}", finding.getId(), reason);
         WallAuditFindingEntity current = refreshQueued(finding);
         if (current == null) {
             return;
         }
+        log.warn("Wall audit delete failed finding={}: {}", current.getId(), reason);
         current.setStatus("delete_failed");
         current.setDeleteErrorCode(errorCode);
         current.setDeleteErrorMessage(reason);
@@ -532,7 +560,7 @@ public class WallAuditWorker {
         finding.setDeleteErrorCode(errorCode);
         finding.setDeleteErrorMessage(reason);
         finding.setUpdatedAt(current.getUpdatedAt());
-        recordDeleteFailure(finding.getWorkspaceId(), vkDeleteError(reason));
+        recordDeleteFailure(current.getWorkspaceId(), vkDeleteError(reason));
     }
 
     private void recordDeleteFailure(UUID workspaceId, String message) {

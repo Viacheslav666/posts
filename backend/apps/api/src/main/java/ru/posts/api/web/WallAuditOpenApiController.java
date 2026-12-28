@@ -5,6 +5,8 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
@@ -159,7 +161,7 @@ public class WallAuditOpenApiController {
             @PathVariable UUID workspaceId,
             @RequestParam(required = false) String month,
             @RequestParam(required = false) String sort,
-            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) @Min(1) @Max(1000) Integer limit,
             @RequestParam(required = false) Integer offset,
             @RequestParam(required = false) String status) {
         throw new NotImplementedException("wallAuditFindings");
@@ -200,6 +202,18 @@ public class WallAuditOpenApiController {
     public WallAuditDtos.ActionResponse delete(
             @PathVariable UUID workspaceId, @RequestBody WallAuditDtos.FindingIdsRequest request) {
         throw new NotImplementedException("wallAuditFindingsDelete");
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/stop-deletions")
+    @Operation(
+            operationId = "wallAuditFindingsStopDeletions",
+            summary = "Cancel queued VK deletions and return those posts to review")
+    @ApiResponse(
+            responseCode = "200",
+            description = "OK",
+            content = @Content(schema = @Schema(implementation = WallAuditDtos.ActionResponse.class)))
+    public WallAuditDtos.ActionResponse stopDeletions(@PathVariable UUID workspaceId) {
+        throw new NotImplementedException("wallAuditFindingsStopDeletions");
     }
 
     @PostMapping("/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/clear")

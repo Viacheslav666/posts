@@ -21,6 +21,7 @@ import ru.posts.ord.api.OrdApiException;
 import ru.posts.ord.api.OrdCreativeRequest;
 import ru.posts.ord.api.OrdCredentials;
 import ru.posts.ord.api.OrdErrorClass;
+import ru.posts.ord.api.OrdMediaUpload;
 import ru.posts.ord.api.OrdProviderId;
 
 class VkOrdProviderWireMockTest {
@@ -92,6 +93,7 @@ class VkOrdProviderWireMockTest {
                     OrdApiException ord = (OrdApiException) ex;
                     assertThat(ord.errorClass()).isEqualTo(OrdErrorClass.RETRYABLE);
                     assertThat(ord.httpStatus()).contains(503);
+                    assertThat(ord.getMessage()).contains("unavailable");
                     assertThat(provider.classifyError(ex)).isEqualTo(OrdErrorClass.RETRYABLE);
                 });
     }
@@ -156,6 +158,31 @@ class VkOrdProviderWireMockTest {
 
         wireMock.verify(com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor(urlPathEqualTo("/v1/person/my"))
                 .withHeader("Authorization", equalTo("Bearer test-api-key")));
+    }
+
+    @Test
+    void uploadMediaPutsMultipartFile() {
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.put(urlPathEqualTo("/v1/media/media-1"))
+                .willReturn(aResponse().withStatus(201)));
+
+        provider.uploadMedia(
+                credentials, new OrdMediaUpload("media-1", "banner.jpg", "image/jpeg", new byte[] {1, 2, 3}));
+
+        wireMock.verify(putRequestedFor(urlPathEqualTo("/v1/media/media-1"))
+                .withHeader("Authorization", equalTo("Bearer test-api-key")));
+    }
+
+    @Test
+    void updateCreativeKeepsPutByExternalId() {
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.put(urlPathEqualTo("/v3/creative/creative-1"))
+                .willReturn(aResponse()
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"erid\":\"test-erid-updated-0001\"}")));
+
+        CreativeRegistrationResult result = provider.updateCreative(credentials, sampleCreative("creative-1"));
+
+        assertThat(result.erid()).isEqualTo("test-erid-updated-0001");
+        wireMock.verify(putRequestedFor(urlPathEqualTo("/v3/creative/creative-1")));
     }
 
     private static OrdCreativeRequest sampleCreative(String externalId) {

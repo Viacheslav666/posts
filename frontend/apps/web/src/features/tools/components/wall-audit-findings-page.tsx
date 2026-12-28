@@ -19,9 +19,10 @@ import {
   hideDeletedWallAuditFindings,
   hideWallAuditFindings,
   listWallAuditFindings,
+  stopWallAuditDeletions,
 } from '../api/wall-audit-api';
 
-const PAGE_SIZES = [25, 50, 100] as const;
+const PAGE_SIZES = [25, 50, 100, 500, 1000] as const;
 
 const MONTHS = [
   'январь',
@@ -99,6 +100,9 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
   const total = findingsQuery.data?.total ?? 0;
   const months = findingsQuery.data?.months ?? [];
   const pageCount = Math.max(1, Math.ceil(total / pageSize) || 1);
+  const hasQueuedDeletes =
+    Boolean(jobQuery.data?.job?.deleteRequested) ||
+    items.some((item) => item.status === 'delete_queued' || item.status === 'deleting');
 
   useEffect(() => {
     setPage(0);
@@ -135,6 +139,10 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
   });
   const hideDeletedMutation = useMutation({
     mutationFn: () => hideDeletedWallAuditFindings(workspaceId),
+    onSuccess: invalidate,
+  });
+  const stopDeletionsMutation = useMutation({
+    mutationFn: () => stopWallAuditDeletions(workspaceId),
     onSuccess: invalidate,
   });
   const clearMutation = useMutation({
@@ -329,6 +337,17 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
           >
             Очистить все результаты
           </Button>
+          {hasQueuedDeletes ? (
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="wall-audit-stop-deletions"
+              disabled={stopDeletionsMutation.isPending}
+              onClick={() => stopDeletionsMutation.mutate()}
+            >
+              Остановить удаления
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
@@ -345,6 +364,11 @@ export function WallAuditFindingsPage({ workspaceId }: { workspaceId: string }) 
       ) : null}
       {hideDeletedMutation.error ? (
         <p className="text-sm text-destructive">{getErrorMessage(hideDeletedMutation.error)}</p>
+      ) : null}
+      {stopDeletionsMutation.error ? (
+        <p className="text-sm text-destructive" data-testid="wall-audit-stop-deletions-error">
+          {getErrorMessage(stopDeletionsMutation.error)}
+        </p>
       ) : null}
       {clearResultsMutation.error ? (
         <p className="text-sm text-destructive">{getErrorMessage(clearResultsMutation.error)}</p>
@@ -611,7 +635,7 @@ function DeleteStatusBadge({ item }: { item: WallAuditFinding }) {
       </div>
     );
   }
-  if (item.status === 'delete_queued') {
+  if (item.status === 'delete_queued' || item.status === 'deleting') {
     return (
       <span
         className="inline-flex w-fit rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-800"

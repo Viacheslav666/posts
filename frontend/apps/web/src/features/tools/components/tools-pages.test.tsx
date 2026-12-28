@@ -10,12 +10,14 @@ import {
   seedWallAuditFindings,
   seedWallAuditFindingsWithAd,
   seedWallAuditQueuedFinding,
+  seedWallAuditQueuedDeletion,
 } from '@/mocks/wall-audit-store';
 import { PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
 import { setAccessToken } from '@/shared/api-client';
 import { renderWithProviders } from '@/test/render';
 
 import { DeleteToolPage } from './delete-tool-page';
+import { GroupsExportPage } from './groups-export-page';
 import { JobProgressCard } from './job-progress-card';
 import { ResolveIdPage } from './resolve-id-page';
 import { ToolsHubPage } from './tools-hub-page';
@@ -156,6 +158,8 @@ describe('VK tools pages', () => {
     expect(screen.getByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000002')).toHaveClass('bg-amber-100/80');
     expect(screen.getByTestId('wall-audit-findings-total')).toHaveTextContent('Всего: 2');
     expect(screen.getByTestId('wall-audit-page-size')).toHaveValue('25');
+    expect(screen.getByTestId('wall-audit-page-size')).toHaveTextContent('500');
+    expect(screen.getByTestId('wall-audit-page-size')).toHaveTextContent('1000');
     await user.click(screen.getByTestId('wall-audit-select-all'));
     await user.click(screen.getByTestId('wall-audit-hide-selected'));
     await waitFor(() => {
@@ -193,6 +197,10 @@ describe('VK tools pages', () => {
     await user.selectOptions(screen.getByTestId('wall-audit-page-size'), '50');
     expect(await screen.findByTestId('wall-audit-page-indicator')).toHaveTextContent('Страница 1 из 1');
     expect(screen.getAllByTestId(/wall-audit-finding-/)).toHaveLength(30);
+    await user.selectOptions(screen.getByTestId('wall-audit-page-size'), '500');
+    expect(screen.getByTestId('wall-audit-page-size')).toHaveValue('500');
+    await user.selectOptions(screen.getByTestId('wall-audit-page-size'), '1000');
+    expect(screen.getByTestId('wall-audit-page-size')).toHaveValue('1000');
   });
 
   it('shows robot group progress with search, filter and selected scan start', async () => {
@@ -231,6 +239,22 @@ describe('VK tools pages', () => {
     await waitFor(() => {
       expect(screen.getByText('Пока нет постов на проверку.')).toBeInTheDocument();
     });
+  });
+
+  it('stops queued VK deletions and returns those posts to review', async () => {
+    const user = userEvent.setup();
+    seedWallAuditQueuedDeletion();
+    renderWithProviders(<WallAuditFindingsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    expect(await screen.findByTestId('wall-audit-status-019a0000-find-7000-8000-000000000001')).toHaveTextContent(
+      'Удаляем из ВК',
+    );
+    expect(screen.getByTestId('wall-audit-stop-deletions')).toHaveTextContent('Остановить удаления');
+    await user.click(screen.getByTestId('wall-audit-stop-deletions'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('wall-audit-stop-deletions')).not.toBeInTheDocument();
+    });
+    expect(screen.queryByTestId('wall-audit-status-019a0000-find-7000-8000-000000000001')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000001')).toBeInTheDocument();
   });
 
   it('asks for confirmation before deleting a review post from VK', async () => {
@@ -413,5 +437,36 @@ describe('VK tools pages', () => {
     expect(screen.getByTestId('tools-job-partial')).toHaveTextContent('Обработано: 4');
     expect(screen.getByTestId('tools-job-partial')).toHaveTextContent('осталось: 6');
     expect(screen.getByTestId('tools-job-pause-hint')).toHaveTextContent('Сделайте паузу и продолжите');
+  });
+
+  it('exports the VK groups list as CSV and XLSX with subscriber counts', async () => {
+    const user = userEvent.setup();
+    const downloads: string[] = [];
+    const createObjectURL = vi.fn(() => 'blob:groups-export');
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function mockClick(
+      this: HTMLAnchorElement,
+    ) {
+      downloads.push(this.download);
+    });
+
+    renderWithProviders(<GroupsExportPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    expect(await screen.findByTestId('tools-export-page')).toBeInTheDocument();
+    expect(await screen.findByText('Количество подписчиков')).toBeInTheDocument();
+    expect(screen.getByTestId('tools-export-download')).toHaveTextContent('Скачать CSV');
+    expect(screen.getByTestId('tools-export-download-xlsx')).toHaveTextContent('Скачать XLSX');
+    expect(screen.getAllByText('1000').length).toBeGreaterThan(0);
+
+    await user.click(screen.getByTestId('tools-export-download'));
+    await waitFor(() => {
+      expect(downloads).toContain('vk-groups.csv');
+    });
+    await user.click(screen.getByTestId('tools-export-download-xlsx'));
+    await waitFor(() => {
+      expect(downloads).toContain('vk-groups.xlsx');
+    });
+    click.mockRestore();
   });
 });

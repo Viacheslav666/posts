@@ -97,7 +97,7 @@ function findingStillRelevant(item: WallAuditFinding, words: string[], searchAds
   return Boolean(searchAds && item.ad);
 }
 
-const TABLE_STATUSES = new Set(['pending', 'delete_queued', 'deleted', 'delete_failed']);
+const TABLE_STATUSES = new Set(['pending', 'delete_queued', 'deleting', 'deleted', 'delete_failed']);
 
 function visibleFindings(status?: string | null) {
   const filter = status && status !== 'all' ? status : 'all';
@@ -106,7 +106,7 @@ function visibleFindings(status?: string | null) {
       return false;
     }
     if (filter === 'pending') {
-      return item.status === 'pending' || item.status === 'delete_queued';
+      return item.status === 'pending' || item.status === 'delete_queued' || item.status === 'deleting';
     }
     if (filter === 'deleted' || filter === 'delete_failed') {
       return item.status === filter;
@@ -378,6 +378,15 @@ export function seedWallAuditFindings(count: number, mixedStatuses = false) {
   }));
 }
 
+export function seedWallAuditQueuedDeletion() {
+  findings = findings.map((item, index) =>
+    index === 0 ? { ...item, status: 'delete_queued' } : item,
+  );
+  if (job) {
+    job = { ...job, deleteRequested: true };
+  }
+}
+
 export function seedWallAuditFindingsWithAd(count: number) {
   seedWallAuditFindings(count, true);
   findings = [
@@ -585,7 +594,7 @@ export const wallAuditHandlers: HttpHandler[] = [
     const month = url.searchParams.get('month') ?? 'all';
     const sort = url.searchParams.get('sort') ?? 'newest';
     const status = url.searchParams.get('status') ?? 'all';
-    const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? '25') || 25, 1), 100);
+    const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? '25') || 25, 1), 1000);
     const offset = Math.max(Number(url.searchParams.get('offset') ?? '0') || 0, 0);
     let items = visibleFindings(status);
     if (month && month !== 'all') {
@@ -641,6 +650,20 @@ export const wallAuditHandlers: HttpHandler[] = [
       }
       return { ...item, status: 'deleted', deleteErrorCode: undefined, deleteErrorMessage: undefined };
     });
+    return HttpResponse.json({ updated, job });
+  }),
+  http.post('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/findings/stop-deletions', ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.manage') ?? requireWorkspace(request, String(params.workspaceId));
+    if (denied) return denied;
+    let updated = 0;
+    findings = findings.map((item) => {
+      if (item.status !== 'delete_queued' && item.status !== 'deleting') return item;
+      updated += 1;
+      return { ...item, status: 'pending', deleteErrorCode: undefined, deleteErrorMessage: undefined };
+    });
+    if (job) {
+      job = { ...job, deleteRequested: false };
+    }
     return HttpResponse.json({ updated, job });
   }),
   http.post('/api/v1/workspaces/:workspaceId/tools/vk/wall-audit/findings/hide-deleted', ({ request, params }) => {

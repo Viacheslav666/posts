@@ -40,8 +40,11 @@ public class WallAuditService {
     static final List<String> OPEN_STATUSES =
             List.of("queued", "running", "paused", "paused_rate_limit", "paused_captcha", "paused_daily_limit");
     static final Set<Integer> DAILY_LIMITS = Set.of(100, 200, 500, 1000, 1500, 2000);
-    static final List<String> TABLE_STATUSES = List.of("pending", "delete_queued", "deleted", "delete_failed");
+    static final List<String> TABLE_STATUSES =
+            List.of("pending", "delete_queued", "deleting", "deleted", "delete_failed");
+    static final int FINDINGS_PAGE_SIZE_MAX = 1000;
     static final List<String> RETRYABLE_DELETE_STATUSES = List.of("pending", "delete_failed");
+    static final List<String> QUEUED_DELETE_STATUSES = List.of("delete_queued", "deleting");
 
     private final WorkspaceAccessService access;
     private final ChannelRepository channelRepository;
@@ -348,7 +351,7 @@ public class WallAuditService {
             from = yearMonth.atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC);
             to = yearMonth.plusMonths(1).atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC);
         }
-        int size = limit == null ? 25 : Math.min(Math.max(limit, 1), 100);
+        int size = limit == null ? 25 : Math.min(Math.max(limit, 1), FINDINGS_PAGE_SIZE_MAX);
         int skip = offset == null ? 0 : Math.max(offset, 0);
         Sort order = "oldest".equals(sort)
                 ? Sort.by("postedAt").ascending()
@@ -364,7 +367,7 @@ public class WallAuditService {
         String filter =
                 status == null || status.isBlank() ? "all" : status.trim().toLowerCase(Locale.ROOT);
         return switch (filter) {
-            case "pending", "new" -> List.of("pending", "delete_queued");
+            case "pending", "new" -> List.of("pending", "delete_queued", "deleting");
             case "deleted" -> List.of("deleted");
             case "delete_failed", "failed" -> List.of("delete_failed");
             default -> TABLE_STATUSES;
@@ -422,6 +425,30 @@ public class WallAuditService {
             ids.addAll(queued);
             job.setDeleteFindingIds(ids);
             job.setUpdatedAt(Instant.now());
+            jobRepository.save(job);
+        }
+        return new WallAuditDtos.ActionResponse(updated, job == null ? null : toJob(job));
+    }
+
+    @Transactional
+    public WallAuditDtos.ActionResponse stopDeletions(UUID userId, UUID workspaceId) {
+        access.requirePermission(workspaceId, userId, "channels.manage");
+        int updated = 0;
+        Instant now = Instant.now();
+        for (WallAuditFindingEntity finding :
+                findingRepository.findByWorkspaceIdAndStatusIn(workspaceId, QUEUED_DELETE_STATUSES)) {
+            finding.setStatus("pending");
+            finding.setDeleteErrorCode(null);
+            finding.setDeleteErrorMessage(null);
+            finding.setUpdatedAt(now);
+            findingRepository.save(finding);
+            updated++;
+        }
+        WallAuditJobEntity job = latestJob(workspaceId).orElse(null);
+        if (job != null) {
+            job.setDeleteRequested(false);
+            job.setDeleteFindingIds(List.of());
+            job.setUpdatedAt(now);
             jobRepository.save(job);
         }
         return new WallAuditDtos.ActionResponse(updated, job == null ? null : toJob(job));

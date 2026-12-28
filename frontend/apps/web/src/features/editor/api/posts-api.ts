@@ -37,6 +37,15 @@ export async function registerPostOrd(postId: string): Promise<OrdRegisterCreati
   );
 }
 
+export async function updatePostOrdCreative(postId: string): Promise<OrdRegisterCreativeResponse> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/posts/{postId}/ord/update-creative', {
+      params: { path: { postId } },
+    }),
+  );
+}
+
 export async function rewritePostText(body: RewritePostRequest): Promise<RewritePostResponse> {
   const client = getApiClient();
   return unwrapApi(await client.POST('/api/v1/posts/rewrite', { body }));

@@ -38,6 +38,7 @@ const EXPECTED: Record<PermissionAction, WorkspaceRole[]> = {
   'posts.bulk': ['owner', 'admin', 'editor'],
   'posts.retry_publish': ['owner', 'admin', 'editor'],
   'posts.ad.schedule': ['owner', 'admin', 'editor'],
+  'ord.register': ['owner', 'admin', 'editor'],
   'calendar.view': ['owner', 'admin', 'editor', 'author', 'viewer'],
   'calendar.move': ['owner', 'admin', 'editor'],
   'analytics.view': ['owner', 'admin', 'editor', 'author', 'viewer'],
