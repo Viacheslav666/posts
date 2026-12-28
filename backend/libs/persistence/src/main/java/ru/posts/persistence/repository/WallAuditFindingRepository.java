@@ -21,6 +21,12 @@ public interface WallAuditFindingRepository extends JpaRepository<WallAuditFindi
 
     List<WallAuditFindingEntity> findByStatusOrderByUpdatedAtAsc(String status, Pageable pageable);
 
+    Optional<WallAuditFindingEntity> findFirstByWorkspaceIdAndStatusOrderByUpdatedAtAsc(
+            UUID workspaceId, String status);
+
+    @Query("select distinct f.workspaceId from WallAuditFindingEntity f where f.status = :status")
+    List<UUID> findDistinctWorkspaceIdsByStatus(@Param("status") String status);
+
     long countByWorkspaceIdAndStatus(UUID workspaceId, String status);
 
     List<WallAuditFindingEntity> findByWorkspaceIdAndStatus(UUID workspaceId, String status);

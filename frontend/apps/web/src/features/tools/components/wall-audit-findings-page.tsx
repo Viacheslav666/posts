@@ -590,11 +590,14 @@ function FindingRow({
                 Удалить
               </Button>
             ) : null}
-            {item.status !== 'deleted' && item.status !== 'delete_queued' && item.status !== 'deleting' ? (
-              <Button type="button" variant="outline" onClick={() => onHide(id)}>
-                Оставить и скрыть
-              </Button>
-            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              data-testid={`wall-audit-hide-${id}`}
+              onClick={() => onHide(id)}
+            >
+              Оставить и скрыть
+            </Button>
           </div>
         ) : null}
       </td>

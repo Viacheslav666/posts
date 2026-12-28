@@ -4,10 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resetVkToolsStore } from '@/mocks/vk-tools-store';
 import {
+  failWallAuditDeletes,
   resetWallAuditStore,
   seedWallAuditFailedFinding,
   seedWallAuditFindings,
   seedWallAuditFindingsWithAd,
+  seedWallAuditQueuedFinding,
   seedWallAuditQueuedDeletion,
 } from '@/mocks/wall-audit-store';
 import { PERSONAL_WORKSPACE_ID } from '@/mocks/workspace-store';
@@ -120,7 +122,10 @@ describe('VK tools pages', () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(screen.getByTestId('wall-audit-status')).toHaveTextContent('Выполняется');
-    expect(screen.getByTestId('wall-audit-progress-counts')).toHaveTextContent('Проанализировано: 1. Осталось: 1.');
+    expect(screen.getByTestId('wall-audit-progress-counts')).toHaveTextContent(
+      'Проанализировано: 1 из 3. Осталось: 2.',
+    );
+    expect(screen.getByTestId('wall-audit-groups-total')).toHaveTextContent('Всего: 3');
     await user.click(screen.getByTestId('wall-audit-stop'));
     expect(await screen.findByTestId('wall-audit-status')).toHaveTextContent('Пауза');
     await user.click(screen.getByTestId('wall-audit-start'));
@@ -219,9 +224,11 @@ describe('VK tools pages', () => {
 
   it('clears review results without deleting posts from VK', async () => {
     const user = userEvent.setup();
+    seedWallAuditQueuedFinding();
     renderWithProviders(<WallAuditFindingsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
     expect(await screen.findByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000001')).toBeInTheDocument();
-    expect(screen.getByTestId('wall-audit-findings-total')).toHaveTextContent('Всего: 2');
+    expect(screen.getByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000004')).toBeInTheDocument();
+    expect(screen.getByTestId('wall-audit-findings-total')).toHaveTextContent('Всего: 3');
     await user.click(screen.getByTestId('wall-audit-clear-results'));
     expect(
       screen.getByText(
@@ -286,6 +293,57 @@ describe('VK tools pages', () => {
     await waitFor(() => {
       expect(screen.getByText('Пока нет постов на проверку.')).toBeInTheDocument();
     });
+  });
+
+  it('moves a failed VK delete to not deleted instead of leaving it deleting', async () => {
+    const user = userEvent.setup();
+    failWallAuditDeletes();
+    renderWithProviders(<WallAuditFindingsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    expect(await screen.findByTestId('wall-audit-findings-page')).toBeInTheDocument();
+    await user.click(await screen.findByTestId('wall-audit-delete-019a0000-find-7000-8000-000000000001'));
+    await user.click(screen.getByTestId('wall-audit-confirm-delete-single'));
+    await waitFor(() => {
+      expect(screen.getByTestId('wall-audit-status-019a0000-find-7000-8000-000000000001')).toHaveTextContent(
+        'Пост не удалён из ВК',
+      );
+    });
+    expect(screen.queryByText('Удаляем из ВК')).not.toBeInTheDocument();
+    expect(screen.getByText('Недостаточно прав для удаления поста')).toBeInTheDocument();
+    expect(screen.getByTestId('wall-audit-delete-019a0000-find-7000-8000-000000000001')).toBeInTheDocument();
+    expect(screen.getByTestId('wall-audit-hide-019a0000-find-7000-8000-000000000001')).toBeInTheDocument();
+  });
+
+  it('removes a deleting row from the table without deleting it from VK', async () => {
+    const user = userEvent.setup();
+    seedWallAuditQueuedFinding();
+    renderWithProviders(<WallAuditFindingsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    expect(await screen.findByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000004')).toBeInTheDocument();
+    expect(screen.getByTestId('wall-audit-status-019a0000-find-7000-8000-000000000004')).toHaveTextContent(
+      'Удаляем из ВК',
+    );
+    expect(screen.getByTestId('wall-audit-hide-019a0000-find-7000-8000-000000000004')).toBeInTheDocument();
+    await user.click(screen.getByTestId('wall-audit-select-all'));
+    await user.click(screen.getByTestId('wall-audit-remove-selected-from-table'));
+    await waitFor(() => {
+      expect(screen.getByText('Пока нет постов на проверку.')).toBeInTheDocument();
+    });
+  });
+
+  it('clears deleting and failed rows from the review table', async () => {
+    const user = userEvent.setup();
+    seedWallAuditQueuedFinding();
+    seedWallAuditFailedFinding();
+    renderWithProviders(<WallAuditFindingsPage workspaceId={PERSONAL_WORKSPACE_ID} />);
+    expect(await screen.findByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000004')).toBeInTheDocument();
+    expect(screen.getByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000003')).toBeInTheDocument();
+    await user.click(screen.getByTestId('wall-audit-clear-table'));
+    await user.click(screen.getByTestId('wall-audit-confirm-clear-table'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000004')).not.toBeInTheDocument();
+    });
+    expect(screen.queryByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000003')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000001')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wall-audit-finding-019a0000-find-7000-8000-000000000002')).toBeInTheDocument();
   });
 
   it('keeps failed VK deletions in the table and can select them for retry', async () => {

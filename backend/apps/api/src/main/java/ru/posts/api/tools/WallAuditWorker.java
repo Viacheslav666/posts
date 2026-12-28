@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -22,7 +23,6 @@ import java.util.function.LongConsumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import ru.posts.api.error.ApiException;
@@ -57,10 +57,12 @@ public class WallAuditWorker {
     private final VkToolsVkClient vk;
     private final VkToolsProperties properties;
     private final ExecutorService scanPool;
+    private final ExecutorService deletePool;
     private final Set<UUID> inFlight = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> inFlightDeletes = ConcurrentHashMap.newKeySet();
     private final AtomicInteger roundRobin = new AtomicInteger();
     private LongConsumer sleeper = WallAuditWorker::sleepQuietly;
-    private volatile long lastDeleteAt;
+    private final ConcurrentHashMap<UUID, Long> lastDeleteAtByWorkspace = new ConcurrentHashMap<>();
 
     public WallAuditWorker(
             WallAuditJobRepository jobRepository,
@@ -78,6 +80,7 @@ public class WallAuditWorker {
         this.vk = vk;
         this.properties = properties;
         this.scanPool = Executors.newFixedThreadPool(workerThreads(properties), scanThreadFactory());
+        this.deletePool = Executors.newFixedThreadPool(workerThreads(properties), deleteThreadFactory());
     }
 
     void useSleeper(LongConsumer sleeper) {
@@ -89,14 +92,14 @@ public class WallAuditWorker {
         if (!properties.isWorkerEnabled()) {
             return;
         }
-        processDelete();
+        processDeletes(true);
         autoResumeDailyLimits();
         autoResumeDisconnected();
         dispatchActiveScans(true);
     }
 
     public void processOnce() {
-        if (processDelete()) {
+        if (processDeletes(false)) {
             return;
         }
         autoResumeDailyLimits();
@@ -107,8 +110,10 @@ public class WallAuditWorker {
     @PreDestroy
     void shutdown() {
         scanPool.shutdownNow();
+        deletePool.shutdownNow();
         try {
             scanPool.awaitTermination(2, TimeUnit.SECONDS);
+            deletePool.awaitTermination(2, TimeUnit.SECONDS);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
         }
@@ -188,6 +193,15 @@ public class WallAuditWorker {
         };
     }
 
+    private static ThreadFactory deleteThreadFactory() {
+        AtomicInteger seq = new AtomicInteger();
+        return runnable -> {
+            Thread thread = new Thread(runnable, "wall-audit-delete-" + seq.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        };
+    }
+
     private void autoResumeDailyLimits() {
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
         for (WallAuditJobEntity job : jobRepository.findByStatusInOrderByCreatedAtAsc(List.of("paused_daily_limit"))) {
@@ -236,22 +250,96 @@ public class WallAuditWorker {
         }
     }
 
-    private boolean processDelete() {
-        List<WallAuditFindingEntity> queued =
-                findingRepository.findByStatusOrderByUpdatedAtAsc("delete_queued", PageRequest.of(0, 1));
-        if (queued.isEmpty()) {
+    boolean processDeletes(boolean parallel) {
+        LinkedHashSet<UUID> workspaceIds = new LinkedHashSet<>();
+        addWorkspaceIds(workspaceIds, findingRepository.findDistinctWorkspaceIdsByStatus("delete_queued"));
+        addWorkspaceIds(workspaceIds, findingRepository.findDistinctWorkspaceIdsByStatus("deleting"));
+        if (workspaceIds.isEmpty()) {
             clearDeleteFlags();
             return false;
         }
-        WallAuditFindingEntity finding = queued.get(0);
-        finding = reloadFinding(finding);
-        if (!isQueuedDelete(finding.getStatus())) {
-            return true;
+        dispatchDeletes(new ArrayList<>(workspaceIds), parallel);
+        return true;
+    }
+
+    private static void addWorkspaceIds(Set<UUID> target, List<UUID> source) {
+        if (source == null) {
+            return;
         }
-        paceDeletes();
+        for (UUID workspaceId : source) {
+            if (workspaceId != null) {
+                target.add(workspaceId);
+            }
+        }
+    }
+
+    void dispatchDeletes(List<UUID> workspaceIds, boolean parallel) {
+        List<UUID> ready = new ArrayList<>();
+        for (UUID workspaceId : workspaceIds) {
+            if (workspaceId != null && !inFlightDeletes.contains(workspaceId)) {
+                ready.add(workspaceId);
+            }
+        }
+        if (ready.isEmpty()) {
+            return;
+        }
+        if (!parallel || ready.size() == 1) {
+            for (UUID workspaceId : ready) {
+                runWorkspaceDelete(workspaceId);
+            }
+            return;
+        }
+        List<Future<?>> futures = new ArrayList<>();
+        for (UUID workspaceId : ready) {
+            futures.add(deletePool.submit(() -> runWorkspaceDelete(workspaceId)));
+        }
+        for (Future<?> future : futures) {
+            try {
+                future.get();
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                failInterruptedDeletes(ready);
+                return;
+            } catch (Exception ex) {
+                log.warn("Wall audit parallel delete failed: {}", ex.getMessage());
+            }
+        }
+    }
+
+    private void runWorkspaceDelete(UUID workspaceId) {
+        if (!inFlightDeletes.add(workspaceId)) {
+            return;
+        }
+        try {
+            processWorkspaceDelete(workspaceId);
+        } catch (RuntimeException ex) {
+            log.warn("Wall audit delete failed workspace={}: {}", workspaceId, ex.getMessage());
+            failRemainingQueued(
+                    workspaceId,
+                    null,
+                    humanDeleteReason(null, ex.getMessage() == null ? "ошибка VK" : ex.getMessage()));
+        } finally {
+            inFlightDeletes.remove(workspaceId);
+        }
+    }
+
+    private void processWorkspaceDelete(UUID workspaceId) {
+        Optional<WallAuditFindingEntity> queued =
+                findingRepository.findFirstByWorkspaceIdAndStatusOrderByUpdatedAtAsc(workspaceId, "delete_queued");
+        if (queued.isEmpty()) {
+            queued = findingRepository.findFirstByWorkspaceIdAndStatusOrderByUpdatedAtAsc(workspaceId, "deleting");
+        }
+        if (queued.isEmpty()) {
+            return;
+        }
+        WallAuditFindingEntity finding = reloadFinding(queued.get());
+        if (!isQueuedDelete(finding.getStatus())) {
+            return;
+        }
+        paceDeletes(workspaceId);
         finding = reloadFinding(finding);
         if (!isQueuedDelete(finding.getStatus())) {
-            return true;
+            return;
         }
         try {
             ChannelEntity channel = finding.getChannelId() == null
@@ -265,28 +353,67 @@ public class WallAuditWorker {
             deleteOnVkWithRetry(finding, channel, token);
             markDeleted(finding);
         } catch (VkToolsVkException ex) {
-            lastDeleteAt = System.currentTimeMillis();
+            lastDeleteAtByWorkspace.put(workspaceId, System.currentTimeMillis());
             if (ex.floodControl() || ex.rateLimitReached()) {
                 stopBatchForRateLimit(finding, ex);
-                return true;
+                return;
             }
             if (ex.captchaNeeded() || ex.connectionLost()) {
+                abortWorkspaceDeletes(
+                        finding, ex.getErrorCode(), humanDeleteReason(ex.getErrorCode(), abortDeleteReason(ex)));
                 pauseJobsForDelete(finding.getWorkspaceId(), ex);
-                return true;
+                return;
             }
             failDelete(finding, ex.getErrorCode(), humanDeleteReason(ex.getErrorCode(), ex.getMessage()));
         } catch (ApiException ex) {
-            lastDeleteAt = System.currentTimeMillis();
+            lastDeleteAtByWorkspace.put(workspaceId, System.currentTimeMillis());
             if (ProblemCodes.CHANNEL_REAUTH_REQUIRED.equals(ex.getCode())) {
+                abortWorkspaceDeletes(finding, null, humanDeleteReason(null, ex.getMessage()));
                 pauseJobsForToken(finding.getWorkspaceId(), ex.getMessage());
-                return true;
+                return;
             }
             failDelete(finding, null, humanDeleteReason(null, ex.getMessage()));
         } catch (RuntimeException ex) {
-            lastDeleteAt = System.currentTimeMillis();
+            lastDeleteAtByWorkspace.put(workspaceId, System.currentTimeMillis());
             failDelete(finding, null, humanDeleteReason(null, ex.getMessage()));
         }
-        return true;
+    }
+
+    private WallAuditFindingEntity refreshQueued(WallAuditFindingEntity finding) {
+        if (finding == null) {
+            return null;
+        }
+        WallAuditFindingEntity current = reloadFinding(finding);
+        return isQueuedDelete(current.getStatus()) ? current : null;
+    }
+
+    private static String abortDeleteReason(VkToolsVkException ex) {
+        if (ex.captchaNeeded()) {
+            return "VK запросил капчу. Удаление остановлено.";
+        }
+        if (ex.connectionLost()) {
+            return "Связь с VK прервалась. Повторите удаление после восстановления подключения.";
+        }
+        return ex.getMessage();
+    }
+
+    private void abortWorkspaceDeletes(WallAuditFindingEntity current, Integer errorCode, String reason) {
+        failDelete(current, errorCode, reason);
+        failRemainingQueued(current.getWorkspaceId(), errorCode, reason);
+    }
+
+    private void failRemainingQueued(UUID workspaceId, Integer errorCode, String reason) {
+        for (String status : List.of("delete_queued", "deleting")) {
+            for (WallAuditFindingEntity remaining : findingRepository.findByWorkspaceIdAndStatus(workspaceId, status)) {
+                failQueued(remaining, errorCode, reason);
+            }
+        }
+    }
+
+    private void failInterruptedDeletes(List<UUID> workspaceIds) {
+        for (UUID workspaceId : workspaceIds) {
+            failRemainingQueued(workspaceId, null, "Удаление прервано");
+        }
     }
 
     private void deleteOnVkWithRetry(
@@ -295,10 +422,10 @@ public class WallAuditWorker {
         while (true) {
             try {
                 deleteOnVk(finding, channel, token);
-                lastDeleteAt = System.currentTimeMillis();
+                lastDeleteAtByWorkspace.put(finding.getWorkspaceId(), System.currentTimeMillis());
                 return;
             } catch (VkToolsVkException ex) {
-                lastDeleteAt = System.currentTimeMillis();
+                lastDeleteAtByWorkspace.put(finding.getWorkspaceId(), System.currentTimeMillis());
                 if (ex.tooManyRequests() && retries < TOO_MANY_REQUESTS_RETRIES) {
                     retries++;
                     sleeper.accept(DELETE_PACE_MS * retries);
@@ -309,8 +436,9 @@ public class WallAuditWorker {
         }
     }
 
-    private void paceDeletes() {
-        if (lastDeleteAt <= 0) {
+    private void paceDeletes(UUID workspaceId) {
+        Long lastDeleteAt = lastDeleteAtByWorkspace.get(workspaceId);
+        if (lastDeleteAt == null || lastDeleteAt <= 0) {
             return;
         }
         long wait = DELETE_PACE_MS - (System.currentTimeMillis() - lastDeleteAt);
@@ -331,31 +459,40 @@ public class WallAuditWorker {
     }
 
     private void markDeleted(WallAuditFindingEntity finding) {
-        WallAuditFindingEntity current = reloadFinding(finding);
+        WallAuditFindingEntity current = refreshQueued(finding);
+        if (current == null) {
+            return;
+        }
         current.setStatus("deleted");
         current.setDeleteErrorCode(null);
         current.setDeleteErrorMessage(null);
         current.setUpdatedAt(Instant.now());
         findingRepository.save(current);
         finding.setStatus("deleted");
+        finding.setDeleteErrorCode(null);
+        finding.setDeleteErrorMessage(null);
     }
 
     private void stopBatchForRateLimit(WallAuditFindingEntity current, VkToolsVkException ex) {
         String reason = humanDeleteReason(ex.getErrorCode(), RATE_LIMIT_REASON);
         failDelete(current, ex.getErrorCode(), reason);
-        for (WallAuditFindingEntity remaining :
-                findingRepository.findByWorkspaceIdAndStatus(current.getWorkspaceId(), "delete_queued")) {
-            failQueuedForRateLimit(remaining, ex.getErrorCode(), reason);
-        }
+        failRemainingQueued(current.getWorkspaceId(), ex.getErrorCode(), reason);
         recordDeleteFailure(current.getWorkspaceId(), vkDeleteError(reason));
     }
 
-    private void failQueuedForRateLimit(WallAuditFindingEntity finding, Integer errorCode, String reason) {
+    private void failQueued(WallAuditFindingEntity finding, Integer errorCode, String reason) {
+        WallAuditFindingEntity current = refreshQueued(finding);
+        if (current == null) {
+            return;
+        }
+        current.setStatus("delete_failed");
+        current.setDeleteErrorCode(errorCode);
+        current.setDeleteErrorMessage(reason);
+        current.setUpdatedAt(Instant.now());
+        findingRepository.save(current);
         finding.setStatus("delete_failed");
         finding.setDeleteErrorCode(errorCode);
         finding.setDeleteErrorMessage(reason);
-        finding.setUpdatedAt(Instant.now());
-        findingRepository.save(finding);
     }
 
     private void deleteOnVk(WallAuditFindingEntity finding, ChannelEntity channel, VkToolsTokenResolver.Token token) {
@@ -409,8 +546,8 @@ public class WallAuditWorker {
     }
 
     private void failDelete(WallAuditFindingEntity finding, Integer errorCode, String reason) {
-        WallAuditFindingEntity current = reloadFinding(finding);
-        if (!isQueuedDelete(current.getStatus())) {
+        WallAuditFindingEntity current = refreshQueued(finding);
+        if (current == null) {
             return;
         }
         log.warn("Wall audit delete failed finding={}: {}", current.getId(), reason);
@@ -420,6 +557,9 @@ public class WallAuditWorker {
         current.setUpdatedAt(Instant.now());
         findingRepository.save(current);
         finding.setStatus("delete_failed");
+        finding.setDeleteErrorCode(errorCode);
+        finding.setDeleteErrorMessage(reason);
+        finding.setUpdatedAt(current.getUpdatedAt());
         recordDeleteFailure(current.getWorkspaceId(), vkDeleteError(reason));
     }
 

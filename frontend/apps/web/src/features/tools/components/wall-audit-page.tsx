@@ -310,7 +310,7 @@ export function WallAuditPage({ workspaceId }: { workspaceId: string }) {
               </p>
             </div>
             <p className="text-sm text-muted-foreground" data-testid="wall-audit-progress-counts">
-              Проанализировано: {checked}. Осталось: {remaining}.
+              Проанализировано: {checked} из {total}. Осталось: {remaining}.
             </p>
           </div>
           <Progress value={percent} />

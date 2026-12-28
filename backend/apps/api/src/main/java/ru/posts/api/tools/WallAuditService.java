@@ -487,7 +487,7 @@ public class WallAuditService {
     }
 
     static boolean canHide(String status) {
-        return "pending".equals(status) || "delete_failed".equals(status) || "deleted".equals(status);
+        return TABLE_STATUSES.contains(status);
     }
 
     static boolean isAdFinding(WallAuditFindingEntity finding) {
@@ -767,7 +767,8 @@ public class WallAuditService {
         List<UUID> channelIds =
                 job.getChannelIds().stream().map(UUID::fromString).toList();
         int pending = (int) findingRepository.countByWorkspaceIdAndStatus(job.getWorkspaceId(), "pending");
-        int remaining = Math.max(job.getCommunitiesTotal() - job.getCommunitiesChecked(), 0);
+        int total = displayedCommunitiesTotal(job);
+        int remaining = Math.max(total - job.getCommunitiesChecked(), 0);
         return new WallAuditDtos.Job(
                 job.getId(),
                 job.getWorkspaceId(),
@@ -777,7 +778,7 @@ public class WallAuditService {
                 job.getTriggerWords(),
                 job.isSearchAds(),
                 job.getDailyLimit(),
-                job.getCommunitiesTotal(),
+                total,
                 job.getCommunitiesChecked(),
                 remaining,
                 job.getCommunitiesCheckedToday(),
@@ -816,16 +817,33 @@ public class WallAuditService {
                 finding.getDeleteErrorMessage());
     }
 
-    private List<ChannelEntity> robotChannels(UUID workspaceId, WallAuditJobEntity job) {
-        String scope = job == null || job.getScope() == null ? "all" : job.getScope();
-        List<UUID> selected = job == null
-                ? List.of()
-                : job.getChannelIds().stream().map(UUID::fromString).toList();
-        if (job != null && "selected".equals(scope) && selected.isEmpty()) {
-            selected = List.of();
+    private int displayedCommunitiesTotal(WallAuditJobEntity job) {
+        if (scanOpen(job)) {
+            int scanSize = job.scanChannelIds().size();
+            return scanSize > 0 ? scanSize : job.getCommunitiesTotal();
         }
-        List<ChannelEntity> channels = resolveChannels(workspaceId, job == null ? "all" : scope, selected);
-        return withoutExcluded(channels, job == null ? List.of() : job.getExcludedChannelIds());
+        if (job.getRunChannelIds() != null && !job.getRunChannelIds().isEmpty()) {
+            return job.getRunChannelIds().size();
+        }
+        return robotChannels(job.getWorkspaceId(), job).size();
+    }
+
+    private List<ChannelEntity> robotChannels(UUID workspaceId, WallAuditJobEntity job) {
+        if (job == null) {
+            return resolveChannels(workspaceId, "all", List.of());
+        }
+        String scope = job.getScope() == null ? "all" : job.getScope();
+        List<UUID> selected = job.getChannelIds().stream().map(UUID::fromString).toList();
+        if (scanOpen(job) || "selected".equals(scope)) {
+            List<ChannelEntity> snapshot = resolveChannels(workspaceId, "selected", selected);
+            return withoutExcluded(snapshot, job.getExcludedChannelIds());
+        }
+        List<ChannelEntity> channels = resolveChannels(workspaceId, scope, selected);
+        return withoutExcluded(channels, job.getExcludedChannelIds());
+    }
+
+    private static boolean scanOpen(WallAuditJobEntity job) {
+        return job.getStatus() != null && OPEN_STATUSES.contains(job.getStatus());
     }
 
     private List<ChannelEntity> withoutExcluded(List<ChannelEntity> channels, List<String> excluded) {
