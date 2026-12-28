@@ -54,6 +54,9 @@ public class OrdCreativeEntity extends BaseUuidEntity {
     @Column(name = "registered_at")
     private Instant registeredAt;
 
+    @Column(name = "last_synced_at")
+    private Instant lastSyncedAt;
+
     @Column(name = "last_error")
     private String lastError;
 
@@ -198,6 +201,14 @@ public class OrdCreativeEntity extends BaseUuidEntity {
 
     public void setRegisteredAt(Instant registeredAt) {
         this.registeredAt = registeredAt;
+    }
+
+    public Instant getLastSyncedAt() {
+        return lastSyncedAt;
+    }
+
+    public void setLastSyncedAt(Instant lastSyncedAt) {
+        this.lastSyncedAt = lastSyncedAt;
     }
 
     public String getLastError() {

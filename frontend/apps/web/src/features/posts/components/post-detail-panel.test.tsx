@@ -63,6 +63,36 @@ describe('PostDetailPanel scheduled actions', () => {
     expect(new Date(sibling!.scheduledAt!).getTime()).toBeGreaterThan(Date.now() + 24 * 60 * 60 * 1000);
   });
 
+  it('updates ORD creative from the post actions menu', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <PostDetailPanel workspaceId={PERSONAL_WORKSPACE_ID} postId={POST_IDS.failed} />,
+    );
+
+    await user.click(await screen.findByTestId('post-actions-toggle'));
+    expect(screen.getByRole('menuitem', { name: 'Обновить креатив в ОРД' })).toBeInTheDocument();
+    await user.click(screen.getByTestId('post-ord-update-creative'));
+    await waitFor(() => {
+      expect(screen.getByText('Креатив обновлён в ОРД')).toBeInTheDocument();
+    });
+  });
+
+  it('shows the ORD error when creative update is rejected', async () => {
+    const { failNextCreativeUpdate } = await import('@/mocks/ord-store');
+    failNextCreativeUpdate('VK ORD HTTP 400: {"error":"creative text is invalid"}');
+    const user = userEvent.setup();
+    renderWithProviders(
+      <PostDetailPanel workspaceId={PERSONAL_WORKSPACE_ID} postId={POST_IDS.failed} />,
+    );
+
+    await user.click(await screen.findByTestId('post-actions-toggle'));
+    await user.click(screen.getByTestId('post-ord-update-creative'));
+    await waitFor(() => {
+      expect(screen.getByText('Не удалось обновить креатив в ОРД')).toBeInTheDocument();
+    });
+    expect(screen.getByText('VK ORD HTTP 400: {"error":"creative text is invalid"}')).toBeInTheDocument();
+  });
+
   it('hides scheduled actions for a published post', async () => {
     renderWithProviders(
       <PostDetailPanel workspaceId={PERSONAL_WORKSPACE_ID} postId={POST_IDS.published} />,

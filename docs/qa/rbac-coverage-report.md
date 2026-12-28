@@ -8,12 +8,12 @@
 
 | Метрика | Значение |
 |---|---|
-| OpenAPI operationId | 318 |
-| В матрице RBAC | 249 |
+| OpenAPI operationId | 321 |
+| В матрице RBAC | 252 |
 | Вне RBAC (auth/me/public) | 69 |
 | Роли | 5 |
-| Ячейки роль×эндпоинт | 1245 |
-| Реализованы (hint) | 248 |
+| Ячейки роль×эндпоинт | 1260 |
+| Реализованы (hint) | 251 |
 | Stub / 501 (hint) | 1 — HTTP skip до реализации |
 
 ## Матрица (ожидание HTTP)
@@ -172,6 +172,7 @@
 | `postsDuplicate` | `posts.create` | yes | A | A | A | A | D |
 | `postsOrdRegister` | `ord.register` | yes | A | A | A | D | D |
 | `postsOrdStatus` | `ord.view` | yes | A | A | A | A | A |
+| `postsOrdUpdateCreative` | `ord.register` | yes | A | A | A | D | D |
 | `postsPause` | `posts.bulk` | yes | A | A | A | D | D |
 | `postsListPublications` | `posts.view` | yes | A | A | A | A | A |
 | `postsPublishNow` | `posts.schedule` | yes | A | A | A | D | D |
@@ -247,6 +248,7 @@
 | `suggestSettingsList` | `automations.view` | yes | A | A | A | A | A |
 | `suggestSettingsCreate` | `automations.manage` | yes | A | A | A | D | D |
 | `vkToolsGroupsExport` | `channels.view` | yes | A | A | A | A | A |
+| `vkToolsGroupsExportFile` | `channels.view` | yes | A | A | A | A | A |
 | `vkToolsJobsList` | `channels.view` | yes | A | A | A | A | A |
 | `vkToolsJobGet` | `channels.view` | yes | A | A | A | A | A |
 | `vkToolsJobCancel` | `channels.manage` | yes | A | A | D | D | D |
@@ -259,6 +261,7 @@
 | `wallAuditFindingsDelete` | `channels.manage` | yes | A | A | D | D | D |
 | `wallAuditFindingsHide` | `channels.manage` | yes | A | A | D | D | D |
 | `wallAuditFindingsHideDeleted` | `channels.manage` | yes | A | A | D | D | D |
+| `wallAuditFindingsStopDeletions` | `channels.manage` | yes | A | A | D | D | D |
 | `wallAuditGroups` | `channels.view` | yes | A | A | A | A | A |
 | `wallAuditGroupsExclude` | `channels.manage` | yes | A | A | D | D | D |
 | `wallAuditGroupsInclude` | `channels.manage` | yes | A | A | D | D | D |

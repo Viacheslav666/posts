@@ -210,7 +210,11 @@ public final class PostDtos {
             @Schema(example = "Europe/Moscow") String timezone,
             @Valid StoryOptions story,
             @NotNull @Schema(description = "Optimistic lock version") Integer version,
-            @Valid List<PostVariantUpsert> variants) {}
+            @Valid List<PostVariantUpsert> variants,
+            @Schema(
+                            description =
+                                    "When true, sync the existing ORD creative after saving a marked post that already has erid")
+                    Boolean updateOrdCreative) {}
 
     @Schema(name = "BatchStoriesRequest")
     public record BatchStoriesRequest(

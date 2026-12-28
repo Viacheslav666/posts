@@ -5,13 +5,16 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import ru.posts.api.tools.VkToolsService;
 import ru.posts.api.web.dto.tools.VkToolsDtos;
@@ -66,6 +69,22 @@ public class VkToolsController {
     @Operation(operationId = "vkToolsGroupsExport", summary = "Export connected and admin VK groups with ids and links")
     public VkToolsDtos.GroupExport exportGroups(@PathVariable UUID workspaceId) {
         return tools.exportGroups(SecurityAuthSupport.requirePrincipal().userId(), workspaceId);
+    }
+
+    @GetMapping(
+            value = "/api/v1/workspaces/{workspaceId}/tools/vk/groups-export/file",
+            produces = {"text/csv", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})
+    @Operation(
+            operationId = "vkToolsGroupsExportFile",
+            summary = "Download the VK groups list as CSV or XLSX with subscriber counts")
+    public ResponseEntity<byte[]> exportGroupsFile(
+            @PathVariable UUID workspaceId, @RequestParam(defaultValue = "csv") String format) {
+        VkToolsDtos.GroupExportFile export =
+                tools.exportGroupsFile(SecurityAuthSupport.requirePrincipal().userId(), workspaceId, format);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + export.filename() + "\"")
+                .contentType(MediaType.parseMediaType(export.contentType()))
+                .body(export.body());
     }
 
     @PostMapping("/api/v1/channels/{channelId}/tools/vk/wall/preview")

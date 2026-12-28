@@ -32,6 +32,7 @@ import {
 import { isRetryablePublication } from '../model/status';
 import { useWorkspaceChannels } from '@/features/channels/hooks/use-workspace-channels';
 import { PostDetailMedia } from './post-detail-media';
+import { PostOrdActions } from './post-ord-actions';
 import { ScheduledPostActions } from './scheduled-post-actions';
 
 type PostDetailPanelProps = {
@@ -158,7 +159,10 @@ export function PostDetailPanel({ workspaceId, postId }: PostDetailPanelProps) {
           erid={adMarking.erid}
           advertiserName={adMarking.advertiserName}
         />
-        <ScheduledPostActions workspaceId={workspaceId} post={post} />
+        <div className="flex flex-wrap items-start gap-2">
+          <ScheduledPostActions workspaceId={workspaceId} post={post} />
+          <PostOrdActions workspaceId={workspaceId} post={post} />
+        </div>
       </header>
 
       <section aria-labelledby="publications-heading" className="space-y-3">

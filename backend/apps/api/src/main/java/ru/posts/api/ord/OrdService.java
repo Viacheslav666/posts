@@ -50,6 +50,8 @@ public interface OrdService {
 
     OrdDtos.OrdRegisterCreativeResponse registerCreative(UUID userId, UUID postId, ClientRequestContext ctx);
 
+    OrdDtos.OrdRegisterCreativeResponse updateCreative(UUID userId, UUID postId, ClientRequestContext ctx);
+
     OrdDtos.OrdCreativeStatus creativeStatus(UUID userId, UUID postId);
 
     OrdDtos.OrdReportRunResponse runReport(UUID userId, OrdDtos.OrdReportRunRequest request, ClientRequestContext ctx);

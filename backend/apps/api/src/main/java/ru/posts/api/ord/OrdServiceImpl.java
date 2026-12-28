@@ -2,6 +2,7 @@ package ru.posts.api.ord;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -10,6 +11,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
@@ -18,9 +21,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.posts.api.auth.ClientRequestContext;
 import ru.posts.api.channel.WorkspaceTokenVault;
+import ru.posts.api.config.S3Properties;
 import ru.posts.api.error.ApiException;
 import ru.posts.api.error.ProblemCodes;
 import ru.posts.api.ord.dadata.DadataPartyClient;
+import ru.posts.api.post.PostContentMapper;
 import ru.posts.api.web.dto.common.CursorPage;
 import ru.posts.api.web.dto.ord.OrdDtos;
 import ru.posts.api.workspace.AuditRecorder;
@@ -34,6 +39,7 @@ import ru.posts.ord.api.OrdContractRequest;
 import ru.posts.ord.api.OrdCreativeRequest;
 import ru.posts.ord.api.OrdCredentials;
 import ru.posts.ord.api.OrdErrorClass;
+import ru.posts.ord.api.OrdMediaUpload;
 import ru.posts.ord.api.OrdPersonRequest;
 import ru.posts.ord.api.OrdProvider;
 import ru.posts.ord.api.OrgTypes;
@@ -41,6 +47,7 @@ import ru.posts.ord.reporting.OrdPlatformService;
 import ru.posts.ord.reporting.OrdReportResult;
 import ru.posts.ord.reporting.OrdReportRunner;
 import ru.posts.ord.reporting.export.OrdReportsExporter;
+import ru.posts.persistence.entity.MediaAssetEntity;
 import ru.posts.persistence.entity.OrdConnectionEntity;
 import ru.posts.persistence.entity.OrdContractEntity;
 import ru.posts.persistence.entity.OrdContractorEntity;
@@ -54,6 +61,7 @@ import ru.posts.persistence.entity.PostEntity;
 import ru.posts.persistence.entity.PostVariantEntity;
 import ru.posts.persistence.jdbc.OrdInnMemoryJdbc;
 import ru.posts.persistence.jdbc.OrdMarkedPostRegistryJdbc;
+import ru.posts.persistence.repository.MediaAssetRepository;
 import ru.posts.persistence.repository.OrdConnectionRepository;
 import ru.posts.persistence.repository.OrdContractRepository;
 import ru.posts.persistence.repository.OrdContractorRepository;
@@ -66,6 +74,10 @@ import ru.posts.persistence.repository.OrdStatisticsRepository;
 import ru.posts.persistence.repository.OutboxRepository;
 import ru.posts.persistence.repository.PostRepository;
 import ru.posts.persistence.repository.PostVariantRepository;
+import software.amazon.awssdk.core.ResponseBytes;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 
 @Service
 @Profile("!openapi")
@@ -96,6 +108,12 @@ public class OrdServiceImpl implements OrdService {
     private final OrdMarkedPostRegistryJdbc markedPostRegistryJdbc;
     private final DadataPartyClient dadataPartyClient;
     private final OrdInnMemoryJdbc innMemoryJdbc;
+    private final MediaAssetRepository mediaAssetRepository;
+    private final S3Client s3Client;
+    private final S3Properties s3Properties;
+    private final OrdCreativeUpdateErrorRecorder creativeUpdateErrorRecorder;
+
+    private static final Pattern TARGET_URL = Pattern.compile("https?://[^\\s<>\"']+");
 
     public OrdServiceImpl(
             WorkspaceAccessService access,
@@ -119,7 +137,11 @@ public class OrdServiceImpl implements OrdService {
             OrdPlatformService platformService,
             OrdMarkedPostRegistryJdbc markedPostRegistryJdbc,
             DadataPartyClient dadataPartyClient,
-            OrdInnMemoryJdbc innMemoryJdbc) {
+            OrdInnMemoryJdbc innMemoryJdbc,
+            MediaAssetRepository mediaAssetRepository,
+            S3Client s3Client,
+            S3Properties s3Properties,
+            OrdCreativeUpdateErrorRecorder creativeUpdateErrorRecorder) {
         this.access = access;
         this.tokenVault = tokenVault;
         this.auditRecorder = auditRecorder;
@@ -142,6 +164,10 @@ public class OrdServiceImpl implements OrdService {
         this.markedPostRegistryJdbc = markedPostRegistryJdbc;
         this.dadataPartyClient = dadataPartyClient;
         this.innMemoryJdbc = innMemoryJdbc;
+        this.mediaAssetRepository = mediaAssetRepository;
+        this.s3Client = s3Client;
+        this.s3Properties = s3Properties;
+        this.creativeUpdateErrorRecorder = creativeUpdateErrorRecorder;
     }
 
     @Override
@@ -694,6 +720,7 @@ public class OrdServiceImpl implements OrdService {
             creative.setErid(result.erid());
             creative.setStatus("registered");
             creative.setRegisteredAt(now);
+            creative.setLastSyncedAt(now);
             if (creative.getDisplayStartedAt() == null) {
                 creative.setDisplayStartedAt(now);
             }
@@ -775,6 +802,223 @@ public class OrdServiceImpl implements OrdService {
         }
     }
 
+    @Override
+    public OrdDtos.OrdRegisterCreativeResponse updateCreative(UUID userId, UUID postId, ClientRequestContext ctx) {
+        PostEntity post =
+                postRepository.findByIdAndDeletedAtIsNull(postId).orElseThrow(WorkspaceAccessService::notFound);
+        access.requirePermission(post.getWorkspaceId(), userId, "ord.register");
+        if (!post.isAd()) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.ORD_VALIDATION_FAILED, "Post is not marked as ad");
+        }
+
+        OrdCreativeEntity creative = resolveRegisteredCreative(post);
+        if (creative == null
+                || creative.getErid() == null
+                || creative.getErid().isBlank()
+                || creative.getExternalId() == null
+                || creative.getExternalId().isBlank()) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    ProblemCodes.ORD_VALIDATION_FAILED,
+                    "Post has no registered ORD creative");
+        }
+
+        OrdDtos.AdMarking marking = readMarking(post);
+        OrdConnectionEntity connection = requireActiveConnection(post.getWorkspaceId(), marking);
+        Set<String> kktu = kktuRepository.findAll().stream()
+                .filter(OrdDictionaryKktuEntity::isActive)
+                .map(OrdDictionaryKktuEntity::getCode)
+                .collect(java.util.stream.Collectors.toSet());
+        Set<String> oksm = oksmRepository.findAll().stream()
+                .filter(OrdDictionaryOksmEntity::isActive)
+                .map(OrdDictionaryOksmEntity::getCode)
+                .collect(java.util.stream.Collectors.toSet());
+        AdMarkingValidator.requireValidWhenAd(true, marking, kktu, oksm);
+
+        String apiKey = tokenVault.unseal(post.getWorkspaceId(), connection.getApiKeyEnc());
+        if (apiKey == null || apiKey.isBlank()) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.ORD_NOT_CONFIGURED, "ORD API key missing");
+        }
+        OrdCredentials credentials = new OrdCredentials(apiKey);
+        OrdProvider provider = providerRegistry.require(connection.getProvider());
+        String keptErid = creative.getErid();
+        String keptExternalId = creative.getExternalId();
+
+        try {
+            OrdContractorEntity contractor = resolveContractor(post.getWorkspaceId(), marking);
+            String personExternalId = "person:" + contractor.getId();
+            Map<String, String> foreign = new LinkedHashMap<>();
+            if (marking.foreignInn() != null) {
+                foreign.put("foreign_inn", marking.foreignInn());
+            }
+            if (marking.foreignRegNumber() != null) {
+                foreign.put("foreign_reg_number", marking.foreignRegNumber());
+            }
+            if (marking.foreignEpayment() != null) {
+                foreign.put("foreign_epayment", marking.foreignEpayment());
+            }
+            provider.upsertPerson(
+                    credentials,
+                    new OrdPersonRequest(
+                            personExternalId,
+                            marking.advertiserName(),
+                            marking.orgType(),
+                            marking.inn(),
+                            marking.kpp() == null ? "" : marking.kpp(),
+                            marking.phone(),
+                            marking.oksmCountry() == null ? "643" : marking.oksmCountry(),
+                            marking.roles() == null ? List.of("advertiser") : marking.roles(),
+                            foreign));
+
+            boolean selfPromo = Boolean.TRUE.equals(marking.selfPromo());
+            String contractExternalId = resolveContractExternalId(post, creative);
+            OrdContractEntity contract = upsertLocalContract(
+                    post.getWorkspaceId(),
+                    contractor.getId(),
+                    connection.getProvider(),
+                    contractExternalId,
+                    marking,
+                    selfPromo);
+            if (!selfPromo) {
+                provider.upsertContract(
+                        credentials,
+                        new OrdContractRequest(
+                                contractExternalId,
+                                personExternalId,
+                                personExternalId,
+                                "service",
+                                marking.contractSerial(),
+                                marking.contractDate(),
+                                marking.contractDateEnd(),
+                                marking.contractAmount() == null ? marking.amount() : marking.contractAmount(),
+                                marking.vatRate() == null ? "without_vat" : marking.vatRate(),
+                                false,
+                                null,
+                                null,
+                                null,
+                                List.of()));
+                contract.setStatus("synced");
+                contractRepository.save(contract);
+                creative.setContractId(contract.getId());
+            } else {
+                creative.setContractId(null);
+            }
+
+            List<String> mediaExternalIds = syncCreativeMedia(post, creative, provider, credentials);
+            String postText = collectPostText(post);
+            List<String> texts = postText.isBlank() ? List.of() : List.of(postText);
+            List<String> targetUrls = extractTargetUrls(postText);
+            String description = firstNonBlank(marking.description(), post.getTitle(), postText);
+            String form = mediaExternalIds.isEmpty() ? "text_block" : "text_graphic_block";
+
+            creative.setAdvertiserName(marking.advertiserName());
+            creative.setAdvertiserInn(marking.inn());
+            creative.setKktu(
+                    marking.kktuCodes() == null
+                            ? new String[0]
+                            : marking.kktuCodes().toArray(String[]::new));
+            creative.setStatus("registered");
+            creative.setLastError(null);
+            creative.setUpdatedAt(Instant.now());
+            creativeRepository.save(creative);
+
+            CreativeRegistrationResult result = provider.updateCreative(
+                    credentials,
+                    new OrdCreativeRequest(
+                            keptExternalId,
+                            selfPromo ? List.of() : List.of(contractExternalId),
+                            marking.advertiserName(),
+                            description,
+                            marking.kktuCodes(),
+                            texts,
+                            form,
+                            selfPromo,
+                            selfPromo ? personExternalId : null,
+                            targetUrls,
+                            marking.advertiserName(),
+                            null,
+                            null,
+                            mediaExternalIds));
+
+            Instant now = Instant.now();
+            creative.setExternalId(keptExternalId);
+            creative.setErid(keptErid);
+            if (result != null
+                    && result.erid() != null
+                    && !result.erid().isBlank()
+                    && !keptErid.equals(result.erid())) {
+                log.warn("ORD update returned a different erid postId={} kept existing token", post.getId());
+            }
+            creative.setStatus("registered");
+            creative.setLastError(null);
+            creative.setLastSyncedAt(now);
+            creative.setUpdatedAt(now);
+            creativeRepository.save(creative);
+
+            Map<String, Object> payload =
+                    post.getAdPayload() == null ? new LinkedHashMap<>() : new LinkedHashMap<>(post.getAdPayload());
+            payload.put("erid", keptErid);
+            post.setAdPayload(payload);
+            post.setOrdCreativeId(creative.getId());
+            post.setUpdatedAt(now);
+            postRepository.save(post);
+
+            auditRecorder.record(
+                    post.getWorkspaceId(),
+                    userId,
+                    "ord.creative.updated",
+                    "ord_creative",
+                    creative.getId(),
+                    Map.of("postId", post.getId().toString(), "eridPresent", true),
+                    ctx == null ? null : ctx.ip());
+            return toRegisterResponse(creative);
+        } catch (ApiException ex) {
+            persistCreativeUpdateError(creative, safeMessage(ex));
+            throw ex;
+        } catch (OrdApiException ex) {
+            persistCreativeUpdateError(creative, safeMessage(ex));
+            auditRecorder.record(
+                    post.getWorkspaceId(),
+                    userId,
+                    "ord.creative.update_failed",
+                    "post",
+                    post.getId(),
+                    Map.of("errorClass", ex.errorClass().name()),
+                    ctx == null ? null : ctx.ip());
+            writeOrdProblem(
+                    connection,
+                    post.getId(),
+                    "ord.problem",
+                    Map.of(
+                            "workspaceId", post.getWorkspaceId().toString(),
+                            "postId", post.getId().toString(),
+                            "errorClass", ex.errorClass().name()));
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, mapOrdError(ex.errorClass()), safeMessage(ex));
+        } catch (RuntimeException ex) {
+            persistCreativeUpdateError(creative, safeMessage(ex));
+            auditRecorder.record(
+                    post.getWorkspaceId(),
+                    userId,
+                    "ord.creative.update_failed",
+                    "post",
+                    post.getId(),
+                    Map.of("error", "provider"),
+                    ctx == null ? null : ctx.ip());
+            writeOrdProblem(
+                    connection,
+                    post.getId(),
+                    "ord.problem",
+                    Map.of(
+                            "workspaceId", post.getWorkspaceId().toString(),
+                            "postId", post.getId().toString(),
+                            "error", "provider"));
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY, ProblemCodes.ORD_PROVIDER_UNAVAILABLE, "ORD provider unavailable");
+        }
+    }
+
     private void writeOrdProblem(
             OrdConnectionEntity connection, UUID aggregateId, String eventType, Map<String, Object> payload) {
         if (connection != null && !connection.isNotifyProblems()) {
@@ -824,7 +1068,8 @@ public class OrdServiceImpl implements OrdService {
                 OrdDtos.OrdProviderCode.valueOf(creative.getProvider()),
                 creative.getStatus(),
                 creative.getLastError(),
-                creative.getRegisteredAt());
+                creative.getRegisteredAt(),
+                creative.getLastSyncedAt());
     }
 
     @Override
@@ -1245,7 +1490,145 @@ public class OrdServiceImpl implements OrdService {
                 OrdDtos.OrdProviderCode.valueOf(creative.getProvider()),
                 creative.getStatus(),
                 creative.getLastError(),
-                creative.getRegisteredAt());
+                creative.getRegisteredAt(),
+                creative.getLastSyncedAt());
+    }
+
+    private OrdCreativeEntity resolveRegisteredCreative(PostEntity post) {
+        if (post.getOrdCreativeId() != null) {
+            Optional<OrdCreativeEntity> linked = creativeRepository.findById(post.getOrdCreativeId());
+            if (linked.isPresent()) {
+                return linked.get();
+            }
+        }
+        List<OrdCreativeEntity> byPost = creativeRepository.findByPostId(post.getId());
+        return byPost.isEmpty() ? null : byPost.get(0);
+    }
+
+    private String resolveContractExternalId(PostEntity post, OrdCreativeEntity creative) {
+        if (creative.getContractId() != null) {
+            Optional<OrdContractEntity> existing = contractRepository.findById(creative.getContractId());
+            if (existing.isPresent()
+                    && existing.get().getExternalId() != null
+                    && !existing.get().getExternalId().isBlank()) {
+                return existing.get().getExternalId();
+            }
+        }
+        return "contract:" + post.getId() + ":" + post.getVersion();
+    }
+
+    private List<String> syncCreativeMedia(
+            PostEntity post, OrdCreativeEntity creative, OrdProvider provider, OrdCredentials credentials) {
+        LinkedHashSet<UUID> mediaIds = new LinkedHashSet<>();
+        mediaIds.addAll(PostContentMapper.mapToContent(post.getBaseContent()).mediaIds());
+        for (PostVariantEntity variant : postVariantRepository.findByPostId(post.getId())) {
+            mediaIds.addAll(PostContentMapper.mapToContent(variant.getContent()).mediaIds());
+        }
+        if (mediaIds.isEmpty()) {
+            return List.of();
+        }
+
+        Map<String, Map<String, Object>> existingByMediaId = new LinkedHashMap<>();
+        for (Map<String, Object> ref : creative.getMediaRefs()) {
+            Object mediaId = ref.get("mediaId");
+            if (mediaId != null) {
+                existingByMediaId.put(String.valueOf(mediaId), ref);
+            }
+        }
+
+        List<Map<String, Object>> nextRefs = new ArrayList<>();
+        List<String> externalIds = new ArrayList<>();
+        for (UUID mediaId : mediaIds) {
+            String mediaKey = mediaId.toString();
+            Map<String, Object> existing = existingByMediaId.get(mediaKey);
+            String externalId = existing == null || existing.get("externalId") == null
+                    ? "media:" + mediaKey
+                    : String.valueOf(existing.get("externalId"));
+            if (existing == null) {
+                MediaAssetEntity asset = mediaAssetRepository
+                        .findByWorkspaceIdAndIdAndDeletedAtIsNull(post.getWorkspaceId(), mediaId)
+                        .orElseThrow(() -> new ApiException(
+                                HttpStatus.UNPROCESSABLE_ENTITY,
+                                ProblemCodes.ORD_VALIDATION_FAILED,
+                                "Media asset not found for ORD upload: " + mediaKey));
+                byte[] bytes = loadMediaBytes(asset);
+                provider.uploadMedia(
+                        credentials,
+                        new OrdMediaUpload(
+                                externalId,
+                                asset.getFilename() == null ? mediaKey : asset.getFilename(),
+                                asset.getMime(),
+                                bytes));
+            }
+            Map<String, Object> ref = new LinkedHashMap<>();
+            ref.put("mediaId", mediaKey);
+            ref.put("externalId", externalId);
+            nextRefs.add(ref);
+            externalIds.add(externalId);
+        }
+        creative.setMediaRefs(nextRefs);
+        return externalIds;
+    }
+
+    private byte[] loadMediaBytes(MediaAssetEntity asset) {
+        try {
+            ResponseBytes<GetObjectResponse> object = s3Client.getObjectAsBytes(GetObjectRequest.builder()
+                    .bucket(s3Properties.getBucket())
+                    .key(asset.getS3Key())
+                    .build());
+            return object.asByteArray();
+        } catch (RuntimeException ex) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    ProblemCodes.ORD_PROVIDER_UNAVAILABLE,
+                    "Failed to load media for ORD upload");
+        }
+    }
+
+    private String collectPostText(PostEntity post) {
+        String base = PostContentMapper.mapToContent(post.getBaseContent()).text();
+        if (base != null && !base.isBlank()) {
+            return stripTags(base);
+        }
+        for (PostVariantEntity variant : postVariantRepository.findByPostId(post.getId())) {
+            String text = PostContentMapper.mapToContent(variant.getContent()).text();
+            if (text != null && !text.isBlank()) {
+                return stripTags(text);
+            }
+        }
+        return "";
+    }
+
+    private static List<String> extractTargetUrls(String text) {
+        if (text == null || text.isBlank()) {
+            return List.of();
+        }
+        LinkedHashSet<String> urls = new LinkedHashSet<>();
+        Matcher matcher = TARGET_URL.matcher(text);
+        while (matcher.find()) {
+            urls.add(matcher.group());
+        }
+        return List.copyOf(urls);
+    }
+
+    private static String stripTags(String value) {
+        return value.replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").trim();
+    }
+
+    private static String firstNonBlank(String... values) {
+        if (values == null) {
+            return null;
+        }
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value.trim();
+            }
+        }
+        return null;
+    }
+
+    private void persistCreativeUpdateError(OrdCreativeEntity creative, String message) {
+        creativeUpdateErrorRecorder.persist(creative.getId(), message);
     }
 
     private static String mapOrdError(OrdErrorClass errorClass) {

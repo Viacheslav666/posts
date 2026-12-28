@@ -37,7 +37,7 @@ import { queryKeys } from '@/shared/api-client';
 
 import { postStatusLabelRu } from '@/features/posts/model/status-labels';
 import { getPost } from '@/features/posts/api/posts-api';
-import { createPost, registerPostOrd, updatePost } from '../api/posts-api';
+import { createPost, registerPostOrd, updatePost, updatePostOrdCreative } from '../api/posts-api';
 import { publishPostNow } from '@/features/posts/api/posts-api';
 import { postToDraft } from '../lib/post-to-draft';
 
@@ -246,6 +246,7 @@ export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorP
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [registering, setRegistering] = useState(false);
+  const [updateOrdCreative, setUpdateOrdCreative] = useState(true);
   const [adFieldErrors, setAdFieldErrors] = useState<AdFieldErrors>({});
   const [showPaywall, setShowPaywall] = useState(false);
   const deleteAfterManualRef = useRef(false);
@@ -552,6 +553,22 @@ export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorP
         if (mode === 'now' && post.id && post.version != null) {
           post = await publishPostNow(post.id, { version: post.version });
           setPostVersion(post.version ?? postVersion + 2);
+        }
+        if (updateOrdCreative && draft.options.isAd && Boolean(erid) && post.id) {
+          try {
+            const updatedCreative = await updatePostOrdCreative(post.id);
+            toast({
+              title: t('ad.updateOk'),
+              description: updatedCreative.erid ? `erid: ${updatedCreative.erid}` : undefined,
+            });
+          } catch (ordError) {
+            const message = ordError instanceof Error ? ordError.message : t('ad.updateError');
+            toast({
+              title: t('ad.updateError'),
+              description: message,
+              variant: 'destructive',
+            });
+          }
         }
       } else {
         post = await createPost(body);
@@ -1116,6 +1133,17 @@ export function PostEditor({ workspaceId, draftId = 'new', postId }: PostEditorP
             }
             onRegister={() => void registerErid()}
           />
+
+          {postId && draft.options.isAd && erid ? (
+            <label className="flex items-center gap-2 text-sm" data-testid="ad-update-ord-on-save">
+              <input
+                type="checkbox"
+                checked={updateOrdCreative}
+                onChange={(event) => setUpdateOrdCreative(event.target.checked)}
+              />
+              {t('ad.updateOnSave')}
+            </label>
+          ) : null}
 
           <CollapsiblePreview>
             <PreviewPanel

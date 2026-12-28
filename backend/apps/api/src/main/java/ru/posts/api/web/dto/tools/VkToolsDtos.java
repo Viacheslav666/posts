@@ -124,8 +124,11 @@ public final class VkToolsDtos {
             List<String> notes) {}
 
     @Schema(name = "VkToolsGroupExportItem")
-    public record GroupExportItem(String id, String name, String screenName, String url, String source) {}
+    public record GroupExportItem(
+            String id, String name, String screenName, String url, String source, Integer membersCount) {}
 
     @Schema(name = "VkToolsGroupExport")
     public record GroupExport(List<GroupExportItem> items) {}
+
+    public record GroupExportFile(String filename, String contentType, byte[] body) {}
 }

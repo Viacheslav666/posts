@@ -196,3 +196,12 @@ export async function hideDeletedWallAuditFindings(workspaceId: string): Promise
     }),
   );
 }
+
+export async function stopWallAuditDeletions(workspaceId: string): Promise<WallAuditActionResponse> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/workspaces/{workspaceId}/tools/vk/wall-audit/findings/stop-deletions', {
+      params: { path: { workspaceId } },
+    }),
+  );
+}

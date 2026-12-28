@@ -134,7 +134,89 @@ class VkToolsGroupsExportTest {
             group.put("id", id);
             group.put("name", "G" + id);
             group.put("screen_name", "g" + id);
+            group.put("members_count", id * 10);
         }
         return response;
+    }
+
+    @Test
+    void exportGroupsMapsMembersCountFromGroupsGet() {
+        when(vk.call(eq("user-token"), eq("vk-user:9"), eq("groups.get"), any()))
+                .thenReturn(groupsPage(2, 0, 2));
+
+        VkToolsDtos.GroupExport export = service.exportGroups(userId, workspaceId);
+
+        assertThat(export.items()).hasSize(2);
+        assertThat(export.items().getFirst().membersCount()).isEqualTo(10);
+        assertThat(export.items().get(1).membersCount()).isEqualTo(20);
+        assertThat(export.items().getFirst().url()).isEqualTo("https://vk.com/g1");
+    }
+
+    @Test
+    void exportGroupsFillsMembersCountViaGetByIdWhenGroupsGetOmitsIt() {
+        when(vk.call(eq("user-token"), eq("vk-user:9"), eq("groups.get"), any()))
+                .thenAnswer(invocation -> {
+                    ObjectNode response = MAPPER.createObjectNode();
+                    response.put("count", 1);
+                    ArrayNode items = response.putArray("items");
+                    ObjectNode group = items.addObject();
+                    group.put("id", 42);
+                    group.put("name", "Club");
+                    group.put("screen_name", "club42");
+                    return response;
+                });
+        when(vk.call(eq("user-token"), eq("vk-user:9"), eq("groups.getById"), any()))
+                .thenAnswer(invocation -> {
+                    Map<String, String> params = invocation.getArgument(3);
+                    assertThat(params.get("group_ids")).isEqualTo("42");
+                    assertThat(params.get("fields")).contains("members_count");
+                    ArrayNode groups = MAPPER.createArrayNode();
+                    ObjectNode group = groups.addObject();
+                    group.put("id", 42);
+                    group.put("name", "Club");
+                    group.put("screen_name", "club42");
+                    group.put("members_count", 1500);
+                    return groups;
+                });
+
+        VkToolsDtos.GroupExport export = service.exportGroups(userId, workspaceId);
+
+        assertThat(export.items()).hasSize(1);
+        assertThat(export.items().getFirst().membersCount()).isEqualTo(1500);
+    }
+
+    @Test
+    void exportGroupsFileWritesCsvBomAndXlsxNumericMembers() {
+        when(vk.call(eq("user-token"), eq("vk-user:9"), eq("groups.get"), any()))
+                .thenReturn(groupsPage(1, 0, 1));
+
+        VkToolsDtos.GroupExportFile csv = service.exportGroupsFile(userId, workspaceId, "csv");
+        String csvText = new String(csv.body(), java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(csv.filename()).isEqualTo("vk-groups.csv");
+        assertThat(csvText.charAt(0)).isEqualTo('\ufeff');
+        assertThat(csvText).contains("ID группы;Наименование группы;Ссылка на группу;Количество подписчиков");
+        assertThat(csvText).contains("-1;G1;https://vk.com/g1;10");
+
+        VkToolsDtos.GroupExportFile xlsx = service.exportGroupsFile(userId, workspaceId, "xlsx");
+        assertThat(xlsx.filename()).isEqualTo("vk-groups.xlsx");
+        String sheet = unzipSheet(xlsx.body());
+        assertThat(sheet).contains("Количество подписчиков");
+        assertThat(sheet).contains("<c t=\"n\"><v>10</v></c>");
+        assertThat(sheet).contains("customWidth=\"1\"");
+    }
+
+    private static String unzipSheet(byte[] xlsx) {
+        try (java.util.zip.ZipInputStream zip =
+                new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(xlsx))) {
+            java.util.zip.ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                if ("xl/worksheets/sheet1.xml".equals(entry.getName())) {
+                    return new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                }
+            }
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException(ex);
+        }
+        throw new AssertionError("sheet1.xml missing");
     }
 }

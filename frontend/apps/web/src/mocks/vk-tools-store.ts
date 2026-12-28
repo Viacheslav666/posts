@@ -57,6 +57,35 @@ function requireWorkspace(request: Request, workspaceId: string) {
   return null;
 }
 
+function exportGroupItems(workspaceId: string): NonNullable<VkToolsGroupExport['items']> {
+  return listChannels(workspaceId, { network: 'vk' }).map((channel, index) => ({
+    id: channel.id,
+    name: channel.title,
+    screenName: channel.username,
+    url: `https://vk.com/${channel.username ?? channel.id}`,
+    source: 'connected',
+    membersCount: 1000 + index * 25,
+  }));
+}
+
+function csvGroupsExport(items: NonNullable<VkToolsGroupExport['items']>): string {
+  const header = 'ID группы;Наименование группы;Ссылка на группу;Количество подписчиков';
+  const rows = items.map((item) =>
+    [item.id, item.name, item.url, item.membersCount ?? '']
+      .map((value) => {
+        const text = String(value ?? '');
+        return /[;"\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+      })
+      .join(';'),
+  );
+  return `\uFEFF${[header, ...rows].join('\n')}`;
+}
+
+function xlsxGroupsExport(items: NonNullable<VkToolsGroupExport['items']>): Uint8Array {
+  const encoder = new TextEncoder();
+  return encoder.encode(`PK\u0003\u0004xlsx-groups-${items.length}`);
+}
+
 function preview(count: number, title: string): VkToolsPreviewResponse {
   return {
     matchedCount: count,
@@ -183,16 +212,31 @@ export const vkToolsHandlers: HttpHandler[] = [
   http.get('/api/v1/workspaces/:workspaceId/tools/vk/groups-export', ({ request, params }) => {
     const denied = requirePermission(request, 'channels.view') ?? requireWorkspace(request, String(params.workspaceId));
     if (denied) return denied;
-    const items: VkToolsGroupExport['items'] = listChannels(String(params.workspaceId), { network: 'vk' }).map(
-      (channel) => ({
-        id: channel.id,
-        name: channel.title,
-        screenName: channel.username,
-        url: `https://vk.com/${channel.username ?? channel.id}`,
-        source: 'connected',
-      }),
-    );
-    return HttpResponse.json({ items });
+    return HttpResponse.json({ items: exportGroupItems(String(params.workspaceId)) });
+  }),
+
+  http.get('/api/v1/workspaces/:workspaceId/tools/vk/groups-export/file', ({ request, params }) => {
+    const denied = requirePermission(request, 'channels.view') ?? requireWorkspace(request, String(params.workspaceId));
+    if (denied) return denied;
+    const format = new URL(request.url).searchParams.get('format') === 'xlsx' ? 'xlsx' : 'csv';
+    const items = exportGroupItems(String(params.workspaceId));
+    if (format === 'xlsx') {
+      const xlsx = xlsxGroupsExport(items);
+      return new HttpResponse(xlsx.buffer as ArrayBuffer, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': 'attachment; filename="vk-groups.xlsx"',
+        },
+      });
+    }
+    return new HttpResponse(csvGroupsExport(items), {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="vk-groups.csv"',
+      },
+    });
   }),
 
   http.post('/api/v1/channels/:channelId/tools/vk/wall/preview', async ({ request, params }) => {

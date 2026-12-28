@@ -209,6 +209,7 @@ import {
   upsertOrdInnMemory,
   OKSM_DICTIONARY,
   registerCreative,
+  updateCreative,
   runOrdReport,
   testOrdConnection,
   toPublicConnection,
@@ -2133,6 +2134,23 @@ export const handlers = [
       return problem(status, result.code, result.detail, 'ORD error');
     }
     attachEridToPost(post.id ?? String(params.postId), result.erid ?? '', ad.advertiserName);
+    return HttpResponse.json(result);
+  }),
+
+  http.post('/api/v1/posts/:postId/ord/update-creative', ({ request, params }) => {
+    const unauthorized = requireBearer(request);
+    if (unauthorized) return unauthorized;
+    const denied = requirePermission(request, 'ord.register');
+    if (denied) return denied;
+    const post = getPost(String(params.postId));
+    if (!post) return problem(404, 'not_found', 'Post not found', 'Not found');
+    const result = updateCreative({
+      workspaceId: post.workspaceId ?? '',
+      postId: post.id ?? String(params.postId),
+    });
+    if ('code' in result) {
+      return problem(422, result.code, result.detail, 'ORD error');
+    }
     return HttpResponse.json(result);
   }),
 

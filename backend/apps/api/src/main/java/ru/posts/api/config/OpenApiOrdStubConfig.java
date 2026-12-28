@@ -107,6 +107,12 @@ public class OpenApiOrdStubConfig {
             }
 
             @Override
+            public OrdDtos.OrdRegisterCreativeResponse updateCreative(
+                    UUID userId, UUID postId, ClientRequestContext ctx) {
+                throw new NotImplementedException("openapi");
+            }
+
+            @Override
             public OrdDtos.OrdCreativeStatus creativeStatus(UUID userId, UUID postId) {
                 throw new NotImplementedException("openapi");
             }

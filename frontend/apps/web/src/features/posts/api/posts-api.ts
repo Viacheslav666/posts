@@ -1,6 +1,7 @@
 import type {
   BulkPostsRequest,
   BulkPostsResponse,
+  OrdRegisterCreativeResponse,
   Post,
   PostActionRequest,
   PostPage,
@@ -174,6 +175,15 @@ export async function retryPublication(publicationId: string): Promise<Publicati
   return unwrapApi(
     await client.POST('/api/v1/publications/{publicationId}/retry', {
       params: { path: { publicationId } },
+    }),
+  );
+}
+
+export async function updatePostOrdCreative(postId: string): Promise<OrdRegisterCreativeResponse> {
+  const client = getApiClient();
+  return unwrapApi(
+    await client.POST('/api/v1/posts/{postId}/ord/update-creative', {
+      params: { path: { postId } },
     }),
   );
 }

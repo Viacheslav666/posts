@@ -349,7 +349,13 @@ public class YandexOrdProvider implements OrdProvider {
 
     private OrdApiException mapHttpError(RestClientResponseException ex) {
         int status = ex.getStatusCode().value();
-        return new OrdApiException(classifyHttpStatus(status), "Yandex ORD HTTP " + status, status, ex);
+        String body = ex.getResponseBodyAsString();
+        String message = "Yandex ORD HTTP " + status;
+        if (body != null && !body.isBlank()) {
+            String trimmed = body.trim();
+            message = message + ": " + (trimmed.length() > 400 ? trimmed.substring(0, 400) : trimmed);
+        }
+        return new OrdApiException(classifyHttpStatus(status), message, status, ex);
     }
 
     private static OrdErrorClass classifyHttpStatus(int status) {

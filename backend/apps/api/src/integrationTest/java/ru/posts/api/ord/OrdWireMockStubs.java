@@ -29,6 +29,8 @@ public final class OrdWireMockStubs {
         wm.stubFor(com.github.tomakehurst.wiremock.client.WireMock.put(urlPathMatching("/v1/contract/.*"))
                 .willReturn(aResponse().withStatus(201)));
         stubVkCreativeSuccess(wm, VK_ERID);
+        wm.stubFor(com.github.tomakehurst.wiremock.client.WireMock.put(urlPathMatching("/v1/media/.*"))
+                .willReturn(aResponse().withStatus(201)));
         wm.stubFor(com.github.tomakehurst.wiremock.client.WireMock.put(urlPathMatching("/v1/pad/.*"))
                 .willReturn(aResponse().withStatus(201)));
         wm.stubFor(com.github.tomakehurst.wiremock.client.WireMock.put(urlPathMatching("/v1/invoice/.*"))
