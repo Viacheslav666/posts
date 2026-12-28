@@ -15,6 +15,7 @@ import {
   STRIP_FLAGS,
   TEXT_MACROS,
 } from '../model/types';
+import { safeScheduleForecast } from '../model/safe-schedule-forecast';
 import { CheckboxRow } from './checkbox-row';
 
 const TIMEZONE_PRESETS = [
@@ -38,7 +39,7 @@ type SectionsProps = {
   caps: GrabberModeCaps;
   intervalError?: string;
   firstCommentError?: string;
-
+  targetCount?: number;
 };
 
 export function RuleSettingsSections({
@@ -52,7 +53,7 @@ export function RuleSettingsSections({
   caps,
   intervalError,
   firstCommentError,
-
+  targetCount = 0,
 }: SectionsProps) {
   const t = useTranslations('grabber.form');
   const settingError = (key: keyof GrabberRuleFormValues) => {
@@ -61,6 +62,7 @@ export function RuleSettingsSections({
   };
   const deleteAfterEnabled = useWatch({ control, name: 'deleteAfterEnabled' });
   const aiRewriteEnabled = useWatch({ control, name: 'aiRewriteEnabled' });
+  const safeAutoSchedule = useWatch({ control, name: 'safeAutoSchedule' });
   const actionButtonEnabled = isGrabberActionButtonEnabled() && caps.actionButton;
 
   return (
@@ -328,6 +330,19 @@ export function RuleSettingsSections({
             </div>
           </div>
         ) : null}
+        <div className="space-y-1" data-testid="grabber-safe-auto-schedule">
+          <CheckboxRow
+            label={t('schedule.safeAutoSchedule')}
+            data-testid="grabber-safe-auto-schedule-toggle"
+            {...register('safeAutoSchedule')}
+          />
+          <p className="text-xs text-muted-foreground">{t('schedule.safeAutoScheduleHint')}</p>
+          {safeAutoSchedule ? (
+            <p className="text-sm" data-testid="grabber-safe-auto-schedule-forecast">
+              {safeScheduleForecast(targetCount)}
+            </p>
+          ) : null}
+        </div>
         <p className="text-sm font-medium">{t('schedule.groupStagger')}</p>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1 text-sm">

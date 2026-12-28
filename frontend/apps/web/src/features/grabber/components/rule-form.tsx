@@ -609,6 +609,7 @@ export function RuleForm({
         userAttachmentsError={fieldError('userAttachmentsText')}
         caps={caps}
         intervalError={fieldError('minIntervalMinutes')}
+        targetCount={targets.length}
         firstCommentError={fieldError('firstCommentEnabled')}
       />
 

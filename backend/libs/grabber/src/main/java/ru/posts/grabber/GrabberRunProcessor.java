@@ -85,6 +85,12 @@ public class GrabberRunProcessor {
     private final GrabberAttemptGuard attemptGuard;
     private final GrabberVkRateLimitPauseService rateLimitPause;
     private final ThreadLocal<Integer> ownedAttempt = new ThreadLocal<>();
+    private ru.posts.grabber.schedule.SafeAutoScheduleService safeAutoSchedule;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSafeAutoSchedule(ru.posts.grabber.schedule.SafeAutoScheduleService safeAutoSchedule) {
+        this.safeAutoSchedule = safeAutoSchedule;
+    }
 
     public GrabberRunProcessor(
             AutomationRuleRepository ruleRepository,
@@ -232,6 +238,11 @@ public class GrabberRunProcessor {
                 return run;
             }
             List<SourceCandidate> candidates = scan.posts();
+            if (safeAutoSchedule != null
+                    && ru.posts.grabber.schedule.SafeAutoScheduleService.enabled(rule.getConfig())) {
+                candidates = ru.posts.grabber.schedule.SafeAutoSchedulePlanner.interleaveByDonor(
+                        candidates, SourceCandidate::sourceId, safeAutoSchedule.lastDonor(rule.getId()));
+            }
             run.setSourcesScanned(Math.max(1, countSources(rule)));
             run.setItemsFound(candidates.size());
 
@@ -502,6 +513,10 @@ public class GrabberRunProcessor {
     }
 
     private String quotaSkipReason(AutomationRuleEntity rule, SourceCandidate candidate, Instant now) {
+        if (ru.posts.grabber.schedule.SafeAutoScheduleService.enabled(rule.getConfig())) {
+            // Safe mode uses the account budget (400 per day) instead of the rule daily caps.
+            return null;
+        }
         Instant dayStart = GrabberDailyWindow.start(rule.getConfig(), now);
         int perDay = GrabberConfigSupport.rateLimitPerDay(rule.getConfig());
         if (perDay > 0) {
@@ -1254,6 +1269,10 @@ public class GrabberRunProcessor {
     }
 
     private boolean rateLimited(AutomationRuleEntity rule, Instant now) {
+        if (ru.posts.grabber.schedule.SafeAutoScheduleService.enabled(rule.getConfig())) {
+            // Safe mode uses the account budget (400 per day) instead of the rule hourly cap.
+            return false;
+        }
         int perHour = GrabberConfigSupport.rateLimitPerHour(rule.getConfig());
         long publishedLastHour = itemRepository.countByRuleIdAndStatusAndDetectedAtAfter(
                 rule.getId(), "scheduled", now.minus(1, ChronoUnit.HOURS));

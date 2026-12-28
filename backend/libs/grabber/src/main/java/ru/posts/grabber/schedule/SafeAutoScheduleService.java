@@ -1,0 +1,172 @@
+package ru.posts.grabber.schedule;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import ru.posts.grabber.config.GrabberConfigSupport;
+import ru.posts.grabber.target.GrabberDailyWindow;
+import ru.posts.persistence.entity.AutomationRuleEntity;
+import ru.posts.persistence.entity.ChannelEntity;
+import ru.posts.persistence.entity.GrabberItemEntity;
+
+/**
+ * Loads account history and asks {@link SafeAutoSchedulePlanner} where the next grabber post of a
+ * rule in safe auto-scheduling mode goes: one target group and one time slot.
+ */
+@Component
+public class SafeAutoScheduleService {
+
+    public static final String CONFIG_KEY = "safe_auto_schedule";
+
+    private static final String ACTIVE_STATES = "('pending', 'queued', 'in_progress', 'succeeded', 'failed_retryable',"
+            + " 'waiting_for_channel', 'waiting_permissions')";
+
+    private final JdbcClient jdbc;
+    private Random random = ThreadLocalRandom.current();
+
+    public SafeAutoScheduleService(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    void setRandom(Random random) {
+        this.random = random;
+    }
+
+    public static boolean enabled(Map<String, Object> config) {
+        Object raw = GrabberConfigSupport.schedule(config).get(CONFIG_KEY);
+        return GrabberConfigSupport.bool(raw, false);
+    }
+
+    public record Plan(UUID groupId, Instant at) {}
+
+    /**
+     * Plans the next post for {@code item}. Returns {@code null} when none of the candidate groups
+     * can take it now.
+     */
+    public Plan plan(AutomationRuleEntity rule, GrabberItemEntity item, List<ChannelEntity> candidates, Instant now) {
+        if (candidates == null || candidates.isEmpty()) {
+            return null;
+        }
+        Map<String, Object> config = rule.getConfig();
+        ZoneId zone = GrabberDailyWindow.zone(config);
+
+        // Account scope: social accounts of the candidate groups. Groups without an account fall
+        // back to the rule itself.
+        Set<UUID> accountIds = new HashSet<>();
+        for (ChannelEntity c : candidates) {
+            if (c.getSocialAccountId() != null) {
+                accountIds.add(c.getSocialAccountId());
+            }
+        }
+        List<UUID> scopeChannels = accountIds.isEmpty()
+                ? rule.getTargetChannelIds()
+                : jdbc.sql("select id from channels where social_account_id in (:accounts)")
+                        .param("accounts", accountIds)
+                        .query(UUID.class)
+                        .list();
+        if (scopeChannels.isEmpty()) {
+            scopeChannels = candidates.stream().map(ChannelEntity::getId).toList();
+        }
+
+        Set<UUID> claimedByOthers = new HashSet<>(jdbc.sql("select target_channel_id from grabber_item_targets"
+                        + " where workspace_id = :ws and content_hash = :hash and item_id <> :item")
+                .param("ws", rule.getWorkspaceId())
+                .param("hash", item.getContentHash())
+                .param("item", item.getId())
+                .query(UUID.class)
+                .list());
+
+        List<UUID> candidateIds = candidates.stream().map(ChannelEntity::getId).toList();
+        Map<UUID, Instant> lastByGroup = new HashMap<>();
+        jdbc.sql("select channel_id, max(coalesce(published_at, run_at)) as last_at from publications"
+                        + " where channel_id in (:channels) and state in " + ACTIVE_STATES
+                        + " group by channel_id")
+                .param("channels", candidateIds)
+                .query((rs, n) -> {
+                    Timestamp ts = rs.getTimestamp("last_at");
+                    if (ts != null) {
+                        lastByGroup.put(rs.getObject("channel_id", UUID.class), ts.toInstant());
+                    }
+                    return 0;
+                })
+                .list();
+
+        List<SafeAutoSchedulePlanner.Group> groups = new ArrayList<>();
+        for (ChannelEntity c : candidates) {
+            boolean ready = "active".equals(c.getStatus()) && !claimedByOthers.contains(c.getId());
+            groups.add(new SafeAutoSchedulePlanner.Group(c.getId(), lastByGroup.get(c.getId()), ready));
+        }
+
+        Instant lookback = now.minusSeconds(2 * 86400L);
+        Map<LocalDate, Integer> dayLoads = new HashMap<>();
+        Map<UUID, Map<LocalDate, Integer>> groupDayLoads = new HashMap<>();
+        Instant[] lastSlot = new Instant[1];
+        jdbc.sql("select p.channel_id, coalesce(p.published_at, p.next_attempt_at, p.run_at) as at"
+                        + " from publications p join posts po on po.id = p.post_id"
+                        + " where p.channel_id in (:channels) and po.source_type in ('grabber', 'rss')"
+                        + " and p.state in " + ACTIVE_STATES
+                        + " and coalesce(p.published_at, p.next_attempt_at, p.run_at) >= :from")
+                .param("channels", scopeChannels)
+                .param("from", Timestamp.from(lookback))
+                .query((rs, n) -> {
+                    Instant at = rs.getTimestamp("at").toInstant();
+                    UUID channel = rs.getObject("channel_id", UUID.class);
+                    LocalDate day = at.atZone(zone).toLocalDate();
+                    dayLoads.merge(day, 1, Integer::sum);
+                    groupDayLoads
+                            .computeIfAbsent(channel, ignored -> new HashMap<>())
+                            .merge(day, 1, Integer::sum);
+                    if (lastSlot[0] == null || at.isAfter(lastSlot[0])) {
+                        lastSlot[0] = at;
+                    }
+                    return 0;
+                })
+                .list();
+
+        Instant pausedUntil = null;
+        if (!accountIds.isEmpty()) {
+            List<Timestamp> pauses = jdbc.sql(
+                            "select max(publish_paused_until) as p from social_accounts where id in (:accounts)")
+                    .param("accounts", accountIds)
+                    .query((rs, n) -> rs.getTimestamp("p"))
+                    .list();
+            if (!pauses.isEmpty() && pauses.getFirst() != null) {
+                pausedUntil = pauses.getFirst().toInstant();
+            }
+        }
+
+        SafeAutoSchedulePlanner.AccountState state =
+                new SafeAutoSchedulePlanner.AccountState(lastSlot[0], pausedUntil, dayLoads, groupDayLoads);
+        SafeAutoSchedulePlanner.Decision decision = SafeAutoSchedulePlanner.planOne(
+                groups,
+                state,
+                now,
+                zone,
+                SafeAutoSchedulePlanner.DAILY_BUDGET,
+                random,
+                cursor -> WorkingWindow.isOpen(config, cursor) ? cursor : WorkingWindow.nextOpen(config, cursor));
+        return decision == null ? null : new Plan(decision.groupId(), decision.at());
+    }
+
+    /** Donor (source) of the latest planned grabber post of the rule, for interleaving. */
+    public String lastDonor(UUID ruleId) {
+        List<String> rows = jdbc.sql("select source_id from grabber_items where rule_id = :rule"
+                        + " and status in ('scheduled', 'published') order by updated_at desc limit 1")
+                .param("rule", ruleId)
+                .query(String.class)
+                .list();
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+}

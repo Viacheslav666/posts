@@ -78,6 +78,9 @@ public class PublicationProcessor {
     private final VkAccountPublishLimiter vkAccountPublishLimiter;
     private final VkAccountIncidentJdbc accountIncidents;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private SafeScheduleFuse safeScheduleFuse;
+
     public PublicationProcessor(
             PublicationLifecycleJdbc lifecycleJdbc,
             OutboxJdbc outboxJdbc,
@@ -458,6 +461,17 @@ public class PublicationProcessor {
         String failureMeta =
                 failureMetaJson(providerMethod, providerCode, providerSubcode, message, errorCode, tokenVersion);
         String attemptExcerpt = failureMeta != null ? failureMeta : excerpt(message);
+
+        if (safeScheduleFuse != null
+                && "vk".equals(claim.network())
+                && SafeScheduleFuse.isFuseError(providerCode)
+                && safeScheduleFuse.appliesTo(claim.postId())) {
+            String fuseCode = providerCode;
+            transactionTemplate.executeWithoutResult(status ->
+                    safeScheduleFuse.trip(claim.id(), claim.runAt(), claim.channelId(), fuseCode, Instant.now()));
+            metrics.recordFailure(claim.network(), "safe_schedule_pause");
+            return true;
+        }
 
         if (errorClass == ErrorClass.AUTH
                 || errorClass == ErrorClass.PERMANENT

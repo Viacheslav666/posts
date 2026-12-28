@@ -70,6 +70,12 @@ public class GrabberPostFactory {
     private final GrabberProperties grabberProperties;
     private final TransactionTemplate tx;
     private Random staggerRandom = ThreadLocalRandom.current();
+    private ru.posts.grabber.schedule.SafeAutoScheduleService safeAutoSchedule;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSafeAutoSchedule(ru.posts.grabber.schedule.SafeAutoScheduleService safeAutoSchedule) {
+        this.safeAutoSchedule = safeAutoSchedule;
+    }
 
     public GrabberPostFactory(
             PostRepository postRepository,
@@ -137,6 +143,32 @@ public class GrabberPostFactory {
         if (channels.size() == 1 && "reauth_required".equals(channels.getFirst().getStatus())) {
             throw new ChannelReauthRequiredException("Target channel requires reauth");
         }
+        SafeSlot safeSlot = null;
+        if (safeAutoSchedule != null
+                && ru.posts.grabber.schedule.SafeAutoScheduleService.enabled(rule.getConfig())
+                && !GrabberConfigSupport.PUBLISH_MODE_DRAFT.equals(
+                        GrabberConfigSupport.publishMode(rule.getConfig()))) {
+            ru.posts.grabber.schedule.SafeAutoScheduleService.Plan safePlan =
+                    safeAutoSchedule.plan(rule, item, channels, Instant.now());
+            if (safePlan == null) {
+                return tx.execute(status -> {
+                    GrabberItemEntity locked = lockItem(item);
+                    if (locked.getPostId() != null) {
+                        return alreadyPublished(locked, item);
+                    }
+                    locked.setStatus("pending_moderation");
+                    locked.setSkipReason("safe_schedule_no_group");
+                    locked.setUpdatedAt(Instant.now());
+                    itemRepository.save(locked);
+                    copyPublishState(locked, item);
+                    return new PublishResult(null, List.of(), false);
+                });
+            }
+            UUID chosen = safePlan.groupId();
+            channels = channels.stream().filter(c -> c.getId().equals(chosen)).toList();
+            targetIds = List.of(chosen);
+            safeSlot = new SafeSlot(safePlan.at());
+        }
         String targetModeEarly = GrabberConfigSupport.targetMode(rule.getConfig());
         if (GrabberTargetMode.VK_POSTPONED_REPOST.wire().equals(targetModeEarly)
                 && !grabberProperties.isPostponedRepostEnabled()) {
@@ -192,9 +224,20 @@ public class GrabberPostFactory {
             }
         }
         Instant scheduledAt = plan.pipelineRunAt();
+        if (safeSlot != null) {
+            if (plan.vkPublishDateEpoch() != null) {
+                plan = new GrabberPublishSchedule.Plan(
+                        plan.pipelineRunAt(), safeSlot.at().getEpochSecond());
+            } else {
+                scheduledAt = safeSlot.at();
+            }
+        }
         boolean draftEarly =
                 GrabberConfigSupport.PUBLISH_MODE_DRAFT.equals(GrabberConfigSupport.publishMode(rule.getConfig()));
-        boolean stagger = !draftEarly && channels.size() > 1 && GroupStaggerSchedule.enabled(rule.getConfig());
+        boolean stagger = safeSlot == null
+                && !draftEarly
+                && channels.size() > 1
+                && GroupStaggerSchedule.enabled(rule.getConfig());
         List<ChannelEntity> ordered = orderChannels(channels, targetIds);
         if (stagger) {
             ordered = new ArrayList<>(ordered);
@@ -235,6 +278,8 @@ public class GrabberPostFactory {
             resolved.put(destination.getId(), media);
         }
         final boolean attachmentsEmpty = transformed.attachments().isEmpty();
+        final Instant scheduledAtLocked = scheduledAt;
+        final GrabberPublishSchedule.Plan planLocked = plan;
         final String finalTextLocked = finalText;
         final String repostObjectLocked = repostObject;
         return tx.execute(status -> persistPublished(
@@ -247,13 +292,15 @@ public class GrabberPostFactory {
                 macroCtx,
                 resolved,
                 attachmentsEmpty,
-                scheduledAt,
+                scheduledAtLocked,
                 targetMode,
                 repostObjectLocked,
-                plan,
+                planLocked,
                 slotTimes,
                 stagger));
     }
+
+    private record SafeSlot(Instant at) {}
 
     private PublishResult failValidation(GrabberItemEntity item, String skipReason) {
         return tx.execute(status -> {
@@ -289,6 +336,12 @@ public class GrabberPostFactory {
         GrabberItemEntity item = lockItem(passed);
         if (item.getPostId() != null) {
             return alreadyPublished(item, passed);
+        }
+        if (channels.size() == 1
+                && ru.posts.grabber.schedule.SafeAutoScheduleService.enabled(rule.getConfig())
+                && item.getTargetChannelIds().size() > 1) {
+            // Safe mode sends the post to one group: keep the item recipients in sync.
+            item.setTargetChannelIds(List.of(channels.getFirst().getId()));
         }
         if (item.getTargetChannelId() != null
                 && !resolved.keySet().equals(new java.util.HashSet<>(item.getTargetChannelIds()))) {
