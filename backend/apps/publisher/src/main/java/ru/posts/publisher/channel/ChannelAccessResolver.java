@@ -169,6 +169,19 @@ public class ChannelAccessResolver {
         };
     }
 
+    public boolean sameGrant(ChannelContext context) {
+        AccessRow row = load(context.channelId());
+        return row != null
+                && context.socialAccountId() != null
+                && context.socialAccountId().equals(row.socialAccountId())
+                && context.tokenVersion() != null
+                && context.tokenVersion().equals(row.tokenVersion())
+                && context.externalId() != null
+                && context.externalId().equals(row.externalId())
+                && context.accessToken() != null
+                && context.accessToken().equals(unseal(row.dekEnc(), row.accessTokenEnc()));
+    }
+
     protected AccessRow load(UUID channelId) {
         return jdbcClient
                 .sql(

@@ -144,7 +144,7 @@ public class PublicationProcessor {
     }
 
     private boolean handleClaim(PublicationClaim claim, Instant startedAt) {
-        UUID attemptedAccount = null;
+        ChannelContext attemptedContext = null;
         PostVariantContent content = toContent(claim);
         try {
             // ORD fail-closed (and any other gate) must go through handleFailure — otherwise the
@@ -159,7 +159,7 @@ public class PublicationProcessor {
                     claim.externalChannelId(),
                     Network.fromCode(claim.network()));
 
-            attemptedAccount = ctx.socialAccountId();
+            attemptedContext = ctx;
             ChannelAccessResolver.PublishGate gate =
                     "vk".equals(claim.network()) ? channelAccessResolver.publishGate(claim.channelId()) : null;
             if (gate != null && parkIfPermissionsMissing(claim, ctx, gate)) {
@@ -257,7 +257,7 @@ public class PublicationProcessor {
             finishSuccess(claim, result, startedAt, "published", fingerprint);
             return true;
         } catch (Exception ex) {
-            return handleFailure(claim, startedAt, ex, attemptedAccount);
+            return handleFailure(claim, startedAt, ex, attemptedContext);
         }
     }
 
@@ -354,15 +354,26 @@ public class PublicationProcessor {
         if (!gate.publishingPaused() && !gate.refreshUncertain() && !missingWall) {
             return false;
         }
-        String human = "VK ID permissions are missing. Publishing waits until the channel is reconnected.";
+        String human = "Публикация ожидает восстановления доступа ВКонтакте. Пост сохранён.";
         transactionTemplate.executeWithoutResult(status ->
                 lifecycleJdbc.markWaitingPermissions(claim.id(), claim.runAt(), "waiting_permissions", human));
         return true;
     }
 
-    private boolean handleFailure(PublicationClaim claim, Instant startedAt, Exception ex, UUID attemptedAccount) {
+    private boolean handleFailure(
+            PublicationClaim claim, Instant startedAt, Exception ex, ChannelContext attemptedContext) {
+        UUID attemptedAccount = attemptedContext == null ? null : attemptedContext.socialAccountId();
         Throwable root = unwrap(ex);
         ErrorClass errorClass = classify(root);
+        if ("vk".equals(claim.network())
+                && root instanceof ru.posts.security.oauth.VkIdUserTokenRefresher.RefreshBlocked blocked) {
+            String human = "invalid_grant".equals(blocked.reason())
+                    ? "Переподключите аккаунт ВКонтакте. Пост сохранён."
+                    : "Не удалось подтвердить обновление доступа ВКонтакте. Пост сохранён.";
+            transactionTemplate.executeWithoutResult(
+                    status -> lifecycleJdbc.markWaitingPermissions(claim.id(), claim.runAt(), blocked.reason(), human));
+            return true;
+        }
         Integer httpStatus =
                 root instanceof SocialApiException social ? social.httpStatus().orElse(null) : null;
         SocialApiException social = root instanceof SocialApiException s ? s : null;
@@ -375,6 +386,12 @@ public class PublicationProcessor {
         String providerMethod = social == null ? null : social.method().orElse(null);
         String providerSubcode =
                 social == null ? null : social.providerSubcode().orElse(null);
+        if (isUnconfirmedVkAuth(claim.network(), providerCode)) {
+            // A single method rejection cannot establish revocation across every channel.
+            errorClass = ErrorClass.PERMISSION;
+            errorCode = diagnoseRejection(attemptedContext, providerMethod);
+            rawMessage = "ВКонтакте отклонил запрос. Публикация ожидает проверки доступа.";
+        }
         boolean communityWallDenied =
                 "vk".equals(claim.network()) && isCommunityWallDenial(providerMethod, providerCode, rawMessage);
         if (communityWallDenied) {
@@ -400,13 +417,7 @@ public class PublicationProcessor {
                     reasonCode,
                     social.tokenVersion().orElse(null));
         } else if ("vk".equals(claim.network())) {
-            VkFailureLog.warn(
-                    log,
-                    providerMethod,
-                    vkNoPermissions ? VkWallPostGate.PROFILE_TYPE_ERROR : providerCode,
-                    providerSubcode,
-                    message,
-                    null);
+            VkFailureLog.warn(log, providerMethod, providerCode, providerSubcode, message, null);
         }
 
         if (isInternalLimiterRefusal(social)) {
@@ -834,6 +845,22 @@ public class PublicationProcessor {
         return "wall.post".equals(method)
                 && VkWallPostGate.PROFILE_TYPE_ERROR.equals(code)
                 && VkWallPostGate.isCommunityWallDenial(message);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private VkRejectionProbe rejectionProbe;
+
+    private String diagnoseRejection(ChannelContext ctx, String method) {
+        if (rejectionProbe != null
+                && "wall.post".equals(method)
+                && socialAdapter instanceof ru.posts.social.vk.VkSocialAdapter vk) {
+            return rejectionProbe.inspect(ctx, vk);
+        }
+        return "vk_auth_unconfirmed";
+    }
+
+    static boolean isUnconfirmedVkAuth(String network, String code) {
+        return "vk".equals(network) && "5".equals(code);
     }
 
     static boolean isWallPermissionDenial(String method, String code, String subcode, String reason) {

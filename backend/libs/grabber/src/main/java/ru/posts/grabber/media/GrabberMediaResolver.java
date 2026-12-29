@@ -54,13 +54,27 @@ public class GrabberMediaResolver {
 
     public Resolution resolve(
             AutomationRuleEntity rule, ChannelEntity channel, List<Map<String, Object>> attachments, String text) {
+        return resolve(rule, channel, attachments, text, false);
+    }
+
+    public Resolution resolveWhilePaused(
+            AutomationRuleEntity rule, ChannelEntity channel, List<Map<String, Object>> attachments, String text) {
+        return resolve(rule, channel, attachments, text, true);
+    }
+
+    private Resolution resolve(
+            AutomationRuleEntity rule,
+            ChannelEntity channel,
+            List<Map<String, Object>> attachments,
+            String text,
+            boolean paused) {
         Map<String, Object> config = rule.getConfig();
         if (channel == null || !"vk".equalsIgnoreCase(channel.getNetwork())) {
             return Resolution.ok(List.of(), false);
         }
         List<Map<String, Object>> atts = attachments == null ? List.of() : attachments;
-        boolean reuploadVideo = GrabberConfigSupport.reuploadVideo(config);
-        Optional<String> uploadToken = atts.isEmpty() || "no_permissions".equals(channel.getStatus())
+        boolean reuploadVideo = !paused && GrabberConfigSupport.reuploadVideo(config);
+        Optional<String> uploadToken = paused || atts.isEmpty() || "no_permissions".equals(channel.getStatus())
                 ? Optional.empty()
                 : tokenProvider.resolveTargetUploadToken(rule.getWorkspaceId(), channel.getId());
 
@@ -99,7 +113,7 @@ public class GrabberMediaResolver {
                 default -> ref = GrabbedAttachments.reference(att);
             }
             if (ref == null) {
-                if ("no_permissions".equals(channel.getStatus())) {
+                if (paused || "no_permissions".equals(channel.getStatus())) {
                     return Resolution.failed(
                             "attachment_unavailable", "missing_reference", "VK attachment unavailable");
                 }

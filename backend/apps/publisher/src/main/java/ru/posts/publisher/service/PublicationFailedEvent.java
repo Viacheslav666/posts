@@ -21,6 +21,9 @@ public final class PublicationFailedEvent {
     private PublicationFailedEvent() {}
 
     public static String russianMessage(String network, String errorCode, String raw) {
+        if ("vk_auth_unconfirmed".equals(errorCode))
+            return "ВКонтакте отклонил запрос. Публикация ожидает проверки доступа.";
+        if ("vk_channel_blocked".equals(errorCode)) return "Для группы требуется проверка доступа. Пост сохранён.";
         if (VkWallPostGate.isCommunityWallDenial(raw)) {
             return VkWallPostGate.COMMUNITY_WALL_MESSAGE;
         }

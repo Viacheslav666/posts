@@ -181,6 +181,44 @@ class VkIdUserTokenRefresherRefreshTest {
         server.verify();
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void commitsExpectedFailureAndDoesNotReuseRefresh(boolean timeout) {
+        var manager = org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class);
+        var status = new org.springframework.transaction.support.SimpleTransactionStatus();
+        when(manager.getTransaction(any())).thenReturn(status);
+        server.expect(requestTo(TOKEN_URI)).andRespond(request -> {
+            if (timeout) throw new java.net.SocketTimeoutException("timeout");
+            return withSuccess("{\"error\":\"invalid_grant\"}", MediaType.APPLICATION_JSON)
+                    .createResponse(request);
+        });
+        var service = new VkIdUserTokenRefresher(
+                properties, socialAccountRepository, keys, crypto, builder.build(), manager, null, null);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.ensureFresh(accountId))
+                .isInstanceOf(VkIdUserTokenRefresher.RefreshBlocked.class);
+        org.mockito.Mockito.verify(manager).commit(status);
+        org.mockito.Mockito.verify(manager, org.mockito.Mockito.never()).rollback(any());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.refreshedAccess(accountId))
+                .isInstanceOf(VkIdUserTokenRefresher.RefreshBlocked.class);
+        server.verify();
+    }
+
+    @Test
+    void databaseFailureRollsBack() {
+        var manager = org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class);
+        var status = new org.springframework.transaction.support.SimpleTransactionStatus();
+        when(manager.getTransaction(any())).thenReturn(status);
+        server.expect(requestTo(TOKEN_URI))
+                .andRespond(withSuccess("{\"error\":\"invalid_grant\"}", MediaType.APPLICATION_JSON));
+        when(socialAccountRepository.save(any())).thenThrow(new IllegalStateException("database failure"));
+        var service = new VkIdUserTokenRefresher(
+                properties, socialAccountRepository, keys, crypto, builder.build(), manager, null, null);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.ensureFresh(accountId))
+                .hasMessage("database failure");
+        org.mockito.Mockito.verify(manager).rollback(status);
+        org.mockito.Mockito.verify(manager, org.mockito.Mockito.never()).commit(any());
+    }
+
     private VkIdUserTokenRefresher refresher() {
         return new VkIdUserTokenRefresher(properties, socialAccountRepository, keys, crypto, builder.build());
     }

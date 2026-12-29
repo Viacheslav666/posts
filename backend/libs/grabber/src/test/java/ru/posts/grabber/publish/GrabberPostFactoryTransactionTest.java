@@ -255,6 +255,20 @@ class GrabberPostFactoryTransactionTest {
     }
 
     @Test
+    void accountPauseKeepsPhotoEvenWhenTheGroupIsActive() {
+        when(channelRepository.pausedVkTargets(any(), any())).thenReturn(List.of(channel.getId()));
+        when(mediaResolver.resolveWhilePaused(any(), any(), any(), any()))
+                .thenReturn(GrabberMediaResolver.Resolution.ok(List.of("photo1_2"), false));
+        factory.publishItem(rule, detachedItem(), rule.getCreatedBy(), null, Instant.now());
+        var pub = org.mockito.ArgumentCaptor.forClass(ru.posts.persistence.entity.PublicationEntity.class);
+        verify(publicationRepository).save(pub.capture());
+        assertThat(pub.getValue().getState()).isEqualTo("waiting_permissions");
+        var variant = org.mockito.ArgumentCaptor.forClass(ru.posts.persistence.entity.PostVariantEntity.class);
+        verify(postVariantRepository).save(variant.capture());
+        assertThat(variant.getValue().getContent()).containsEntry("stringAttachments", List.of("photo1_2"));
+    }
+
+    @Test
     void accountPauseRetainsPreparedPhotoAndOtherRecipientRemainsPending() {
         grabberProperties.setMultiTargetEnabled(true);
         var second = new ChannelEntity();
