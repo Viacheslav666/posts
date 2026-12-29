@@ -52,6 +52,19 @@ class VkScopeLedgerTest {
     }
 
     @Test
+    void incompleteRefreshNeverClearsAnApiDenialEvenWithHistoricalWall() {
+        for (String[] response : new String[][] {null, {"vkid.personal_info"}, {"groups"}}) {
+            SocialAccountEntity account = account("wall", "groups");
+            account.setPublishingPaused(true);
+            account.setConnectionState(VkScopeLedger.MISSING_REQUIRED_SCOPES);
+            VkScopeLedger.applyRefresh(account, response, Instant.now());
+            assertThat(account.isPublishingPaused()).isTrue();
+            assertThat(account.isScopesConfirmed()).isFalse();
+            assertThat(account.getConnectionState()).isEqualTo(VkScopeLedger.MISSING_REQUIRED_SCOPES);
+        }
+    }
+
+    @Test
     void refreshPersonalInfoPreservesPreviousGrantAsUnconfirmed() {
         SocialAccountEntity account = account("wall", "groups", "photos", "vkid.personal_info");
         account.setRequestedScopes(new String[] {"wall", "groups", "photos"});
