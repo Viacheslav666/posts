@@ -3,6 +3,7 @@ package ru.posts.api.channel;
 import java.util.UUID;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import ru.posts.security.oauth.VkChannelConnectProperties;
+import ru.posts.security.oauth.VkChannelScopes;
 
 @ConfigurationProperties(prefix = "posts.channels")
 public class ChannelProperties {
@@ -112,7 +113,12 @@ public class ChannelProperties {
     }
 
     public String vkScopes() {
-        return VkChannelConnectProperties.resolveVkScopes(vkScopes, vkIdMode());
+        // Interactive channel consent only. Refresh must not expand the existing grant.
+        boolean vkId = vkIdMode();
+        if (vkId && (vkScopes == null || vkScopes.isBlank())) {
+            return VkChannelScopes.PUBLISHING_MEDIA;
+        }
+        return VkChannelConnectProperties.resolveVkScopes(vkScopes, vkId);
     }
 
     public String vkRefreshStrategy() {

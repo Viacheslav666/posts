@@ -555,6 +555,10 @@ public class SocialConnectClient {
     }
 
     public String buildVkAuthorizeUrl(String state, String codeChallenge, String redirectUri) {
+        String scopes = properties.vkScopes();
+        if (properties.vkIdMode()) {
+            log.info("vk.oauth.authorize requestedScopes={}", scopes);
+        }
         return properties.vkAuthorizationUri()
                 + "?response_type=code"
                 + "&client_id="
@@ -567,7 +571,7 @@ public class SocialConnectClient {
                 + enc(codeChallenge)
                 + "&code_challenge_method=S256"
                 + "&scope="
-                + enc(properties.vkScopes())
+                + enc(scopes)
                 + (properties.vkIdMode() ? "&prompt=consent" : "");
     }
 
