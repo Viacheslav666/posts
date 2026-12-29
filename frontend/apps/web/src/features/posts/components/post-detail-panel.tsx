@@ -51,6 +51,7 @@ const mediaFailureMessages: Readonly<Record<string, string>> = {
   media_storage_forbidden: 'Сервис не смог прочитать вложение. Обратитесь в поддержку.',
   media_object_missing: 'Файл не найден. Загрузите вложение заново.',
   media_integrity_failed: 'Не удалось проверить файл. Загрузите его заново.',
+  media_size_limit: 'Вложение или альбом слишком велик для отправки. Пост сохранён.',
   media_read_retryable: 'Временно не удалось получить файл.',
   media_upload_rejected: 'Соцсеть не приняла вложение. Пост сохранён.',
   'vk_denied:photos.upload': 'ВКонтакте не принял фотографию. Пост сохранён.',

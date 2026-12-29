@@ -180,10 +180,7 @@ public class MediaPublishSupport {
 
         if (inlineMediaPublish) {
             attachments.removeIf(java.util.Objects::isNull);
-            List<MediaAssetRef> pendingWithBytes = new ArrayList<>();
-            for (MediaAssetRef asset : pendingUpload) {
-                pendingWithBytes.add(ensureBytes(asset));
-            }
+            List<MediaAssetRef> pendingWithBytes = loadInline(pendingUpload);
             if (!pendingWithBytes.isEmpty()) {
                 meta.put(PostVariantMeta.MEDIA, pendingWithBytes);
             }
@@ -235,10 +232,7 @@ public class MediaPublishSupport {
         Map<String, Object> meta = new LinkedHashMap<>(withMeta.meta());
         List<UUID> mediaIds = parseMediaIds(claim.mediaIdsJson());
         List<MediaAssetRef> assets = loadAssets(claim.workspaceId(), mediaIds);
-        List<MediaAssetRef> withBytes = new ArrayList<>();
-        for (MediaAssetRef asset : assets) {
-            withBytes.add(ensureBytes(asset));
-        }
+        List<MediaAssetRef> withBytes = loadInline(assets);
         if (!withBytes.isEmpty()) {
             meta.put(PostVariantMeta.MEDIA, List.copyOf(withBytes));
         }
@@ -311,7 +305,22 @@ public class MediaPublishSupport {
                 code);
     }
 
+    private List<MediaAssetRef> loadInline(List<MediaAssetRef> assets) {
+        long remaining = Runtime.getRuntime().maxMemory() / 4;
+        List<MediaAssetRef> loaded = new ArrayList<>();
+        for (MediaAssetRef asset : assets) {
+            MediaAssetRef file = ensureBytes(asset, remaining);
+            remaining -= file.sizeBytes();
+            loaded.add(file);
+        }
+        return loaded;
+    }
+
     MediaAssetRef ensureBytes(MediaAssetRef asset) {
+        return ensureBytes(asset, Runtime.getRuntime().maxMemory() / 4);
+    }
+
+    private MediaAssetRef ensureBytes(MediaAssetRef asset, long remaining) {
         if (asset.s3Key() == null || asset.s3Key().isBlank()) throw failure("media_object_missing");
         S3Client client = s3Client.getIfAvailable();
         if (client == null
@@ -323,10 +332,11 @@ public class MediaPublishSupport {
                 .key(asset.s3Key())
                 .build())) {
             Long length = stream.response().contentLength();
-            if (length == null
-                    || length <= 0
-                    || length > StoredMedia.maxBytes(asset)
-                    || (asset.sizeBytes() > 0 && length != asset.sizeBytes())) {
+            if (length != null && (length > remaining || length > StoredMedia.maxBytes(asset))) {
+                stream.abort();
+                throw failure("media_size_limit");
+            }
+            if (length == null || length <= 0 || (asset.sizeBytes() > 0 && length != asset.sizeBytes())) {
                 stream.abort();
                 throw failure("media_integrity_failed");
             }

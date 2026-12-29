@@ -19,8 +19,7 @@ final class StoredMedia {
                     case "video", "clip" -> 1024L << 20;
                     default -> 100L << 20;
                 };
-        // MediaAssetRef and adapters defensively copy the payload.
-        return Math.min(limit, Runtime.getRuntime().maxMemory() / 4);
+        return limit;
     }
 
     static MediaAssetRef validate(MediaAssetRef asset, byte[] bytes) {

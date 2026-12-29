@@ -75,6 +75,7 @@ public final class PublicationFailedEvent {
             case "media_storage_forbidden" -> "Сервис не смог прочитать вложение. Обратитесь в поддержку.";
             case "media_object_missing" -> "Файл не найден. Загрузите вложение заново.";
             case "media_integrity_failed" -> "Не удалось проверить файл. Загрузите его заново.";
+            case "media_size_limit" -> "Вложение или альбом слишком велик для отправки. Пост сохранён.";
             case "media_read_retryable" -> "Временно не удалось получить файл.";
             case "media_upload_rejected" -> "Соцсеть не приняла вложение. Пост сохранён.";
             case "auth" -> "Канал нужно переподключить: доступ отклонён.";

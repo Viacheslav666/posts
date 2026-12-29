@@ -178,6 +178,25 @@ class MediaPublishSupportAccountCacheTest {
         }
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void refusesOversizeBeforeAllocation() {
+        ObjectProvider<S3Client> provider = mock(ObjectProvider.class);
+        var config = new PublisherS3Properties();
+        config.setEnabled(true);
+        var client = mock(S3Client.class);
+        when(provider.getIfAvailable()).thenReturn(client);
+        var support = new MediaPublishSupport(null, null, null, new ObjectMapper(), provider, config);
+        var asset = new MediaAssetRef("1", "image", "image/jpeg", 0, null, "private-key", null);
+        when(client.getObject(any(GetObjectRequest.class)))
+                .thenReturn(new ResponseInputStream<>(
+                        GetObjectResponse.builder()
+                                .contentLength(Long.MAX_VALUE)
+                                .build(),
+                        new ByteArrayInputStream(new byte[0])));
+        assertThatThrownBy(() -> support.ensureBytes(asset)).hasMessage("media_size_limit");
+    }
+
     static byte[] jpeg() {
         try {
             var out = new ByteArrayOutputStream();

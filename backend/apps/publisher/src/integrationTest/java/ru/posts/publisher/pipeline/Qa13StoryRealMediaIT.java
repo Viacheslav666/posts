@@ -24,31 +24,7 @@ import ru.posts.common.uuid.UuidV7;
 @Tag("ci")
 class Qa13StoryRealMediaIT extends AbstractVkPipelineIT {
 
-    /** Minimal JFIF JPEG (larger / richer than FF D8 FF D9 stub). */
-    private static final byte[] REAL_JPEG = new byte[] {
-        (byte) 0xFF,
-        (byte) 0xD8,
-        (byte) 0xFF,
-        (byte) 0xE0,
-        0x00,
-        0x10,
-        0x4A,
-        0x46,
-        0x49,
-        0x46,
-        0x00,
-        0x01,
-        0x01,
-        0x00,
-        0x00,
-        0x01,
-        0x00,
-        0x01,
-        0x00,
-        0x00,
-        (byte) 0xFF,
-        (byte) 0xD9
-    };
+    private static final byte[] REAL_JPEG = PipelineTestSupport.STORY_JPEG;
 
     private static final String STUB_SHA = "32461d5bd1773012acef0ba15636752949bd7c2ce50f9172159d9f56cf0dd9af";
 
@@ -82,14 +58,15 @@ class Qa13StoryRealMediaIT extends AbstractVkPipelineIT {
                     derivatives, meta, filename)
                 VALUES (?, ?, 'image', ?, 'image/jpeg', ?, 1080, 1920, ?, 'ready',
                     '{}'::jsonb,
-                    '{"width":1080,"height":1920,"sizeBytes":22,"codec":"jpeg"}'::jsonb,
+                    jsonb_build_object('sizeBytes',?,'width',1080,'height',1920,'codec','jpeg'),
                     'story-real.jpg')
                 """,
                 mediaId,
                 workspaceId,
                 s3Key,
                 REAL_JPEG.length,
-                realSha);
+                realSha,
+                REAL_JPEG.length);
 
         jdbcTemplate.update(
                 """

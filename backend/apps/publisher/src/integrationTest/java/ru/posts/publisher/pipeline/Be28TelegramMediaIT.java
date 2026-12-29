@@ -144,16 +144,7 @@ class Be28TelegramMediaIT extends AbstractPipelineIT {
     private List<UUID> seedReadyImages(UUID workspaceId, int count) {
         List<UUID> ids = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            UUID id = UuidV7.generate();
-            jdbcTemplate.update(
-                    """
-                    INSERT INTO media_assets (id, workspace_id, kind, s3_key, mime, size_bytes, sha256, status)
-                    VALUES (?, ?, 'image', ?, 'image/jpeg', 4, ?, 'ready')
-                    """,
-                    id,
-                    workspaceId,
-                    "it/be28/" + id + ".jpg",
-                    "sha-" + id);
+            UUID id = PipelineTestSupport.seedStoryMedia(jdbcTemplate, workspaceId);
             ids.add(id);
         }
         return ids;

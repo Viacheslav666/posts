@@ -81,6 +81,16 @@ final class SharedPipelineInfra {
         return "http://" + S3MOCK.getHost() + ":" + S3MOCK.getMappedPort(9090);
     }
 
+    static void configureStorage(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        registry.add("posts.s3.enabled", () -> "true");
+        registry.add("posts.s3.endpoint", SharedPipelineInfra::s3Endpoint);
+        registry.add("posts.s3.bucket", () -> SharedPipelineInfra.S3_BUCKET);
+        registry.add("posts.s3.access-key", () -> SharedPipelineInfra.S3_ACCESS_KEY);
+        registry.add("posts.s3.secret-key", () -> SharedPipelineInfra.S3_SECRET_KEY);
+        registry.add("posts.s3.path-style-access", () -> "true");
+        registry.add("posts.s3.region", () -> "us-east-1");
+    }
+
     static void putS3Object(String key, byte[] bytes, String contentType) {
         try (S3Client client = s3Client()) {
             try {
