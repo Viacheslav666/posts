@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,12 +24,16 @@ import ru.posts.persistence.jdbc.ChannelMediaCacheJdbc;
 import ru.posts.persistence.jdbc.MediaAssetLoadJdbc;
 import ru.posts.persistence.jdbc.PublicationClaim;
 import ru.posts.social.api.ChannelContext;
+import ru.posts.social.api.ErrorClass;
 import ru.posts.social.api.MediaAssetRef;
 import ru.posts.social.api.PostVariantContent;
 import ru.posts.social.api.PostVariantMeta;
 import ru.posts.social.api.PublishResult;
 import ru.posts.social.api.RemoteMediaRef;
 import ru.posts.social.api.SocialAdapter;
+import ru.posts.social.api.SocialApiException;
+import ru.posts.social.vk.VkErrorPolicy;
+import ru.posts.social.vk.VkSocialAdapter;
 import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
@@ -100,6 +105,16 @@ public class MediaPublishSupport {
             SocialAdapter adapter,
             ChannelContext ctx,
             boolean allowAccountCache) {
+        return enrichDetailed(claim, base, adapter, ctx, allowAccountCache, Set.of());
+    }
+
+    public EnrichResult enrichDetailed(
+            PublicationClaim claim,
+            PostVariantContent base,
+            SocialAdapter adapter,
+            ChannelContext ctx,
+            boolean allowAccountCache,
+            Set<String> lostVkScopes) {
         PostVariantContent withMeta = withOptionsMeta(claim, base);
         if ("story".equals(claim.contentKind())) {
             return new EnrichResult(enrichStory(claim, withMeta), false);
@@ -131,6 +146,29 @@ public class MediaPublishSupport {
                 }
             }
             pendingUpload.add(asset);
+        }
+
+        // Validate the entire batch before uploading anything. Cached VK references need no upload.
+        if ("vk".equals(claim.network())) {
+            if (assets.size() != mediaIds.size()) {
+                throw new SocialApiException(ErrorClass.RETRYABLE, "VK media is not ready");
+            }
+            for (MediaAssetRef asset : pendingUpload) {
+                String scope = VkSocialAdapter.uploadScope(asset);
+                if (VkErrorPolicy.hasScope(lostVkScopes, scope)) {
+                    throw new SocialApiException(
+                            ErrorClass.PERMISSION,
+                            "VK upload permission unavailable: " + scope,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            "missing_scope:" + scope,
+                            ctx.tokenVersion());
+                }
+            }
         }
 
         boolean inlineMediaPublish =

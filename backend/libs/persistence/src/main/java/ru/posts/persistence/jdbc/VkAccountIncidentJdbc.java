@@ -139,40 +139,8 @@ public class VkAccountIncidentJdbc {
                         FROM channels c
                         WHERE p.channel_id = c.id
                           AND c.social_account_id = :accountId
-                          AND p.state IN ('pending', 'queued', 'failed_retryable', 'in_progress', 'waiting_for_channel')
-                        """)
-                .param("accountId", accountId)
-                .param("errorCode", errorCode)
-                .param("message", truncate(message, 1000))
-                .update();
-    }
-
-    /** Parks only publications whose post still has media ids, used when {@code photos} is lost. */
-    @Transactional
-    public int parkMediaWaitingPermissions(UUID accountId, String errorCode, String message) {
-        return jdbcClient
-                .sql(
-                        """
-                        UPDATE publications p
-                        SET state = 'waiting_permissions',
-                            error_code = :errorCode,
-                            error_message = :message,
-                            locked_by = NULL,
-                            locked_until = NULL,
-                            next_attempt_at = NULL
-                        FROM channels c, posts po
-                        WHERE p.channel_id = c.id
-                          AND po.id = p.post_id
-                          AND c.social_account_id = :accountId
-                          AND p.state IN ('pending', 'queued', 'failed_retryable', 'in_progress', 'waiting_for_channel')
-                          AND (
-                            coalesce(po.base_content -> 'mediaIds', '[]'::jsonb) <> '[]'::jsonb
-                            OR EXISTS (
-                              SELECT 1 FROM post_variants pv
-                              WHERE pv.id = p.variant_id
-                                AND coalesce(pv.content -> 'mediaIds', '[]'::jsonb) <> '[]'::jsonb
-                            )
-                          )
+                          AND c.status <> 'disabled' AND c.deleted_at IS NULL AND p.remote_post_id IS NULL
+                          AND p.state IN ('pending', 'queued', 'failed_retryable')
                         """)
                 .param("accountId", accountId)
                 .param("errorCode", errorCode)
@@ -253,9 +221,13 @@ public class VkAccountIncidentJdbc {
         return count == null ? 0L : count;
     }
 
-    /** Returns parked publications to {@code pending} without creating duplicates. */
+    /** Only explicit confirmation may release overdue work. Never rewrite run_at. */
     @Transactional
-    public int resumeWaitingPermissions(UUID accountId) {
+    public int resumeWaitingPermissions(UUID accountId, String[] scopes, boolean confirmOverdue) {
+        List<String> granted = scopes == null ? List.of() : java.util.Arrays.asList(scopes);
+        if (!granted.contains("wall")) {
+            return 0;
+        }
         List<UUID> postIds = jdbcClient
                 .sql(
                         """
@@ -269,53 +241,28 @@ public class VkAccountIncidentJdbc {
                         FROM channels c
                         WHERE p.channel_id = c.id
                           AND c.social_account_id = :accountId
+                          AND c.status = 'active' AND c.deleted_at IS NULL
                           AND p.state = 'waiting_permissions'
                           AND p.remote_post_id IS NULL
+                          AND (:confirmed OR p.run_at >= now())
+                          AND (CASE p.error_code
+                            WHEN 'missing_scope:photos' THEN :photos
+                            WHEN 'missing_scope:video' THEN :video
+                            WHEN 'missing_scope:docs' THEN :docs
+                            ELSE true END)
                         RETURNING p.post_id
                         """)
                 .param("accountId", accountId)
+                .param("confirmed", confirmOverdue)
+                .param("photos", granted.contains("photos"))
+                .param("video", granted.contains("video"))
+                .param("docs", granted.contains("docs"))
                 .query(UUID.class)
                 .list();
         postIds.stream().distinct().forEach(postId -> PostStatusRefresher.refresh(jdbcClient, postId));
-        staggerOverduePublications(accountId);
-        return postIds.size();
-    }
-
-    /**
-     * Resumes only publications whose post has no media. Used when {@code wall} is present and
-     * {@code photos} is still missing.
-     */
-    @Transactional
-    public int resumeNonMediaWaitingPermissions(UUID accountId) {
-        List<UUID> postIds = jdbcClient
-                .sql(
-                        """
-                        UPDATE publications p
-                        SET state = 'pending',
-                            error_code = NULL,
-                            error_message = NULL,
-                            next_attempt_at = now(),
-                            locked_by = NULL,
-                            locked_until = NULL
-                        FROM channels c, posts po
-                        WHERE p.channel_id = c.id
-                          AND po.id = p.post_id
-                          AND c.social_account_id = :accountId
-                          AND p.state = 'waiting_permissions'
-                          AND p.remote_post_id IS NULL
-                          AND coalesce(po.base_content -> 'mediaIds', '[]'::jsonb) = '[]'::jsonb
-                          AND NOT EXISTS (
-                            SELECT 1 FROM post_variants pv
-                            WHERE pv.id = p.variant_id
-                              AND coalesce(pv.content -> 'mediaIds', '[]'::jsonb) <> '[]'::jsonb
-                          )
-                        RETURNING p.post_id
-                        """)
-                .param("accountId", accountId)
-                .query(UUID.class)
-                .list();
-        postIds.stream().distinct().forEach(postId -> PostStatusRefresher.refresh(jdbcClient, postId));
-        staggerOverduePublications(accountId);
+        if (confirmOverdue && !postIds.isEmpty()) {
+            staggerOverduePublications(accountId);
+        }
         return postIds.size();
     }
 
@@ -380,39 +327,36 @@ public class VkAccountIncidentJdbc {
     }
 
     /**
-     * Account-level pause after a live VK API permission denial on {@code wall.post} (codes 5/7/15).
+     * A late denial must not invalidate a new grant or a different channel binding.
+     * Keep channel membership intact. The account publish gate also covers new publications.
      */
     @Transactional
-    public int markAccountMissingRequiredScopes(UUID channelId, String reason) {
-        if (channelId == null) {
+    public int markAccountMissingRequiredScopes(UUID channelId, UUID accountId, Integer tokenVersion, String reason) {
+        if (channelId == null || accountId == null || tokenVersion == null) {
             return 0;
         }
-        UUID accountId = jdbcClient
-                .sql("SELECT social_account_id FROM channels WHERE id = :channelId")
-                .param("channelId", channelId)
-                .query(UUID.class)
-                .optional()
-                .orElse(null);
-        if (accountId == null) {
-            return 0;
-        }
-        jdbcClient
+        int changed = jdbcClient
                 .sql(
                         """
-                        UPDATE social_accounts
+                        UPDATE social_accounts a
                         SET connection_state = 'MISSING_REQUIRED_SCOPES',
                             publishing_paused = true,
                             connection_reason = :reason,
                             updated_at = now()
-                        WHERE id = :accountId
+                        WHERE a.id = :accountId AND a.token_version = :version
+                          AND NOT a.publishing_paused
+                          AND EXISTS (SELECT 1 FROM channels c WHERE c.id = :channelId
+                              AND c.social_account_id = a.id AND c.deleted_at IS NULL AND c.network = 'vk')
                         """)
+                .param("channelId", channelId)
                 .param("accountId", accountId)
+                .param("version", tokenVersion)
                 .param("reason", truncate(reason, 500))
                 .update();
-        markChannelsMissingWall(accountId, reason == null ? WALL_SCOPE_MISSING_REASON : reason);
-        parkWaitingPermissions(
-                accountId, "missing_required_scopes", reason == null ? WALL_SCOPE_MISSING_REASON : reason);
-        return 1;
+        if (changed > 0) {
+            parkWaitingPermissions(accountId, "missing_required_scopes", reason);
+        }
+        return changed;
     }
 
     private record PublicationSlot(UUID id, Instant runAt) {}

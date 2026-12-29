@@ -241,6 +241,7 @@ public class VkIdUserTokenRefresher {
         locked.setTokenVersion(versionBefore + 1);
         locked.setLastRefreshAt(now);
         locked.setRefreshUncertain(false);
+        boolean wasPaused = locked.isPublishingPaused();
         VkScopeLedger.Outcome outcome = VkScopeLedger.applyRefresh(locked, returnedScopes, now);
         locked.setUpdatedAt(now);
         SocialAccountEntity saved = accounts.save(locked);
@@ -261,9 +262,9 @@ public class VkIdUserTokenRefresher {
                     String.join(" ", outcome.restoredScopes()),
                     outcome.connectionState());
         }
-        applyIncident(saved, outcome);
+        applyIncident(saved, outcome, wasPaused);
         String refreshOutcome = "success";
-        if (returnedScopes == null) {
+        if (!saved.isScopesConfirmed()) {
             refreshOutcome = "unconfirmed";
         } else if (outcome.lostScopes() != null && outcome.lostScopes().length > 0) {
             refreshOutcome = "scope_loss";
@@ -329,7 +330,11 @@ public class VkIdUserTokenRefresher {
         return Optional.of(new RefreshedAccess(token, rotated, copyScopes(fresh.getScopes()), fresh.getTokenVersion()));
     }
 
-    private void applyIncident(SocialAccountEntity account, VkScopeLedger.Outcome outcome) {
+    private void applyIncident(SocialAccountEntity account, VkScopeLedger.Outcome outcome, boolean wasPaused) {
+        // A historical denial remains in force but is not a new loss or restoration.
+        if (!account.isScopesConfirmed()) {
+            return;
+        }
         if (outcome.wallLost() || VkScopeLedger.MISSING_REQUIRED_SCOPES.equals(outcome.connectionState())) {
             log.warn(
                     "vk.token.scopes.lost socialAccountId={} lost={} connectionState={}",
@@ -345,22 +350,17 @@ public class VkIdUserTokenRefresher {
                     account.getId(),
                     String.join(" ", outcome.lostScopes()),
                     outcome.connectionState());
-            if (incidents != null) {
-                incidents.parkMediaWaitingPermissions(
-                        account.getId(),
-                        "missing_scope:photos",
-                        "VK ID token lost photos. Photo posts wait; attachments are kept.");
-            }
+            // Only the publisher knows which variant still needs a VK upload after cache lookup.
             notifyOnce(account, "partial_permissions", outcome.lostScopes());
-            log.info("vk.account.publishing.paused socialAccountId={} reason=partial_permissions", account.getId());
+            log.info("vk.account.permissions.partial socialAccountId={}", account.getId());
             return;
         }
         if (("A_RESTORED".equals(outcome.scenario()) || "A".equals(outcome.scenario()))
                 && VkScopeLedger.hasScope(account.getScopes(), VkScopeLedger.WALL)
-                && (outcome.restoredScopes().length > 0 || account.getScopeIncidentKey() != null)) {
+                && (wasPaused || outcome.restoredScopes().length > 0 || account.getScopeIncidentKey() != null)) {
             if (incidents != null) {
                 incidents.restoreChannelsAfterWall(account.getId());
-                incidents.resumeWaitingPermissions(account.getId());
+                incidents.resumeWaitingPermissions(account.getId(), account.getScopes(), false);
                 incidents.clearIncidentNotification(account.getId());
             }
             account.setScopeIncidentKey(null);

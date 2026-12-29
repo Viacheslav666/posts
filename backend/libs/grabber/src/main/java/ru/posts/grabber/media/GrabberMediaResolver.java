@@ -60,7 +60,7 @@ public class GrabberMediaResolver {
         }
         List<Map<String, Object>> atts = attachments == null ? List.of() : attachments;
         boolean reuploadVideo = GrabberConfigSupport.reuploadVideo(config);
-        Optional<String> uploadToken = atts.isEmpty()
+        Optional<String> uploadToken = atts.isEmpty() || "no_permissions".equals(channel.getStatus())
                 ? Optional.empty()
                 : tokenProvider.resolveTargetUploadToken(rule.getWorkspaceId(), channel.getId());
 
@@ -99,6 +99,10 @@ public class GrabberMediaResolver {
                 default -> ref = GrabbedAttachments.reference(att);
             }
             if (ref == null) {
+                if ("no_permissions".equals(channel.getStatus())) {
+                    return Resolution.failed(
+                            "attachment_unavailable", "missing_reference", "VK attachment unavailable");
+                }
                 log.info(
                         "Grabber attachment skipped (unsupported / incomplete) ruleId={} type={}",
                         rule.getId(),

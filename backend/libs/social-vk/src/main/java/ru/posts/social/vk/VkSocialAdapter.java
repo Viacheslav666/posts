@@ -1515,9 +1515,9 @@ public class VkSocialAdapter implements SocialAdapter {
                     null,
                     null,
                     null,
-                    "15",
+                    null,
                     method,
-                    "1133",
+                    null,
                     "missing_scope:wall",
                     ctx.tokenVersion());
         }
@@ -1767,6 +1767,15 @@ public class VkSocialAdapter implements SocialAdapter {
                     ErrorClass.PERMANENT, "VK " + kind + " exceeds size limit of " + maxBytes + " bytes");
         }
         return bytes;
+    }
+
+    /** Same routing as uploadMedia. Already uploaded references never need this check. */
+    public static String uploadScope(MediaAssetRef asset) {
+        return switch (normalizeKind(asset.kind(), asset.mime())) {
+            case "video", "clip" -> "video";
+            case "doc" -> "docs";
+            default -> "photos";
+        };
     }
 
     private static String normalizeKind(String kind, String mime) {

@@ -38,14 +38,33 @@ class PublicationProcessorLimiterTest {
     }
 
     @Test
-    void wallPermissionDenialCodesPauseTheAccount() {
-        assertThat(PublicationProcessor.isWallPermissionDenial("7", "permission_denied"))
+    void community1051WaitsWithoutDisablingTheAccountOrChangingProfilePolicy() {
+        String group = ru.posts.social.vk.VkWallPostGate.COMMUNITY_WALL_MESSAGE;
+        String profile = ru.posts.social.vk.VkWallPostGate.BLOCK_MESSAGE;
+        assertThat(PublicationProcessor.isCommunityWallDenial("wall.post", "1051", group))
                 .isTrue();
-        assertThat(PublicationProcessor.isWallPermissionDenial("15", "vk_unknown:wall.post:15"))
+        assertThat(PublicationProcessor.isCommunityWallDenial("wall.post", "1051", profile))
+                .isFalse();
+        assertThat(PublicationProcessor.isCommunityWallDenial("video.save", "1051", group))
+                .isFalse();
+        assertThat(PublicationProcessor.isWallPermissionDenial("wall.post", "1051", null, "community_wall_denied"))
+                .isFalse();
+    }
+
+    @Test
+    void onlyRemoteWallScopeDenialPausesTheAccount() {
+        assertThat(PublicationProcessor.isWallPermissionDenial("wall.post", "15", "1133", "token_scope_denied:wall"))
                 .isTrue();
-        assertThat(PublicationProcessor.isWallPermissionDenial(null, "token_scope_denied:wall"))
-                .isTrue();
-        assertThat(PublicationProcessor.isWallPermissionDenial("5", "auth_failed"))
+        for (String method :
+                new String[] {"photos.getWallUploadServer", "photos.saveWallPhoto", "video.save", "docs.save"}) {
+            assertThat(PublicationProcessor.isWallPermissionDenial(method, "15", "1133", "missing_scope:photos"))
+                    .isFalse();
+        }
+        assertThat(PublicationProcessor.isWallPermissionDenial("wall.post", null, null, "missing_scope:wall"))
+                .isFalse();
+        assertThat(PublicationProcessor.isWallPermissionDenial("wall.post", "15", null, "vk_unknown:wall.post:15"))
+                .isFalse();
+        assertThat(PublicationProcessor.isWallPermissionDenial("wall.post", "7", null, "permission_denied"))
                 .isFalse();
     }
 }
