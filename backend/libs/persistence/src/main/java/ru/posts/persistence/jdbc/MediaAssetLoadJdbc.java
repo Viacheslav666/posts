@@ -28,7 +28,14 @@ public class MediaAssetLoadJdbc {
         List<MediaAssetRow> found = jdbcClient
                 .sql(
                         """
-                        SELECT id, kind, mime, coalesce(size_bytes, 0) AS size_bytes, sha256, s3_key, status
+                        SELECT id, kind, s3_key, status,
+                               CASE WHEN kind = 'image' THEN 'image/jpeg'
+                                    WHEN meta->>'storyTranscoded' = 'true' THEN 'video/mp4'
+                                    ELSE mime END AS mime,
+                               CASE WHEN kind = 'image' OR meta->>'storyTranscoded' = 'true'
+                                    THEN meta->>'sizeBytes' ELSE size_bytes::text END AS size_bytes,
+                               CASE WHEN kind = 'image' OR meta->>'storyTranscoded' = 'true'
+                                    THEN meta->>'processedSha256' ELSE sha256 END AS sha256
                         FROM media_assets
                         WHERE workspace_id = :workspaceId
                           AND deleted_at IS NULL

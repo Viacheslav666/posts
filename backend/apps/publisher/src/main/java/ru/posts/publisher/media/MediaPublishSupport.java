@@ -2,6 +2,7 @@ package ru.posts.publisher.media;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
@@ -34,10 +35,10 @@ import ru.posts.social.api.SocialAdapter;
 import ru.posts.social.api.SocialApiException;
 import ru.posts.social.vk.VkErrorPolicy;
 import ru.posts.social.vk.VkSocialAdapter;
-import software.amazon.awssdk.core.ResponseBytes;
+import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
-import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 
 /**
  * Resolves {@code mediaIds} from the claim, downloads bytes from S3 when configured, reuses
@@ -76,6 +77,9 @@ public class MediaPublishSupport {
         this.objectMapper = objectMapper;
         this.s3Client = s3Client;
         this.s3Properties = s3Properties;
+        if (!s3Properties.isEnabled() || s3Client.getIfAvailable() == null) {
+            log.warn("media_storage_unconfigured: local media cannot be published");
+        }
     }
 
     public record EnrichResult(PostVariantContent content, boolean usedAccountCachedMedia) {}
@@ -125,6 +129,7 @@ public class MediaPublishSupport {
         List<MediaAssetRef> assets = loadAssets(claim.workspaceId(), mediaIds);
         List<String> attachments = new ArrayList<>();
         List<MediaAssetRef> pendingUpload = new ArrayList<>();
+        List<Integer> uploadPositions = new ArrayList<>();
         boolean usedAccountCachedMedia = false;
         UUID socialAccountId = ctx == null ? null : ctx.socialAccountId();
 
@@ -145,14 +150,13 @@ public class MediaPublishSupport {
                     continue;
                 }
             }
+            uploadPositions.add(attachments.size());
+            attachments.add(null);
             pendingUpload.add(asset);
         }
 
         // Validate the entire batch before uploading anything. Cached VK references need no upload.
         if ("vk".equals(claim.network())) {
-            if (assets.size() != mediaIds.size()) {
-                throw new SocialApiException(ErrorClass.RETRYABLE, "VK media is not ready");
-            }
             for (MediaAssetRef asset : pendingUpload) {
                 String scope = VkSocialAdapter.uploadScope(asset);
                 if (VkErrorPolicy.hasScope(lostVkScopes, scope)) {
@@ -175,6 +179,7 @@ public class MediaPublishSupport {
                 Boolean.TRUE.equals(adapter.capabilities().features().get("inlineMediaPublish"));
 
         if (inlineMediaPublish) {
+            attachments.removeIf(java.util.Objects::isNull);
             List<MediaAssetRef> pendingWithBytes = new ArrayList<>();
             for (MediaAssetRef asset : pendingUpload) {
                 pendingWithBytes.add(ensureBytes(asset));
@@ -184,17 +189,21 @@ public class MediaPublishSupport {
             }
         } else {
             Instant expires = Instant.now().plus(7, ChronoUnit.DAYS);
+            int next = 0;
             for (MediaAssetRef asset : pendingUpload) {
                 MediaAssetRef withBytes = ensureBytes(asset);
                 RemoteMediaRef remote = adapter.uploadMedia(ctx, withBytes);
-                if (remote != null && remote.attachmentId() != null) {
-                    attachments.add(remote.attachmentId());
-                    String kind = remote.kind() == null ? "other" : normalizeCacheKind(remote.kind());
-                    UUID assetId = UUID.fromString(asset.id());
-                    channelMediaCacheJdbc.upsert(claim.channelId(), assetId, remote.attachmentId(), kind, expires);
-                    if (allowAccountCache && socialAccountId != null && accountMediaCacheJdbc != null) {
-                        accountMediaCacheJdbc.upsert(socialAccountId, assetId, remote.attachmentId(), kind, expires);
-                    }
+                if (remote == null
+                        || remote.attachmentId() == null
+                        || remote.attachmentId().isBlank()) {
+                    throw failure("media_upload_rejected");
+                }
+                attachments.set(uploadPositions.get(next++), remote.attachmentId());
+                String kind = remote.kind() == null ? "other" : normalizeCacheKind(remote.kind());
+                UUID assetId = UUID.fromString(asset.id());
+                channelMediaCacheJdbc.upsert(claim.channelId(), assetId, remote.attachmentId(), kind, expires);
+                if (allowAccountCache && socialAccountId != null && accountMediaCacheJdbc != null) {
+                    accountMediaCacheJdbc.upsert(socialAccountId, assetId, remote.attachmentId(), kind, expires);
                 }
             }
         }
@@ -278,44 +287,65 @@ public class MediaPublishSupport {
         }
         List<MediaAssetLoadJdbc.MediaAssetRow> rows = mediaAssetLoadJdbc.findReady(workspaceId, mediaIds);
         List<MediaAssetRef> out = new ArrayList<>();
+        if (rows.size() != mediaIds.size()) throw failure("media_object_missing");
         for (MediaAssetLoadJdbc.MediaAssetRow row : rows) {
-            if (!"ready".equalsIgnoreCase(row.status()) && !"processing".equalsIgnoreCase(row.status())) {
-                log.warn("Skipping media {} with status {}", row.id(), row.status());
-                continue;
-            }
+            if ("processing".equals(row.status()) || "uploading".equals(row.status()))
+                throw failure("media_read_retryable");
+            if (!"ready".equals(row.status())) throw failure("media_integrity_failed");
             out.add(new MediaAssetRef(
                     row.id().toString(), row.kind(), row.mime(), row.sizeBytes(), row.sha256(), row.s3Key(), null));
         }
         return out;
     }
 
-    private MediaAssetRef ensureBytes(MediaAssetRef asset) {
-        if (asset.hasContentBytes()) {
-            return asset;
-        }
+    static SocialApiException failure(String code) {
+        return new SocialApiException(
+                "media_read_retryable".equals(code) ? ErrorClass.RETRYABLE : ErrorClass.PERMANENT,
+                code,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                code);
+    }
+
+    MediaAssetRef ensureBytes(MediaAssetRef asset) {
+        if (asset.s3Key() == null || asset.s3Key().isBlank()) throw failure("media_object_missing");
         S3Client client = s3Client.getIfAvailable();
         if (client == null
                 || !s3Properties.isEnabled()
-                || asset.s3Key() == null
-                || asset.s3Key().isBlank()) {
-            // Tests / emulator without S3: tiny stub matching kind.
-            byte[] stub = stubBytes(asset);
-            return asset.withContentBytes(stub);
-        }
-        ResponseBytes<GetObjectResponse> bytes = client.getObjectAsBytes(GetObjectRequest.builder()
+                || s3Properties.getBucket() == null
+                || s3Properties.getBucket().isBlank()) throw failure("media_storage_unconfigured");
+        try (var stream = client.getObject(GetObjectRequest.builder()
                 .bucket(s3Properties.getBucket())
                 .key(asset.s3Key())
-                .build());
-        return asset.withContentBytes(bytes.asByteArray());
-    }
-
-    private static byte[] stubBytes(MediaAssetRef asset) {
-        String kind = asset.kind() == null ? "" : asset.kind().toLowerCase(Locale.ROOT);
-        String mime = asset.mime() == null ? "" : asset.mime().toLowerCase(Locale.ROOT);
-        if (kind.contains("video") || mime.startsWith("video/")) {
-            return new byte[] {0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70};
+                .build())) {
+            Long length = stream.response().contentLength();
+            if (length == null
+                    || length <= 0
+                    || length > StoredMedia.maxBytes(asset)
+                    || (asset.sizeBytes() > 0 && length != asset.sizeBytes())) {
+                stream.abort();
+                throw failure("media_integrity_failed");
+            }
+            byte[] data = new byte[length.intValue()];
+            if (stream.readNBytes(data, 0, data.length) != data.length || stream.read() != -1) {
+                stream.abort();
+                throw failure("media_integrity_failed");
+            }
+            return StoredMedia.validate(asset, data);
+        } catch (S3Exception e) {
+            throw failure(
+                    switch (e.statusCode()) {
+                        case 401, 403 -> "media_storage_forbidden";
+                        case 404 -> "media_object_missing";
+                        default -> "media_read_retryable";
+                    });
+        } catch (SdkClientException | IOException e) {
+            throw failure("media_read_retryable");
         }
-        return new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xD9};
     }
 
     private Map<String, Object> parseOptions(String optionsJson) {
@@ -338,14 +368,11 @@ public class MediaPublishSupport {
             List<String> raw = objectMapper.readValue(mediaIdsJson, STRING_LIST);
             List<UUID> out = new ArrayList<>();
             for (String id : raw) {
-                if (id != null && !id.isBlank()) {
-                    out.add(UUID.fromString(id));
-                }
+                out.add(UUID.fromString(id));
             }
             return out;
         } catch (Exception ex) {
-            log.warn("Failed to parse mediaIds JSON: {}", ex.getMessage());
-            return List.of();
+            throw failure("media_integrity_failed");
         }
     }
 
@@ -363,8 +390,7 @@ public class MediaPublishSupport {
             }
             return List.copyOf(out);
         } catch (Exception ex) {
-            log.warn("Failed to parse stringAttachments JSON: {}", ex.getMessage());
-            return List.of();
+            throw failure("media_integrity_failed");
         }
     }
 

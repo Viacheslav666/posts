@@ -13,14 +13,14 @@ public final class VkUploadResponses {
         requireObject(body, "photos.upload");
         rejectErrorField(body, "photos.upload");
         String photo = text(body, "photo");
-        if (photo.isBlank() || "[]".equals(photo)) {
+        if (!body.path("photo").isTextual() || photo.isBlank() || "null".equals(photo) || photo.matches("\\[\\s*\\]")) {
             invalid("photos.upload", "пустой photo");
         }
         long server = positiveNumber(body.get("server"));
         if (server <= 0) {
             invalid("photos.upload", "нет server");
         }
-        if (text(body, "hash").isBlank()) {
+        if (!body.path("hash").isTextual() || text(body, "hash").isBlank()) {
             invalid("photos.upload", "нет hash");
         }
     }
@@ -125,11 +125,7 @@ public final class VkUploadResponses {
         if (error == null || error.isNull()) {
             return;
         }
-        String detail = error.isTextual() ? error.asText() : error.toString();
-        if (detail.length() > 240) {
-            detail = detail.substring(0, 240);
-        }
-        invalid(method, "сервер загрузки вернул error: " + VkFailureLog.redact(detail));
+        invalid(method, "сервер загрузки вернул error");
     }
 
     private static String text(JsonNode body, String field) {
