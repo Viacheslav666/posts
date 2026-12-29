@@ -71,7 +71,7 @@ class VkConnectionResumeGuardTest {
                         userId, workspaceId, new ChannelDtos.ResumeVkPublicationsRequest(accountId, true), null))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("восстановите разрешения");
-        verify(incidents, never()).resumeWaitingPermissions(any());
+        verify(incidents, never()).resumeWaitingPermissions(any(),any(),org.mockito.ArgumentMatchers.anyBoolean());
     }
 
     @Test
@@ -86,7 +86,7 @@ class VkConnectionResumeGuardTest {
                         userId, workspaceId, new ChannelDtos.ResumeVkPublicationsRequest(accountId, false), null))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("просрочена");
-        verify(incidents, never()).resumeWaitingPermissions(any());
+        verify(incidents, never()).resumeWaitingPermissions(any(),any(),org.mockito.ArgumentMatchers.anyBoolean());
     }
 
     @Test
@@ -96,7 +96,7 @@ class VkConnectionResumeGuardTest {
         when(incidents.countWaitingPermissions(accountId)).thenReturn(2);
         when(incidents.countOverdueWaitingPermissions(eq(accountId), any())).thenReturn(1);
         when(incidents.countLinkedChannels(accountId)).thenReturn(3);
-        when(incidents.resumeWaitingPermissions(accountId)).thenReturn(2);
+        when(incidents.resumeWaitingPermissions(accountId, account.getScopes(), true)).thenReturn(2);
 
         ChannelDtos.ResumeVkPublicationsResponse response = service.resumeVkPublications(
                 userId, workspaceId, new ChannelDtos.ResumeVkPublicationsRequest(accountId, true), null);
@@ -104,7 +104,7 @@ class VkConnectionResumeGuardTest {
         assertThat(response.resumedCount()).isEqualTo(2);
         assertThat(response.message()).contains("10-20");
         assertThat(response.message()).doesNotContain("—");
-        verify(incidents).resumeWaitingPermissions(accountId);
+        verify(incidents).resumeWaitingPermissions(accountId, account.getScopes(), true);
     }
 
     private SocialAccountEntity account(String state, String[] scopes, boolean paused) {

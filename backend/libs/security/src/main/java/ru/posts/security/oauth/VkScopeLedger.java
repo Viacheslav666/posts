@@ -59,21 +59,7 @@ public final class VkScopeLedger {
         String[] previous = previousGrant(account);
         String[] current = distinct(returnedScopes);
         if (isUnconfirmedRefreshGrant(previous, current)) {
-            account.setScopes(previous);
-            account.setLastKnownScopes(previous);
-            account.setScopesConfirmed(false);
-            if (!REAUTH_REQUIRED.equals(account.getConnectionState())
-                    && !TEMPORARILY_BLOCKED.equals(account.getConnectionState())) {
-                if (account.isPublishingPaused() && !contains(previous, WALL)) {
-                    account.setConnectionState(MISSING_REQUIRED_SCOPES);
-                } else {
-                    account.setConnectionState(SCOPES_UNCONFIRMED);
-                    if (contains(previous, WALL) || previous.length == 0) {
-                        account.setPublishingPaused(false);
-                    }
-                }
-            }
-            return outcome("B", account, new String[0], false, false);
+            return apply(account, null, now);
         }
         return apply(account, returnedScopes, now);
     }
@@ -113,13 +99,10 @@ public final class VkScopeLedger {
             account.setScopesConfirmed(false);
             if (!REAUTH_REQUIRED.equals(account.getConnectionState())
                     && !TEMPORARILY_BLOCKED.equals(account.getConnectionState())) {
-                if (account.isPublishingPaused() && !contains(previous, WALL)) {
+                if (account.isPublishingPaused()) {
                     account.setConnectionState(MISSING_REQUIRED_SCOPES);
                 } else {
                     account.setConnectionState(SCOPES_UNCONFIRMED);
-                    if (contains(previous, WALL) || previous.length == 0) {
-                        account.setPublishingPaused(false);
-                    }
                 }
             }
             return outcome("B", account, new String[0], false, false);

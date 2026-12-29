@@ -243,6 +243,45 @@ class GrabberPostFactoryTransactionTest {
     }
 
     @Test
+    void singleLegacyPausedTargetWaitsWithoutFailingTheItem() {
+        channel.setStatus("no_permissions");
+        channel.setStatusReason(ru.posts.persistence.jdbc.VkAccountIncidentJdbc.WALL_SCOPE_MISSING_REFRESH_REASON);
+        when(mediaResolver.resolve(any(), any(), any(), any()))
+                .thenReturn(GrabberMediaResolver.Resolution.ok(List.of(), false));
+        factory.publishItem(rule, detachedItem(), rule.getCreatedBy(), null, Instant.now());
+        var pubs = org.mockito.ArgumentCaptor.forClass(ru.posts.persistence.entity.PublicationEntity.class);
+        verify(publicationRepository).save(pubs.capture());
+        assertThat(pubs.getValue().getState()).isEqualTo("waiting_permissions");
+    }
+
+    @Test
+    void accountPauseRetainsPreparedPhotoAndOtherRecipientRemainsPending() {
+        grabberProperties.setMultiTargetEnabled(true);
+        var second = new ChannelEntity();
+        second.setId(UUID.randomUUID());
+        second.setWorkspaceId(rule.getWorkspaceId());
+        second.setNetwork("vk");
+        second.setStatus("no_permissions");
+        second.setStatusReason(ru.posts.persistence.jdbc.VkAccountIncidentJdbc.WALL_SCOPE_MISSING_REASON);
+        var ids = List.of(channel.getId(), second.getId());
+        rule.setTargetChannelIds(ids);
+        row.setTargetChannelIds(ids);
+        when(channelRepository.findAllById(ids)).thenReturn(List.of(channel, second));
+        when(mediaResolver.resolve(any(), any(), any(), any()))
+                .thenReturn(GrabberMediaResolver.Resolution.ok(List.of("photo1_2"), false));
+        factory.publishItem(rule, detachedItem(), rule.getCreatedBy(), null, Instant.now());
+        var pubs = org.mockito.ArgumentCaptor.forClass(ru.posts.persistence.entity.PublicationEntity.class);
+        verify(publicationRepository, times(2)).save(pubs.capture());
+        assertThat(pubs.getAllValues().getFirst().getState()).isEqualTo("pending");
+        assertThat(pubs.getAllValues().getLast().getState()).isEqualTo("waiting_permissions");
+        assertThat(pubs.getAllValues().getLast().getErrorCode()).isEqualTo("missing_required_scopes");
+        var variants = org.mockito.ArgumentCaptor.forClass(ru.posts.persistence.entity.PostVariantEntity.class);
+        verify(postVariantRepository, times(2)).save(variants.capture());
+        assertThat(variants.getAllValues().getLast().getContent())
+                .containsEntry("stringAttachments", List.of("photo1_2"));
+    }
+
+    @Test
     void incompleteMediaCannotBeRetriedAsPlainText() {
         grabberProperties.setMultiTargetEnabled(true);
         var second = new ChannelEntity();

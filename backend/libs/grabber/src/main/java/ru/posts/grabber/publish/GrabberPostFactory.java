@@ -220,12 +220,14 @@ public class GrabberPostFactory {
 
         Map<UUID, GrabberMediaResolver.Resolution> resolved = new LinkedHashMap<>();
         for (ChannelEntity destination : destinations) {
-            var media = !"active".equals(destination.getStatus()) && destinations.size() > 1
-                    ? GrabberMediaResolver.Resolution.failed(
-                            "channel_unavailable", "channel_unavailable", "Group unavailable")
-                    : GrabberTargetMode.isRepost(targetMode)
-                            ? GrabberMediaResolver.Resolution.ok(List.of(), false)
-                            : mediaResolver.resolve(rule, destination, transformed.attachments(), transformed.text());
+            var media =
+                    !"active".equals(destination.getStatus()) && !waitingForWall(destination) && destinations.size() > 1
+                            ? GrabberMediaResolver.Resolution.failed(
+                                    "channel_unavailable", "channel_unavailable", "Group unavailable")
+                            : GrabberTargetMode.isRepost(targetMode)
+                                    ? GrabberMediaResolver.Resolution.ok(List.of(), false)
+                                    : mediaResolver.resolve(
+                                            rule, destination, transformed.attachments(), transformed.text());
             if (media.failed()
                     && (destinations.size() == 1
                             || GrabberConfigSupport.PUBLISH_MODE_DRAFT.equals(
@@ -410,6 +412,11 @@ public class GrabberPostFactory {
                                 : "grabber-item:" + item.getId());
                 pub.setState("pending");
                 pub.setCreatedAt(now);
+                if (waitingForWall(channel) && !media.failed()) {
+                    pub.setState("waiting_permissions");
+                    pub.setErrorCode("missing_required_scopes");
+                    pub.setErrorMessage("Публикация ожидает восстановления прав ВКонтакте.");
+                }
                 if (media.failed()) {
                     pub.setState("failed_permanent");
                     pub.setErrorCode(media.failureCode());
@@ -452,6 +459,16 @@ public class GrabberPostFactory {
         itemRepository.save(item);
         copyPublishState(item, passed);
         return new PublishResult(firstPostId, List.copyOf(publications), false);
+    }
+
+    // Only the two account-wide reasons restored by VkAccountIncidentJdbc.restoreChannelsAfterWall.
+    private static boolean waitingForWall(ChannelEntity channel) {
+        String reason = channel.getStatusReason();
+        return "vk".equals(channel.getNetwork())
+                && "no_permissions".equals(channel.getStatus())
+                && reason != null
+                && (reason.startsWith("VK не выдал приложению право wall")
+                        || reason.startsWith("VK ID returned a token without wall"));
     }
 
     private PostEntity newPost(

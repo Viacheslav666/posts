@@ -611,11 +611,7 @@ public class ChannelServiceImpl implements ChannelService {
                 if (!canResume(account)) {
                     continue;
                 }
-                if (photosMissing(account)) {
-                    resumed += accountIncidents.resumeNonMediaWaitingPermissions(account.getId());
-                } else {
-                    resumed += accountIncidents.resumeWaitingPermissions(account.getId());
-                }
+                resumed += accountIncidents.resumeWaitingPermissions(account.getId(), account.getScopes(), confirmOverdue);
             }
         }
         log.info("vk.account.publishing.resumed workspaceId={} resumed={}", workspaceId, resumed);
@@ -1019,7 +1015,7 @@ public class ChannelServiceImpl implements ChannelService {
         if (account.isScopesConfirmed()
                 && ru.posts.security.oauth.VkScopeLedger.hasScope(account.getScopes(), "wall")) {
             accountIncidents.restoreChannelsAfterWall(account.getId());
-            accountIncidents.resumeWaitingPermissions(account.getId());
+            accountIncidents.resumeWaitingPermissions(account.getId(), account.getScopes(), false);
             accountIncidents.clearIncidentNotification(account.getId());
             log.info("vk.token.scopes.restored socialAccountId={}", account.getId());
             log.info("vk.account.publishing.resumed socialAccountId={}", account.getId());
@@ -1370,12 +1366,6 @@ public class ChannelServiceImpl implements ChannelService {
             return false;
         }
         return ru.posts.security.oauth.VkScopeLedger.hasScope(account.getScopes(), "wall");
-    }
-
-    private boolean photosMissing(SocialAccountEntity account) {
-        return account != null
-                && (ru.posts.security.oauth.VkScopeLedger.PARTIAL_PERMISSIONS.equals(account.getConnectionState())
-                        || ru.posts.security.oauth.VkScopeLedger.hasScope(account.getLostScopes(), "photos"));
     }
 
     private int linkedCount(UUID accountId) {

@@ -144,6 +144,7 @@ public class PublicationProcessor {
     }
 
     private boolean handleClaim(PublicationClaim claim, Instant startedAt) {
+        UUID attemptedAccount = null;
         PostVariantContent content = toContent(claim);
         try {
             // ORD fail-closed (and any other gate) must go through handleFailure — otherwise the
@@ -158,7 +159,10 @@ public class PublicationProcessor {
                     claim.externalChannelId(),
                     Network.fromCode(claim.network()));
 
-            if ("vk".equals(claim.network()) && parkIfPermissionsMissing(claim, ctx)) {
+            attemptedAccount = ctx.socialAccountId();
+            ChannelAccessResolver.PublishGate gate =
+                    "vk".equals(claim.network()) ? channelAccessResolver.publishGate(claim.channelId()) : null;
+            if (gate != null && parkIfPermissionsMissing(claim, ctx, gate)) {
                 return true;
             }
 
@@ -211,8 +215,9 @@ public class PublicationProcessor {
             }
 
             // BE-23/BE-28: options + mediaIds → meta; upload or inline-media enrich before publish.
+            var lostScopes = gate != null && gate.scopesConfirmed() ? gate.lostScopes() : java.util.Set.<String>of();
             MediaPublishSupport.EnrichResult enriched =
-                    mediaPublishSupport.enrichDetailed(claim, content, socialAdapter, ctx, true);
+                    mediaPublishSupport.enrichDetailed(claim, content, socialAdapter, ctx, true, lostScopes);
             content = enriched.content();
             contentFingerprint = contentFingerprint(claim, content);
 
@@ -236,7 +241,8 @@ public class PublicationProcessor {
                             mediaPublishSupport.withOptionsMeta(claim, toContent(claim)),
                             socialAdapter,
                             ctx,
-                            false);
+                            false,
+                            lostScopes);
                     content = enriched.content();
                     fingerprint = contentFingerprint(claim, content);
                     result = invokeSocial(ctx, content, claim);
@@ -251,7 +257,7 @@ public class PublicationProcessor {
             finishSuccess(claim, result, startedAt, "published", fingerprint);
             return true;
         } catch (Exception ex) {
-            return handleFailure(claim, startedAt, ex);
+            return handleFailure(claim, startedAt, ex, attemptedAccount);
         }
     }
 
@@ -340,24 +346,13 @@ public class PublicationProcessor {
         return withTimeout.call();
     }
 
-    private boolean parkIfPermissionsMissing(PublicationClaim claim, ChannelContext ctx) {
-        ChannelAccessResolver.PublishGate gate = channelAccessResolver.publishGate(claim.channelId());
+    private boolean parkIfPermissionsMissing(
+            PublicationClaim claim, ChannelContext ctx, ChannelAccessResolver.PublishGate gate) {
         boolean missingWall = gate.scopesConfirmed()
                 && (ctx.grantedScopes() == null
                         || !ru.posts.social.vk.VkErrorPolicy.hasScope(ctx.grantedScopes(), "wall"));
-        boolean photosLost = gate.scopesConfirmed()
-                && ru.posts.social.vk.VkErrorPolicy.hasScope(gate.lostScopes(), "photos")
-                && claim.mediaIdsJson() != null
-                && !claim.mediaIdsJson().isBlank()
-                && !"[]".equals(claim.mediaIdsJson().trim());
-        if (!gate.publishingPaused() && !gate.refreshUncertain() && !missingWall && !photosLost) {
+        if (!gate.publishingPaused() && !gate.refreshUncertain() && !missingWall) {
             return false;
-        }
-        if (photosLost && !gate.publishingPaused() && !missingWall) {
-            String human = "VK ID token lost photos. Photo posts wait; attachments are kept.";
-            transactionTemplate.executeWithoutResult(status ->
-                    lifecycleJdbc.markWaitingPermissions(claim.id(), claim.runAt(), "missing_scope:photos", human));
-            return true;
         }
         String human = "VK ID permissions are missing. Publishing waits until the channel is reconnected.";
         transactionTemplate.executeWithoutResult(status ->
@@ -365,7 +360,7 @@ public class PublicationProcessor {
         return true;
     }
 
-    private boolean handleFailure(PublicationClaim claim, Instant startedAt, Exception ex) {
+    private boolean handleFailure(PublicationClaim claim, Instant startedAt, Exception ex, UUID attemptedAccount) {
         Throwable root = unwrap(ex);
         ErrorClass errorClass = classify(root);
         Integer httpStatus =
@@ -380,15 +375,24 @@ public class PublicationProcessor {
         String providerMethod = social == null ? null : social.method().orElse(null);
         String providerSubcode =
                 social == null ? null : social.providerSubcode().orElse(null);
-        boolean vkNoPermissions = VkWallPostGate.PROFILE_TYPE_ERROR.equals(providerCode)
+        boolean communityWallDenied = "vk".equals(claim.network())
+                && isCommunityWallDenial(providerMethod, providerCode, rawMessage);
+        if (communityWallDenied) {
+            // A profile-type error on one community does not establish a global loss of wall.
+            errorClass = ErrorClass.PERMISSION;
+            errorCode = "community_wall_denied";
+        }
+        boolean vkNoPermissions = !communityWallDenied && (VkWallPostGate.PROFILE_TYPE_ERROR.equals(providerCode)
                 || VkWallPostGate.isBlockMessage(rawMessage)
-                || VkWallPostGate.isCommunityWallDenial(rawMessage);
+                || VkWallPostGate.isCommunityWallDenial(rawMessage));
         if (vkNoPermissions) {
             errorCode = "no_permissions";
         }
         final String denialMessage = VkWallPostGate.profileTypeErrorMessage(claim.externalChannelId(), null);
         final String message = VkFailureLog.redact(vkNoPermissions ? denialMessage : rawMessage);
-        if ("vk".equals(claim.network())) {
+        if ("vk".equals(claim.network()) && providerCode == null && reasonCode != null && reasonCode.startsWith("missing_scope:")) {
+            log.warn("vk.permission.denied origin=LOCAL_PRECHECK reason={} tokenVersion={}", reasonCode, social.tokenVersion().orElse(null));
+        } else if ("vk".equals(claim.network())) {
             VkFailureLog.warn(
                     log,
                     providerMethod,
@@ -481,9 +485,12 @@ public class PublicationProcessor {
                     lifecycleJdbc.markWaitingPermissions(claim.id(), claim.runAt(), finalCode, human);
                     if (accountIncidents != null
                             && "vk".equals(claim.network())
-                            && isWallPermissionDenial(providerCode, finalCode)) {
+                            && isWallPermissionDenial(providerMethod, providerCode, providerSubcode, finalCode)) {
                         accountIncidents.markAccountMissingRequiredScopes(
-                                claim.channelId(), VkAccountIncidentJdbc.WALL_SCOPE_MISSING_REASON);
+                                claim.channelId(),
+                                attemptedAccount,
+                                tokenVersion,
+                                VkAccountIncidentJdbc.WALL_SCOPE_MISSING_REASON);
                     }
                 } else {
                     lifecycleJdbc.markFailedPermanent(claim.id(), claim.runAt(), finalCode, human, failureMeta);
@@ -816,12 +823,16 @@ public class PublicationProcessor {
         return social != null && "local_rate_limited".equals(social.reasonCode().orElse(null));
     }
 
-    static boolean isWallPermissionDenial(String providerCode, String reasonCode) {
-        if (reasonCode != null
-                && (reasonCode.startsWith("token_scope_denied:wall") || reasonCode.startsWith("missing_scope:wall"))) {
-            return true;
-        }
-        return "7".equals(providerCode) || "15".equals(providerCode);
+    static boolean isCommunityWallDenial(String method, String code, String message) {
+        return "wall.post".equals(method) && VkWallPostGate.PROFILE_TYPE_ERROR.equals(code)
+                && VkWallPostGate.isCommunityWallDenial(message);
+    }
+
+    static boolean isWallPermissionDenial(String method, String code, String subcode, String reason) {
+        return "wall.post".equals(method)
+                && "15".equals(code)
+                && "1133".equals(subcode)
+                && "token_scope_denied:wall".equals(reason);
     }
 
     private String rateLimitKey(PublicationClaim claim) {

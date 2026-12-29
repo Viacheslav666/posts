@@ -33,6 +33,25 @@ class VkAccountIncidentJdbcIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
+    void onlyCurrentGrantCanPauseWithoutRewritingGroupMembership() {
+        UUID accountId = seedAccountWithChannel();
+        UUID channelId = channelId(accountId);
+        jdbcTemplate.update("UPDATE social_accounts SET token_version = 11 WHERE id = ?", accountId);
+        assertThat(incidents.markAccountMissingRequiredScopes(channelId, accountId, 10, "old"))
+                .isZero();
+        assertThat(incidents.markAccountMissingRequiredScopes(channelId, UUID.randomUUID(), 11, "other"))
+                .isZero();
+        assertThat(incidents.markAccountMissingRequiredScopes(channelId, accountId, 11, "wall"))
+                .isOne();
+        assertThat(incidents.markAccountMissingRequiredScopes(channelId, accountId, 11, "repeat"))
+                .isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT publishing_paused FROM social_accounts WHERE id = ?", Boolean.class, accountId))
+                .isTrue();
+        assertThat(channelStatus(channelId)).isEqualTo("active");
+    }
+
+    @Test
     void refreshPathMissingWallReasonRestoresChannelsToActive() {
         UUID accountId = seedAccountWithChannel();
         UUID channelId = channelId(accountId);

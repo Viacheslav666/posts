@@ -313,6 +313,19 @@ class VkPermissionGuardScenariosTest {
     }
 
     @Test
+    void unconfirmedRefreshDoesNotReopenOrRebroadcastAnExistingPause() {
+        account.setPublishingPaused(true);
+        account.setConnectionState(VkScopeLedger.MISSING_REQUIRED_SCOPES);
+        respondWith("""
+                {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"scope":"vkid.personal_info","state":"%s"}
+                """);
+        SocialAccountEntity fresh = refresher.ensureFresh(accountId);
+        assertThat(fresh.isPublishingPaused()).isTrue();
+        assertThat(fresh.isScopesConfirmed()).isFalse();
+        org.mockito.Mockito.verifyNoInteractions(incidents);
+    }
+
+    @Test
     void vk18_restoredWallResumesWaitingPublications() {
         account.setPublishingPaused(true);
         account.setConnectionState(VkScopeLedger.MISSING_REQUIRED_SCOPES);
@@ -327,7 +340,7 @@ class VkPermissionGuardScenariosTest {
         SocialAccountEntity fresh = refresher.ensureFresh(accountId);
         assertThat(fresh.isPublishingPaused()).isFalse();
         org.mockito.Mockito.verify(incidents).restoreChannelsAfterWall(accountId);
-        org.mockito.Mockito.verify(incidents).resumeWaitingPermissions(accountId);
+        org.mockito.Mockito.verify(incidents).resumeWaitingPermissions(accountId, fresh.getScopes(), false);
     }
 
     @Test
@@ -391,7 +404,7 @@ class VkPermissionGuardScenariosTest {
     }
 
     @Test
-    void vk25_photosLossParksOnlyMediaPublications() {
+    void vk25_photosLossDefersUploadDecisionToPublisher() {
         account.setScopes(new String[] {"wall", "groups", "photos"});
         account.setLastKnownScopes(new String[] {"wall", "groups", "photos"});
         respondWith(
@@ -401,7 +414,6 @@ class VkPermissionGuardScenariosTest {
         SocialAccountEntity fresh = refresher.ensureFresh(accountId);
         assertThat(fresh.getLostScopes()).containsExactly("photos");
         assertThat(fresh.isPublishingPaused()).isFalse();
-        org.mockito.Mockito.verify(incidents).parkMediaWaitingPermissions(any(), any(), any());
         org.mockito.Mockito.verify(incidents, org.mockito.Mockito.never()).parkWaitingPermissions(any(), any(), any());
     }
 

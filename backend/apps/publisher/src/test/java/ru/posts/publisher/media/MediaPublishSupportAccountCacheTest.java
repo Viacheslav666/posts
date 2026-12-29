@@ -65,11 +65,19 @@ class MediaPublishSupportAccountCacheTest {
                 workspaceId, channelId, "-100", "token", Network.VK, null, "group", "active", accountId, Set.of());
 
         MediaPublishSupport.EnrichResult result =
-                support.enrichDetailed(claim, new PostVariantContent("hi"), adapter, ctx, true);
+                support.enrichDetailed(claim, new PostVariantContent("hi"), adapter, ctx, true, Set.of("photos"));
 
         assertThat(result.usedAccountCachedMedia()).isTrue();
         assertThat(PostVariantMeta.attachments(result.content().meta())).containsExactly("photo-1_99");
         verify(adapter, never()).uploadMedia(any(), any());
+    }
+
+    @Test
+    void videoAndDocumentsHaveSeparateUploadPermissions() {
+        assertThat(ru.posts.social.vk.VkSocialAdapter.uploadScope(
+                new ru.posts.social.api.MediaAssetRef("v", "video", "video/mp4", 1, "h"))).isEqualTo("video");
+        assertThat(ru.posts.social.vk.VkSocialAdapter.uploadScope(
+                new ru.posts.social.api.MediaAssetRef("d", "doc", "image/png", 1, "h"))).isEqualTo("docs");
     }
 
     @Test
@@ -105,8 +113,16 @@ class MediaPublishSupportAccountCacheTest {
         ChannelContext ctx = new ChannelContext(
                 workspaceId, channelId, "-100", "token", Network.VK, null, "group", "active", accountId, Set.of());
 
-        MediaPublishSupport.EnrichResult result =
-                support.enrichDetailed(claim, new PostVariantContent("hi"), adapter, ctx, false);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> support.enrichDetailed(
+                        claim, new PostVariantContent("hi"), adapter, ctx, false, Set.of("photos")))
+                .isInstanceOfSatisfying(ru.posts.social.api.SocialApiException.class, failure -> {
+                    assertThat(failure.providerCode()).isEmpty();
+                    assertThat(failure.reasonCode()).contains("missing_scope:photos");
+                });
+        verify(adapter, never()).uploadMedia(any(), any());
+
+        MediaPublishSupport.EnrichResult result = support.enrichDetailed(
+                claim, new PostVariantContent("hi"), adapter, ctx, false, Set.of("video", "docs"));
 
         assertThat(result.usedAccountCachedMedia()).isFalse();
         assertThat(PostVariantMeta.attachments(result.content().meta())).containsExactly("photo-100_5");
