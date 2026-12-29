@@ -227,4 +227,26 @@ class IngestServiceImplPatchVersionTest {
         assertThat(saved.configVersion()).isEqualTo(2);
         assertThat(rule.getConfigVersion()).isEqualTo(2);
     }
+
+    @Test
+    void ruleResponseIncludesSafeSchedulePauseSeparately() {
+        var safe = org.mockito.Mockito.mock(ru.posts.grabber.schedule.SafeAutoScheduleService.class);
+        service.setSafeAutoSchedule(safe);
+        java.time.Instant until = java.time.Instant.now().plusSeconds(86400);
+        String reason = "Приостановлено из-за ошибки VK API #29 «Rate limit reached» до 30.12.2026 11:59";
+        org.mockito.Mockito.when(safe.activePause(org.mockito.ArgumentMatchers.eq(rule), any()))
+                .thenReturn(new ru.posts.grabber.schedule.SafeAutoScheduleService.Pause(until, reason));
+
+        IngestDtos.GrabberRule dto = service.getRule(userId, rule.getId());
+
+        assertThat(dto.safeSchedulePausedUntil()).isEqualTo(until);
+        assertThat(dto.safeSchedulePauseReason()).isEqualTo(reason);
+        assertThat(dto.rateLimitPausedUntil()).isNull();
+
+        org.mockito.Mockito.when(safe.activePause(org.mockito.ArgumentMatchers.eq(rule), any()))
+                .thenReturn(null);
+        IngestDtos.GrabberRule cleared = service.getRule(userId, rule.getId());
+        assertThat(cleared.safeSchedulePausedUntil()).isNull();
+        assertThat(cleared.safeSchedulePauseReason()).isNull();
+    }
 }

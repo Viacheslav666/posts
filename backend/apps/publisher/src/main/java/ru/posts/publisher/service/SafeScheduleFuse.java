@@ -4,6 +4,7 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.slf4j.Logger;
@@ -15,8 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Silent safety fuse of the grabber safe auto-scheduling mode. When VK answers error 9 (flood
  * control) or 14 (captcha) for a grabber publication of a rule with the mode on, the VK account is
- * paused for 20 to 30 minutes and its remaining queued grabber publications are shifted by the same
- * pause, keeping their spacing, instead of failing.
+ * paused for 20 to 30 minutes; error 29 (rate limit reached) pauses it for 24 hours. Its remaining
+ * queued grabber publications are shifted by the same pause, keeping their spacing, instead of
+ * failing.
  */
 @Component
 public class SafeScheduleFuse {
@@ -30,7 +32,65 @@ public class SafeScheduleFuse {
     }
 
     public static boolean isFuseError(String providerCode) {
-        return "9".equals(providerCode) || "14".equals(providerCode);
+        return "9".equals(providerCode) || "14".equals(providerCode) || "29".equals(providerCode);
+    }
+
+    static Duration pauseFor(String providerCode) {
+        if ("29".equals(providerCode)) {
+            return Duration.ofHours(24);
+        }
+        return Duration.ofMinutes(20).plusSeconds(ThreadLocalRandom.current().nextInt(10 * 60 + 1));
+    }
+
+    /** Active 24-hour pause of the channel's account, if error 29 paused it. */
+    public Optional<Instant> rateLimitPauseUntil(UUID channelId, Instant now) {
+        if (channelId == null) {
+            return Optional.empty();
+        }
+        List<Instant> rows = jdbc.sql(
+                        """
+                        SELECT a.publish_paused_until
+                        FROM channels c
+                        JOIN social_accounts a ON a.id = c.social_account_id
+                        WHERE c.id = :id
+                          AND a.publish_pause_reason = 'vk_error_29'
+                          AND a.publish_paused_until > :now
+                        """)
+                .param("id", channelId)
+                .param("now", Timestamp.from(now))
+                .query((rs, n) -> rs.getTimestamp(1).toInstant())
+                .list();
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
+    }
+
+    /**
+     * Start of the retry window. A publication delayed by the 24-hour pause gets the normal retry
+     * window after that pause ends.
+     */
+    public Instant retryAgeBase(UUID channelId, Instant runAt, Instant now) {
+        if (runAt == null || channelId == null) {
+            return runAt;
+        }
+        List<Instant> rows = jdbc.sql(
+                        """
+                        SELECT a.publish_paused_until
+                        FROM channels c
+                        JOIN social_accounts a ON a.id = c.social_account_id
+                        WHERE c.id = :channel
+                          AND a.publish_pause_reason = 'vk_error_29'
+                          AND a.publish_paused_until IS NOT NULL
+                        """)
+                .param("channel", channelId)
+                .query((rs, n) -> rs.getTimestamp(1).toInstant())
+                .list();
+        if (rows.isEmpty()) {
+            return runAt;
+        }
+        Instant end = rows.getFirst();
+        if (end.isAfter(now)) {
+            end = now;
+        }
+        return end.isAfter(runAt) ? end : runAt;
     }
 
     /** True when the publication belongs to a grabber/rss rule with safe auto-scheduling enabled. */
@@ -60,15 +120,44 @@ public class SafeScheduleFuse {
      */
     @Transactional
     public Result trip(UUID publicationId, Instant publicationRunAt, UUID channelId, String providerCode, Instant now) {
-        Duration pause =
-                Duration.ofMinutes(20).plusSeconds(ThreadLocalRandom.current().nextInt(10 * 60 + 1));
+        Duration pause = pauseFor(providerCode);
         Instant pausedUntil = now.plus(pause);
         UUID accountId = jdbc.sql("SELECT social_account_id FROM channels WHERE id = :id")
                 .param("id", channelId)
                 .query(UUID.class)
                 .optional()
                 .orElse(null);
+        Duration shift = pause;
         if (accountId != null) {
+            record Previous(Instant until, String reason) {}
+            Previous previous = jdbc.sql(
+                            """
+                            SELECT publish_paused_until, publish_pause_reason
+                            FROM social_accounts
+                            WHERE id = :id
+                            FOR UPDATE
+                            """)
+                    .param("id", accountId)
+                    .query((rs, n) -> {
+                        Timestamp until = rs.getTimestamp("publish_paused_until");
+                        return new Previous(
+                                until == null ? null : until.toInstant(), rs.getString("publish_pause_reason"));
+                    })
+                    .optional()
+                    .orElse(new Previous(null, null));
+            boolean longPauseActive = "vk_error_29".equals(previous.reason())
+                    && previous.until() != null
+                    && previous.until().isAfter(now);
+            if (longPauseActive) {
+                // Concurrent in-flight errors must not add another full day to the whole queue.
+                if (pausedUntil.isAfter(previous.until())) {
+                    shift = Duration.between(previous.until(), pausedUntil);
+                } else {
+                    shift = Duration.ZERO;
+                    pausedUntil = previous.until();
+                }
+            }
+            String reason = longPauseActive ? previous.reason() : "vk_error_" + providerCode;
             jdbc.sql(
                             """
                             UPDATE social_accounts
@@ -77,7 +166,7 @@ public class SafeScheduleFuse {
                             WHERE id = :id
                             """)
                     .param("until", Timestamp.from(pausedUntil))
-                    .param("reason", "vk_error_" + providerCode)
+                    .param("reason", reason)
                     .param("id", accountId)
                     .update();
         }
@@ -115,9 +204,9 @@ public class SafeScheduleFuse {
                           AND p.id <> :id
                           AND p.state IN ('pending', 'failed_retryable')
                           AND """
-                                + scope)
+                                + " " + scope)
                 .param("now", Timestamp.from(now))
-                .param("pause", (double) pause.toSeconds())
+                .param("pause", (double) shift.toSeconds())
                 .param("id", publicationId)
                 .param("scope", scopeId)
                 .update();

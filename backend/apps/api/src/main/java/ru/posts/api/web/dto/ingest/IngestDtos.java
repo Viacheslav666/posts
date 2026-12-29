@@ -223,7 +223,17 @@ public final class IngestDtos {
                             description = "Russian pause reason, including the cooldown deadline",
                             nullable = true,
                             requiredMode = Schema.RequiredMode.NOT_REQUIRED)
-                    String rateLimitPauseReason) {}
+                    String rateLimitPauseReason,
+            @Schema(
+                            description = "When set and in the future, safe auto-scheduling of this rule is paused",
+                            nullable = true,
+                            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+                    Instant safeSchedulePausedUntil,
+            @Schema(
+                            description = "Russian safe auto-scheduling pause reason, including the deadline",
+                            nullable = true,
+                            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+                    String safeSchedulePauseReason) {}
 
     @Schema(name = "GrabberSourceResult")
     public record GrabberSourceResult(

@@ -1056,7 +1056,16 @@ public class IngestServiceImpl implements IngestService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, ProblemCodes.NOT_FOUND, "Item not found"));
     }
 
+    private ru.posts.grabber.schedule.SafeAutoScheduleService safeAutoSchedule;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSafeAutoSchedule(ru.posts.grabber.schedule.SafeAutoScheduleService safeAutoSchedule) {
+        this.safeAutoSchedule = safeAutoSchedule;
+    }
+
     private IngestDtos.GrabberRule toRuleDto(AutomationRuleEntity rule) {
+        ru.posts.grabber.schedule.SafeAutoScheduleService.Pause safePause =
+                safeAutoSchedule == null ? null : safeAutoSchedule.activePause(rule, Instant.now());
         long copied = itemRepository.countByRuleIdAndStatus(rule.getId(), "scheduled")
                 + itemRepository.countByRuleIdAndStatus(rule.getId(), "published");
         return new IngestDtos.GrabberRule(
@@ -1081,7 +1090,9 @@ public class IngestServiceImpl implements IngestService {
                 rule.getVersion(),
                 copied,
                 activePauseUntil(rule),
-                activePauseReason(rule));
+                activePauseReason(rule),
+                safePause == null ? null : safePause.until(),
+                safePause == null ? null : safePause.reason());
     }
 
     private static Instant activePauseUntil(AutomationRuleEntity rule) {

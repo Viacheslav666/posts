@@ -169,4 +169,61 @@ public class SafeAutoScheduleService {
                 .list();
         return rows.isEmpty() ? null : rows.getFirst();
     }
+
+    public record Pause(Instant until, String reason) {}
+
+    /** Longest active safe-scheduling pause among the accounts of the rule's target groups. */
+    public Pause activePause(AutomationRuleEntity rule, Instant now) {
+        List<UUID> channels = rule.getTargetChannelIds();
+        if (channels.isEmpty() || !enabled(rule.getConfig())) {
+            return null;
+        }
+        List<Pause> rows = jdbc.sql(
+                        """
+                        SELECT a.publish_paused_until, a.publish_pause_reason
+                        FROM social_accounts a
+                        WHERE a.workspace_id = :ws
+                          AND a.id IN (
+                              SELECT c.social_account_id FROM channels c
+                              WHERE c.workspace_id = :ws AND c.id IN (:channels)
+                          )
+                          AND a.publish_paused_until > :now
+                        ORDER BY a.publish_paused_until DESC
+                        LIMIT 1
+                        """)
+                .param("ws", rule.getWorkspaceId())
+                .param("channels", channels)
+                .param("now", Timestamp.from(now))
+                .query((rs, n) -> {
+                    Instant until = rs.getTimestamp("publish_paused_until").toInstant();
+                    return new Pause(
+                            until,
+                            pauseMessage(
+                                    rs.getString("publish_pause_reason"),
+                                    until,
+                                    GrabberDailyWindow.zone(rule.getConfig())));
+                })
+                .list();
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    static String pauseMessage(String reason, Instant until, ZoneId zone) {
+        String code = reason != null && reason.startsWith("vk_error_") ? reason.substring("vk_error_".length()) : "";
+        String label =
+                switch (code) {
+                    case "9" -> "Flood control";
+                    case "14" -> "Captcha needed";
+                    case "29" -> "Rate limit reached";
+                    default -> "Unknown error";
+                };
+        String stamp = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+                .withZone(zone)
+                .format(until);
+        return "Приостановлено из-за ошибки VK API"
+                + (code.isEmpty() ? "" : " #" + code)
+                + " «"
+                + label
+                + "» до "
+                + stamp;
+    }
 }

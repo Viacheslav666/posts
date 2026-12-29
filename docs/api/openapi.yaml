@@ -25566,6 +25566,13 @@ components:
           type: string
           format: date-time
           description: "When set and in the future, scheduled VK scans skip this rule"
+        safeSchedulePauseReason:
+          type: string
+          description: "Russian safe auto-scheduling pause reason, including the deadline"
+        safeSchedulePausedUntil:
+          type: string
+          format: date-time
+          description: "When set and in the future, safe auto-scheduling of this rule is paused"
         status:
           type: string
           enum:
