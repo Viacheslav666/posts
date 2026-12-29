@@ -228,7 +228,9 @@ public class VkAccountIncidentJdbc {
         if (!granted.contains("wall")) {
             return 0;
         }
-        List<UUID> postIds = jdbcClient.sql("""
+        List<UUID> postIds = jdbcClient
+                .sql(
+                        """
                         UPDATE publications p
                         SET state = 'pending',
                             error_code = NULL,
@@ -255,7 +257,8 @@ public class VkAccountIncidentJdbc {
                 .param("photos", granted.contains("photos"))
                 .param("video", granted.contains("video"))
                 .param("docs", granted.contains("docs"))
-                .query(UUID.class).list();
+                .query(UUID.class)
+                .list();
         postIds.stream().distinct().forEach(postId -> PostStatusRefresher.refresh(jdbcClient, postId));
         if (confirmOverdue && !postIds.isEmpty()) {
             staggerOverduePublications(accountId);

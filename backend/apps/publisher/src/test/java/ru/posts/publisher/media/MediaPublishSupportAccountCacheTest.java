@@ -75,9 +75,11 @@ class MediaPublishSupportAccountCacheTest {
     @Test
     void videoAndDocumentsHaveSeparateUploadPermissions() {
         assertThat(ru.posts.social.vk.VkSocialAdapter.uploadScope(
-                new ru.posts.social.api.MediaAssetRef("v", "video", "video/mp4", 1, "h"))).isEqualTo("video");
+                        new ru.posts.social.api.MediaAssetRef("v", "video", "video/mp4", 1, "h")))
+                .isEqualTo("video");
         assertThat(ru.posts.social.vk.VkSocialAdapter.uploadScope(
-                new ru.posts.social.api.MediaAssetRef("d", "doc", "image/png", 1, "h"))).isEqualTo("docs");
+                        new ru.posts.social.api.MediaAssetRef("d", "doc", "image/png", 1, "h")))
+                .isEqualTo("docs");
     }
 
     @Test

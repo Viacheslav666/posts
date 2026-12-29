@@ -611,7 +611,8 @@ public class ChannelServiceImpl implements ChannelService {
                 if (!canResume(account)) {
                     continue;
                 }
-                resumed += accountIncidents.resumeWaitingPermissions(account.getId(), account.getScopes(), confirmOverdue);
+                resumed +=
+                        accountIncidents.resumeWaitingPermissions(account.getId(), account.getScopes(), confirmOverdue);
             }
         }
         log.info("vk.account.publishing.resumed workspaceId={} resumed={}", workspaceId, resumed);

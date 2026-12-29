@@ -45,12 +45,17 @@ class VkReconnectStaggerIntegrationTest {
     @Test
     void reconnectDoesNotReleaseOverdueWorkOrBypassMissingPhotoPermission() {
         Seed seed = seedOverduePublication("waiting_permissions", true);
-        jdbcTemplate.update("UPDATE publications SET error_code = 'missing_scope:photos' WHERE id = ?", seed.publicationId());
-        assertThat(incidents.resumeWaitingPermissions(seed.accountId(), new String[]{"wall", "photos"}, false)).isZero();
-        assertThat(incidents.resumeWaitingPermissions(seed.accountId(), new String[]{"wall"}, true)).isZero();
+        jdbcTemplate.update(
+                "UPDATE publications SET error_code = 'missing_scope:photos' WHERE id = ?", seed.publicationId());
+        assertThat(incidents.resumeWaitingPermissions(seed.accountId(), new String[] {"wall", "photos"}, false))
+                .isZero();
+        assertThat(incidents.resumeWaitingPermissions(seed.accountId(), new String[] {"wall"}, true))
+                .isZero();
         assertThat(state(seed.publicationId())).isEqualTo("waiting_permissions");
-        assertThat(incidents.resumeWaitingPermissions(seed.accountId(), new String[]{"wall", "photos"}, true)).isOne();
-        assertThat(incidents.resumeWaitingPermissions(seed.accountId(), new String[]{"wall", "photos"}, true)).isZero();
+        assertThat(incidents.resumeWaitingPermissions(seed.accountId(), new String[] {"wall", "photos"}, true))
+                .isOne();
+        assertThat(incidents.resumeWaitingPermissions(seed.accountId(), new String[] {"wall", "photos"}, true))
+                .isZero();
     }
 
     @Test

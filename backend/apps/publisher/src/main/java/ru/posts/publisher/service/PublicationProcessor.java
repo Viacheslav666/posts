@@ -375,23 +375,30 @@ public class PublicationProcessor {
         String providerMethod = social == null ? null : social.method().orElse(null);
         String providerSubcode =
                 social == null ? null : social.providerSubcode().orElse(null);
-        boolean communityWallDenied = "vk".equals(claim.network())
-                && isCommunityWallDenial(providerMethod, providerCode, rawMessage);
+        boolean communityWallDenied =
+                "vk".equals(claim.network()) && isCommunityWallDenial(providerMethod, providerCode, rawMessage);
         if (communityWallDenied) {
             // A profile-type error on one community does not establish a global loss of wall.
             errorClass = ErrorClass.PERMISSION;
             errorCode = "community_wall_denied";
         }
-        boolean vkNoPermissions = !communityWallDenied && (VkWallPostGate.PROFILE_TYPE_ERROR.equals(providerCode)
-                || VkWallPostGate.isBlockMessage(rawMessage)
-                || VkWallPostGate.isCommunityWallDenial(rawMessage));
+        boolean vkNoPermissions = !communityWallDenied
+                && (VkWallPostGate.PROFILE_TYPE_ERROR.equals(providerCode)
+                        || VkWallPostGate.isBlockMessage(rawMessage)
+                        || VkWallPostGate.isCommunityWallDenial(rawMessage));
         if (vkNoPermissions) {
             errorCode = "no_permissions";
         }
         final String denialMessage = VkWallPostGate.profileTypeErrorMessage(claim.externalChannelId(), null);
         final String message = VkFailureLog.redact(vkNoPermissions ? denialMessage : rawMessage);
-        if ("vk".equals(claim.network()) && providerCode == null && reasonCode != null && reasonCode.startsWith("missing_scope:")) {
-            log.warn("vk.permission.denied origin=LOCAL_PRECHECK reason={} tokenVersion={}", reasonCode, social.tokenVersion().orElse(null));
+        if ("vk".equals(claim.network())
+                && providerCode == null
+                && reasonCode != null
+                && reasonCode.startsWith("missing_scope:")) {
+            log.warn(
+                    "vk.permission.denied origin=LOCAL_PRECHECK reason={} tokenVersion={}",
+                    reasonCode,
+                    social.tokenVersion().orElse(null));
         } else if ("vk".equals(claim.network())) {
             VkFailureLog.warn(
                     log,
@@ -824,7 +831,8 @@ public class PublicationProcessor {
     }
 
     static boolean isCommunityWallDenial(String method, String code, String message) {
-        return "wall.post".equals(method) && VkWallPostGate.PROFILE_TYPE_ERROR.equals(code)
+        return "wall.post".equals(method)
+                && VkWallPostGate.PROFILE_TYPE_ERROR.equals(code)
                 && VkWallPostGate.isCommunityWallDenial(message);
     }
 

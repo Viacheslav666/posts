@@ -316,7 +316,8 @@ class VkPermissionGuardScenariosTest {
     void unconfirmedRefreshDoesNotReopenOrRebroadcastAnExistingPause() {
         account.setPublishingPaused(true);
         account.setConnectionState(VkScopeLedger.MISSING_REQUIRED_SCOPES);
-        respondWith("""
+        respondWith(
+                """
                 {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"scope":"vkid.personal_info","state":"%s"}
                 """);
         SocialAccountEntity fresh = refresher.ensureFresh(accountId);

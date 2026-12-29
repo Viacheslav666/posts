@@ -41,10 +41,14 @@ class PublicationProcessorLimiterTest {
     void community1051WaitsWithoutDisablingTheAccountOrChangingProfilePolicy() {
         String group = ru.posts.social.vk.VkWallPostGate.COMMUNITY_WALL_MESSAGE;
         String profile = ru.posts.social.vk.VkWallPostGate.BLOCK_MESSAGE;
-        assertThat(PublicationProcessor.isCommunityWallDenial("wall.post", "1051", group)).isTrue();
-        assertThat(PublicationProcessor.isCommunityWallDenial("wall.post", "1051", profile)).isFalse();
-        assertThat(PublicationProcessor.isCommunityWallDenial("video.save", "1051", group)).isFalse();
-        assertThat(PublicationProcessor.isWallPermissionDenial("wall.post", "1051", null, "community_wall_denied")).isFalse();
+        assertThat(PublicationProcessor.isCommunityWallDenial("wall.post", "1051", group))
+                .isTrue();
+        assertThat(PublicationProcessor.isCommunityWallDenial("wall.post", "1051", profile))
+                .isFalse();
+        assertThat(PublicationProcessor.isCommunityWallDenial("video.save", "1051", group))
+                .isFalse();
+        assertThat(PublicationProcessor.isWallPermissionDenial("wall.post", "1051", null, "community_wall_denied"))
+                .isFalse();
     }
 
     @Test
