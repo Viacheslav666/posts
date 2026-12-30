@@ -31,4 +31,19 @@ public interface SocialAccountRepository extends JpaRepository<SocialAccountEnti
               and a.tokenExpiresAt <= :horizon
             """)
     List<UUID> findVkIdsDueForRefresh(@Param("horizon") Instant horizon);
+
+    @Query(
+            """
+            select a.id from SocialAccountEntity a
+            where a.network = 'vk'
+              and a.status = 'active'
+              and a.deviceId is not null
+              and a.deviceId <> ''
+              and a.refreshTokenEnc is not null
+              and a.refreshUncertain = false
+              and a.refreshRetryCount > 0
+              and a.refreshRetryAfter is not null
+              and a.refreshRetryAfter <= :now
+            """)
+    List<UUID> findVkIdsDueForRefreshRetry(@Param("now") Instant now);
 }

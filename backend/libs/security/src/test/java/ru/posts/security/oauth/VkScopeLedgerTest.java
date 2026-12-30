@@ -59,37 +59,100 @@ class VkScopeLedgerTest {
             account.setConnectionState(VkScopeLedger.MISSING_REQUIRED_SCOPES);
             VkScopeLedger.applyRefresh(account, response, Instant.now());
             assertThat(account.isPublishingPaused()).isTrue();
-            assertThat(account.isScopesConfirmed()).isFalse();
             assertThat(account.getConnectionState()).isEqualTo(VkScopeLedger.MISSING_REQUIRED_SCOPES);
+            if (response == null) {
+                assertThat(account.isScopesConfirmed()).isFalse();
+            } else {
+                assertThat(account.isScopesConfirmed()).isTrue();
+                assertThat(account.getLostScopes()).isNotEmpty();
+            }
         }
     }
 
     @Test
-    void refreshPersonalInfoPreservesPreviousGrantAsUnconfirmed() {
+    void refreshPersonalInfoRecordsLostScopesTruthfullyWithoutMasking() {
         SocialAccountEntity account = account("wall", "groups", "photos", "vkid.personal_info");
         account.setRequestedScopes(new String[] {"wall", "groups", "photos"});
 
         VkScopeLedger.Outcome outcome =
                 VkScopeLedger.applyRefresh(account, new String[] {"vkid.personal_info"}, Instant.now());
 
-        assertThat(outcome.scenario()).isEqualTo("B");
-        assertThat(account.getScopes()).containsExactly("wall", "groups", "photos", "vkid.personal_info");
-        assertThat(account.isScopesConfirmed()).isFalse();
-        assertThat(account.isPublishingPaused()).isFalse();
-        assertThat(account.getConnectionState()).isEqualTo(VkScopeLedger.SCOPES_UNCONFIRMED);
-        assertThat(account.getLostScopes() == null || account.getLostScopes().length == 0)
-                .isTrue();
+        assertThat(outcome.scenario()).isEqualTo("C");
+        assertThat(account.getScopes()).containsExactly("vkid.personal_info");
+        assertThat(account.isScopesConfirmed()).isTrue();
+        assertThat(account.isPublishingPaused()).isTrue();
+        assertThat(account.getConnectionState()).isEqualTo(VkScopeLedger.MISSING_REQUIRED_SCOPES);
+        assertThat(account.getLostScopes()).containsExactly("wall", "groups", "photos");
     }
 
     @Test
-    void refreshOmittingWallOrGroupsPreservesPreviousGrant() {
+    void refreshOmittingWallOrGroupsRecordsLostScopesTruthfully() {
         SocialAccountEntity account = account("wall", "groups", "photos");
 
-        VkScopeLedger.applyRefresh(account, new String[] {"photos", "vkid.personal_info"}, Instant.now());
+        VkScopeLedger.Outcome outcome =
+                VkScopeLedger.applyRefresh(account, new String[] {"photos", "vkid.personal_info"}, Instant.now());
 
-        assertThat(account.getScopes()).containsExactly("wall", "groups", "photos");
-        assertThat(account.isPublishingPaused()).isFalse();
-        assertThat(account.getConnectionState()).isEqualTo(VkScopeLedger.SCOPES_UNCONFIRMED);
+        assertThat(outcome.scenario()).isEqualTo("C");
+        assertThat(account.getScopes()).containsExactly("photos", "vkid.personal_info");
+        assertThat(account.getLostScopes()).containsExactly("wall", "groups");
+        assertThat(account.isPublishingPaused()).isTrue();
+        assertThat(account.getConnectionState()).isEqualTo(VkScopeLedger.MISSING_REQUIRED_SCOPES);
+    }
+
+    @Test
+    void refreshDroppingGroupsAloneIsRequiredPublishingLoss() {
+        SocialAccountEntity account = account("wall", "groups", "photos");
+
+        VkScopeLedger.Outcome outcome =
+                VkScopeLedger.applyRefresh(account, new String[] {"wall", "photos"}, Instant.now());
+
+        assertThat(outcome.scenario()).isEqualTo("C");
+        assertThat(account.getLostScopes()).containsExactly("groups");
+        assertThat(account.isPublishingPaused()).isTrue();
+        assertThat(account.getConnectionState()).isEqualTo(VkScopeLedger.MISSING_REQUIRED_SCOPES);
+    }
+
+    @Test
+    void applyNarrowedRetryingStoresActualScopesLostScopesAndTemporarilyPauses() {
+        SocialAccountEntity account = account("wall", "groups", "photos", "video", "docs");
+        Instant now = Instant.parse("2026-12-30T09:45:39Z");
+
+        VkScopeLedger.Outcome outcome = VkScopeLedger.applyNarrowedRetrying(
+                account,
+                new String[] {"vkid.personal_info"},
+                VkIdUserTokenRefresher.REASON_REFRESH_SCOPE_NARROWED_RETRYING,
+                now);
+
+        assertThat(outcome.scenario()).isEqualTo("NARROWED_RETRYING");
+        assertThat(account.getScopes()).containsExactly("vkid.personal_info");
+        assertThat(account.getLastKnownScopes()).containsExactly("wall", "groups", "photos", "video", "docs");
+        assertThat(account.getLostScopes()).containsExactly("wall", "groups", "photos", "video", "docs");
+        assertThat(account.isScopesConfirmed()).isTrue();
+        assertThat(account.isPublishingPaused()).isTrue();
+        assertThat(account.getConnectionState()).isEqualTo(VkScopeLedger.TEMPORARILY_BLOCKED);
+        assertThat(account.getConnectionReason())
+                .isEqualTo(VkIdUserTokenRefresher.REASON_REFRESH_SCOPE_NARROWED_RETRYING);
+        assertThat(account.getLastScopeChangeAt()).isEqualTo(now);
+    }
+
+    @Test
+    void isNarrowedRefreshGrantDetectsPublishingAndMediaLosses() {
+        String[] full = new String[] {"groups", "wall", "photos", "video", "docs", "vkid.personal_info"};
+
+        assertThat(VkScopeLedger.isNarrowedRefreshGrant(full, null)).isFalse();
+        assertThat(VkScopeLedger.isNarrowedRefreshGrant(full, full)).isFalse();
+        assertThat(VkScopeLedger.isNarrowedRefreshGrant(full, new String[] {"vkid.personal_info"}))
+                .isTrue();
+        assertThat(VkScopeLedger.isNarrowedRefreshGrant(full, new String[] {"groups", "photos", "video", "docs"}))
+                .isTrue();
+        assertThat(VkScopeLedger.isNarrowedRefreshGrant(full, new String[] {"wall", "photos", "video", "docs"}))
+                .isTrue();
+        assertThat(VkScopeLedger.isNarrowedRefreshGrant(full, new String[] {"groups", "wall", "video", "docs"}))
+                .isTrue();
+        assertThat(VkScopeLedger.isNarrowedRefreshGrant(full, new String[] {"groups", "wall", "photos", "docs"}))
+                .isTrue();
+        assertThat(VkScopeLedger.isNarrowedRefreshGrant(full, new String[] {"groups", "wall", "photos", "video"}))
+                .isTrue();
     }
 
     @Test

@@ -166,9 +166,14 @@ class VkIdRefreshStrategyRefreshTest {
 
         assertThat(query(uri.get(), "scope")).contains("wall");
         assertThat(query(uri.get(), "scope")).contains("groups");
-        assertThat(fresh.getScopes()).contains("wall", "groups");
-        assertThat(fresh.isScopesConfirmed()).isFalse();
-        assertThat(fresh.isPublishingPaused()).isFalse();
+        assertThat(fresh.getScopes()).containsExactly("vkid.personal_info");
+        assertThat(fresh.getLostScopes()).contains("wall", "groups");
+        assertThat(fresh.isScopesConfirmed()).isTrue();
+        assertThat(fresh.isPublishingPaused()).isTrue();
+        assertThat(fresh.getConnectionState()).isEqualTo("TEMPORARILY_BLOCKED");
+        assertThat(fresh.getConnectionReason()).isEqualTo("refresh_scope_narrowed_retrying");
+        assertThat(fresh.getRefreshRetryCount()).isEqualTo(1);
+        assertThat(fresh.getRefreshRetryAfter()).isNotNull();
         server.verify();
     }
 

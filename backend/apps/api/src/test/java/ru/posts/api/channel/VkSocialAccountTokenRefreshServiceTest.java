@@ -210,12 +210,17 @@ class VkSocialAccountTokenRefreshServiceTest {
 
         SocialAccountEntity fresh = refresher.ensureFresh(accountId);
 
-        assertThat(fresh.getScopes()).containsExactly("wall", "groups", "vkid.personal_info");
-        assertThat(fresh.isScopesConfirmed()).isFalse();
+        assertThat(fresh.getScopes()).containsExactly("vkid.personal_info");
+        assertThat(fresh.getLostScopes()).containsExactly("wall", "groups");
+        assertThat(fresh.isScopesConfirmed()).isTrue();
         assertThat(fresh.getTokenVersion()).isEqualTo(4);
-        assertThat(fresh.isPublishingPaused()).isFalse();
-        assertThat(fresh.getConnectionState()).isEqualTo("SCOPES_UNCONFIRMED");
+        assertThat(fresh.getRefreshRetryCount()).isEqualTo(1);
+        assertThat(fresh.getRefreshRetryAfter()).isNotNull();
+        assertThat(fresh.isPublishingPaused()).isTrue();
+        assertThat(fresh.getConnectionState()).isEqualTo("TEMPORARILY_BLOCKED");
+        assertThat(fresh.getConnectionReason()).isEqualTo("refresh_scope_narrowed_retrying");
         assertThat(crypto.unseal(dek, fresh.getAccessTokenEnc())).isEqualTo("new-at");
+        assertThat(crypto.unseal(dek, fresh.getRefreshTokenEnc())).isEqualTo("new-rt");
     }
 
     @Test
@@ -324,7 +329,7 @@ class VkSocialAccountTokenRefreshServiceTest {
     void invalidGrantAfterRotationPreservesAccessTokenAndRedactsError() {
         respondWith(
                 """
-                {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"scope":"wall","state":"%s"}
+                {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"scope":"wall groups","state":"%s"}
                 """);
         SocialAccountEntity fresh = refresher.ensureFresh(accountId);
         assertThat(crypto.unseal(dek, fresh.getAccessTokenEnc())).isEqualTo("new-at");
@@ -347,7 +352,7 @@ class VkSocialAccountTokenRefreshServiceTest {
                 .hasMessageNotContaining("old-rt")
                 .hasMessageNotContaining("new-at");
         assertThat(crypto.unseal(dek, account.getAccessTokenEnc())).isEqualTo("new-at");
-        assertThat(account.isScopesConfirmed()).isFalse();
+        assertThat(account.isScopesConfirmed()).isTrue();
         assertThat(account.getScopes()).contains("wall", "groups");
 
         server.verify();

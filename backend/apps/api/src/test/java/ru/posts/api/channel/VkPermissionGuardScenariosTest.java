@@ -279,21 +279,20 @@ class VkPermissionGuardScenariosTest {
                 {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"scope":"vkid.personal_info","state":"%s"}
                 """);
         SocialAccountEntity first = refresher.ensureFresh(accountId);
-        assertThat(first.isPublishingPaused()).isFalse();
-        assertThat(first.getScopes()).contains("wall", "groups");
-        account.setTokenExpiresAt(Instant.now().minus(1, ChronoUnit.MINUTES));
-        account.setScopes(new String[] {"wall", "groups"});
-        account.setLastKnownScopes(new String[] {"wall", "groups"});
-        account.setScopesConfirmed(true);
-        account.setPublishingPaused(false);
+        assertThat(first.isPublishingPaused()).isTrue();
+        assertThat(first.getScopes()).containsExactly("vkid.personal_info");
+        assertThat(first.getLostScopes()).contains("wall", "groups");
+        assertThat(first.getRefreshRetryCount()).isEqualTo(1);
+        account.setRefreshRetryAfter(Instant.now().minus(1, ChronoUnit.SECONDS));
         server.reset();
         respondWith(
                 """
                 {"access_token":"newer-at","refresh_token":"newer-rt","expires_in":3600,"scope":"vkid.personal_info","state":"%s"}
                 """);
         SocialAccountEntity second = refresher.ensureFresh(accountId);
-        assertThat(second.isPublishingPaused()).isFalse();
-        assertThat(second.getScopes()).contains("wall", "groups");
+        assertThat(second.isPublishingPaused()).isTrue();
+        assertThat(second.getScopes()).containsExactly("vkid.personal_info");
+        assertThat(second.getRefreshRetryCount()).isEqualTo(2);
         org.mockito.Mockito.verify(incidents, org.mockito.Mockito.never()).parkWaitingPermissions(any(), any(), any());
     }
 
@@ -304,9 +303,14 @@ class VkPermissionGuardScenariosTest {
                 {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"scope":"vkid.personal_info","state":"%s"}
                 """);
         SocialAccountEntity fresh = refresher.ensureFresh(accountId);
-        assertThat(fresh.isPublishingPaused()).isFalse();
-        assertThat(fresh.getScopes()).contains("wall", "groups");
+        assertThat(fresh.isPublishingPaused()).isTrue();
+        assertThat(fresh.getConnectionState()).isEqualTo(VkScopeLedger.TEMPORARILY_BLOCKED);
+        assertThat(fresh.getConnectionReason())
+                .isEqualTo(VkIdUserTokenRefresher.REASON_REFRESH_SCOPE_NARROWED_RETRYING);
+        assertThat(fresh.getScopes()).containsExactly("vkid.personal_info");
+        assertThat(fresh.getLostScopes()).contains("wall", "groups");
         assertThat(crypto.unseal(dek, fresh.getAccessTokenEnc())).isEqualTo("new-at");
+        assertThat(crypto.unseal(dek, fresh.getRefreshTokenEnc())).isEqualTo("new-rt");
         org.mockito.Mockito.verify(incidents, org.mockito.Mockito.never()).parkWaitingPermissions(any(), any(), any());
         org.mockito.Mockito.verify(incidents, org.mockito.Mockito.never())
                 .markChannelsMissingWall(accountId, VkAccountIncidentJdbc.WALL_SCOPE_MISSING_REASON);
@@ -322,7 +326,7 @@ class VkPermissionGuardScenariosTest {
                 """);
         SocialAccountEntity fresh = refresher.ensureFresh(accountId);
         assertThat(fresh.isPublishingPaused()).isTrue();
-        assertThat(fresh.isScopesConfirmed()).isFalse();
+        assertThat(fresh.isScopesConfirmed()).isTrue();
         org.mockito.Mockito.verify(incidents)
                 .recordRefresh(
                         org.mockito.Mockito.eq(account.getWorkspaceId()),
@@ -334,7 +338,7 @@ class VkPermissionGuardScenariosTest {
                         any(),
                         any(),
                         any(),
-                        org.mockito.Mockito.eq(false),
+                        org.mockito.Mockito.eq(true),
                         org.mockito.Mockito.eq(true));
         org.mockito.Mockito.verifyNoMoreInteractions(incidents);
     }
@@ -427,7 +431,10 @@ class VkPermissionGuardScenariosTest {
                 """);
         SocialAccountEntity fresh = refresher.ensureFresh(accountId);
         assertThat(fresh.getLostScopes()).containsExactly("photos");
-        assertThat(fresh.isPublishingPaused()).isFalse();
+        assertThat(fresh.getScopes()).containsExactly("wall", "groups");
+        assertThat(fresh.isPublishingPaused()).isTrue();
+        assertThat(fresh.getConnectionState()).isEqualTo(VkScopeLedger.TEMPORARILY_BLOCKED);
+        assertThat(fresh.getRefreshRetryCount()).isEqualTo(1);
         org.mockito.Mockito.verify(incidents, org.mockito.Mockito.never()).parkWaitingPermissions(any(), any(), any());
     }
 

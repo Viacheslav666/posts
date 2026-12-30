@@ -958,6 +958,8 @@ public class ChannelServiceImpl implements ChannelService {
         account.setLastCheckedAt(Instant.now());
         account.setUpdatedAt(Instant.now());
         account.setRefreshUncertain(false);
+        account.setRefreshRetryCount(0);
+        account.setRefreshRetryAfter(null);
         applyGrantedScopes(account, token, "vk".equals(network) ? properties.vkScopes() : null);
         SocialAccountEntity saved = socialAccountRepository.save(account);
         if ("vk".equals(network)) {

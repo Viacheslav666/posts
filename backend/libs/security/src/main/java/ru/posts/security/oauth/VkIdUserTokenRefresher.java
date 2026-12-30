@@ -3,6 +3,8 @@ package ru.posts.security.oauth;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -43,6 +45,11 @@ public class VkIdUserTokenRefresher {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String PERSONAL_INFO_SCOPE = "vkid.personal_info";
+    public static final String REASON_REFRESH_SCOPE_NARROWED = "refresh_scope_narrowed";
+    public static final String REASON_REFRESH_SCOPE_NARROWED_RETRYING = "refresh_scope_narrowed_retrying";
+    static final int MAX_NARROWED_RETRIES = 3;
+    private static final Duration[] NARROWED_RETRY_BACKOFF =
+            new Duration[] {Duration.ofMinutes(2), Duration.ofMinutes(5), Duration.ofMinutes(10)};
 
     /**
      * Access token plus the scopes stored after this call. {@code rotated} is true only when the token version
@@ -63,6 +70,7 @@ public class VkIdUserTokenRefresher {
     private final VkAccountIncidentJdbc incidents;
     private final OutboxJdbc outbox;
     private final VkTokenMetrics metrics;
+    private final Clock clock;
 
     public VkIdUserTokenRefresher(
             VkChannelConnectProperties properties,
@@ -95,6 +103,30 @@ public class VkIdUserTokenRefresher {
             VkAccountIncidentJdbc incidents,
             OutboxJdbc outbox,
             VkTokenMetrics metrics) {
+        this(
+                properties,
+                accounts,
+                keys,
+                crypto,
+                http,
+                transactionManager,
+                incidents,
+                outbox,
+                metrics,
+                Clock.systemUTC());
+    }
+
+    VkIdUserTokenRefresher(
+            VkChannelConnectProperties properties,
+            SocialAccountRepository accounts,
+            WorkspaceDataKeyRepository keys,
+            TokenCryptoService crypto,
+            RestClient http,
+            PlatformTransactionManager transactionManager,
+            VkAccountIncidentJdbc incidents,
+            OutboxJdbc outbox,
+            VkTokenMetrics metrics,
+            Clock clock) {
         this.properties = properties;
         this.accounts = accounts;
         this.keys = keys;
@@ -103,6 +135,7 @@ public class VkIdUserTokenRefresher {
         this.incidents = incidents;
         this.outbox = outbox;
         this.metrics = metrics == null ? VkTokenMetrics.noop() : metrics;
+        this.clock = clock == null ? Clock.systemUTC() : clock;
         if (transactionManager == null) {
             this.requiresNew = null;
         } else {
@@ -254,17 +287,25 @@ public class VkIdUserTokenRefresher {
             return new RefreshResult(locked, null);
         }
         String[] returnedScopes = parseScopes(body);
-        locked.setAccessTokenEnc(seal(locked.getWorkspaceId(), access));
         String rotated = text(body, "refresh_token");
+        long expiresIn = body.path("expires_in").asLong(3600);
+        Instant now = clock.instant();
+        String[] previousScopes = VkScopeLedger.previousGrant(locked);
+        if (VkScopeLedger.isNarrowedRefreshGrant(previousScopes, returnedScopes)) {
+            return handleNarrowedRefresh(
+                    locked, versionBefore, access, rotated, expiresIn, returnedScopes, attempt, strategy, elapsed, now);
+        }
+        boolean recoveredFromNarrowed = locked.getRefreshRetryCount() > 0 && returnedScopes != null;
+        locked.setAccessTokenEnc(seal(locked.getWorkspaceId(), access));
         if (rotated != null && !rotated.isBlank()) {
             locked.setRefreshTokenEnc(seal(locked.getWorkspaceId(), rotated));
         }
-        long expiresIn = body.path("expires_in").asLong(3600);
-        Instant now = Instant.now();
         locked.setTokenExpiresAt(now.plusSeconds(expiresIn));
         locked.setTokenVersion(versionBefore + 1);
         locked.setLastRefreshAt(now);
         locked.setRefreshUncertain(false);
+        locked.setRefreshRetryCount(0);
+        locked.setRefreshRetryAfter(null);
         boolean wasPaused = locked.isPublishingPaused();
         VkScopeLedger.Outcome outcome = VkScopeLedger.applyRefresh(locked, returnedScopes, now);
         locked.setUpdatedAt(now);
@@ -278,6 +319,14 @@ public class VkIdUserTokenRefresher {
                 saved.getTokenVersion(),
                 outcome.scenario(),
                 strategy.name());
+        if (recoveredFromNarrowed) {
+            log.info(
+                    "vk.token.refresh.scope_recovered socialAccountId={} tokenVersion={} strategy={}",
+                    saved.getId(),
+                    saved.getTokenVersion(),
+                    strategy.name());
+            metrics.recordScopeNarrowed("recovered");
+        }
         if (returnedScopes != null) {
             log.info(
                     "vk.token.scopes.changed socialAccountId={} lost={} restored={} connectionState={}",
@@ -288,7 +337,7 @@ public class VkIdUserTokenRefresher {
         }
         auditRefresh(saved, versionBefore, attempt.sentScope, returnedScopes, outcome.scenario());
         applyIncident(saved, outcome, wasPaused);
-        String refreshOutcome = "success";
+        String refreshOutcome = recoveredFromNarrowed ? "scope_recovered" : "success";
         if (!saved.isScopesConfirmed()) {
             refreshOutcome = "unconfirmed";
         } else if (outcome.lostScopes() != null && outcome.lostScopes().length > 0) {
@@ -299,6 +348,96 @@ public class VkIdUserTokenRefresher {
         }
         metrics.recordRefresh(strategy.name(), refreshOutcome, elapsed);
         return new RefreshResult(saved, null);
+    }
+
+    /**
+     * Handles a VK ID refresh that returned a narrowed scope list (e.g. {@code vkid.personal_info}
+     * only). Per VK ID docs the previous token pair is invalidated immediately on exchange, so the
+     * new pair and actual scopes are always persisted, publishing is temporarily paused with
+     * {@code refresh_scope_narrowed_retrying}, and retries with the rotated refresh token are
+     * scheduled at 2m, 5m, and 10m before transitioning to {@code REAUTH_REQUIRED}.
+     */
+    private RefreshResult handleNarrowedRefresh(
+            SocialAccountEntity locked,
+            int versionBefore,
+            String accessToken,
+            String rotatedRefreshToken,
+            long expiresIn,
+            String[] returnedScopes,
+            RefreshAttempt attempt,
+            VkRefreshStrategy strategy,
+            Duration elapsed,
+            Instant now) {
+        locked.setAccessTokenEnc(seal(locked.getWorkspaceId(), accessToken));
+        if (rotatedRefreshToken != null && !rotatedRefreshToken.isBlank()) {
+            locked.setRefreshTokenEnc(seal(locked.getWorkspaceId(), rotatedRefreshToken));
+        }
+        locked.setTokenExpiresAt(now.plusSeconds(expiresIn));
+        locked.setTokenVersion(versionBefore + 1);
+        locked.setLastRefreshAt(now);
+        locked.setRefreshUncertain(false);
+        int nextRetryCount = locked.getRefreshRetryCount() + 1;
+        boolean finalLoss = nextRetryCount > MAX_NARROWED_RETRIES;
+
+        if (!finalLoss) {
+            Instant retryAfter = now.plus(backoffForRetry(nextRetryCount));
+            locked.setRefreshRetryCount(nextRetryCount);
+            locked.setRefreshRetryAfter(retryAfter);
+            VkScopeLedger.Outcome outcome = VkScopeLedger.applyNarrowedRetrying(
+                    locked, returnedScopes, REASON_REFRESH_SCOPE_NARROWED_RETRYING, now);
+            locked.setUpdatedAt(now);
+            SocialAccountEntity saved = accounts.save(locked);
+            log.warn(
+                    "vk.token.refresh.scope_narrowed_retrying socialAccountId={} requestedScope={} returnedScope={} lost={} retryCount={} retryAfter={} tokenVersion={} strategy={}",
+                    saved.getId(),
+                    scopeLabel(attempt.sentScope),
+                    String.join(" ", returnedScopes),
+                    String.join(" ", outcome.lostScopes()),
+                    nextRetryCount,
+                    retryAfter,
+                    saved.getTokenVersion(),
+                    strategy.name());
+            auditRefresh(saved, versionBefore, attempt.sentScope, returnedScopes, outcome.scenario());
+            metrics.recordRefresh(strategy.name(), "scope_narrowed_retrying", elapsed);
+            metrics.recordScopeNarrowed("retrying");
+            return new RefreshResult(saved, null);
+        }
+
+        locked.setRefreshRetryCount(nextRetryCount);
+        locked.setRefreshRetryAfter(null);
+        VkScopeLedger.Outcome outcome = VkScopeLedger.applyRefresh(locked, returnedScopes, now);
+        locked.setStatus("reauth_required");
+        locked.setConnectionState(VkScopeLedger.REAUTH_REQUIRED);
+        locked.setConnectionReason(REASON_REFRESH_SCOPE_NARROWED);
+        locked.setPublishingPaused(true);
+        locked.setUpdatedAt(now);
+        SocialAccountEntity saved = accounts.save(locked);
+        log.warn(
+                "vk.token.refresh.scope_narrowed_final socialAccountId={} requestedScope={} returnedScope={} lost={} retryCount={} tokenVersion={} strategy={}",
+                saved.getId(),
+                scopeLabel(attempt.sentScope),
+                String.join(" ", returnedScopes),
+                String.join(" ", outcome.lostScopes()),
+                nextRetryCount,
+                saved.getTokenVersion(),
+                strategy.name());
+        auditRefresh(saved, versionBefore, attempt.sentScope, returnedScopes, REASON_REFRESH_SCOPE_NARROWED);
+        pauseAndNotify(saved, REASON_REFRESH_SCOPE_NARROWED, VkAccountIncidentJdbc.WALL_SCOPE_MISSING_REASON);
+        metrics.recordRefresh(strategy.name(), "scope_loss", elapsed);
+        metrics.recordFailure(strategy.name(), REASON_REFRESH_SCOPE_NARROWED);
+        metrics.recordScopeNarrowed("final_loss");
+        for (String lost : outcome.lostScopes()) {
+            metrics.recordScopeLoss(lost);
+        }
+        return new RefreshResult(
+                saved,
+                new RefreshBlocked(
+                        REASON_REFRESH_SCOPE_NARROWED, "VK ID token refresh returned narrowed scopes after retries"));
+    }
+
+    static Duration backoffForRetry(int retryCount) {
+        int index = Math.max(0, Math.min(retryCount - 1, NARROWED_RETRY_BACKOFF.length - 1));
+        return NARROWED_RETRY_BACKOFF[index];
     }
 
     private void auditRefresh(
@@ -366,8 +505,13 @@ public class VkIdUserTokenRefresher {
         }
         if (fresh.isRefreshUncertain()) throw new RefreshBlocked("refresh_timeout", "VK refresh outcome uncertain");
         if (VkScopeLedger.REAUTH_REQUIRED.equals(fresh.getConnectionState())
-                || "reauth_required".equals(fresh.getStatus()))
-            throw new RefreshBlocked("invalid_grant", "VK authorization required");
+                || "reauth_required".equals(fresh.getStatus())) {
+            String reason = fresh.getConnectionReason() != null
+                            && !fresh.getConnectionReason().isBlank()
+                    ? fresh.getConnectionReason()
+                    : "invalid_grant";
+            throw new RefreshBlocked(reason, "VK authorization required");
+        }
         String token = unseal(fresh.getWorkspaceId(), fresh.getAccessTokenEnc());
         if (token == null || token.isBlank()) {
             return Optional.empty();
@@ -447,11 +591,19 @@ public class VkIdUserTokenRefresher {
         if (!isVkIdUserToken(account)) {
             return false;
         }
+        Instant now = clock.instant();
+        Instant retryAfter = account.getRefreshRetryAfter();
+        if (retryAfter != null && now.isBefore(retryAfter)) {
+            return false;
+        }
+        if (account.getRefreshRetryCount() > 0 && retryAfter != null) {
+            return true;
+        }
         Instant expiresAt = account.getTokenExpiresAt();
         if (expiresAt == null) {
             return false;
         }
-        return !expiresAt.isAfter(Instant.now().plus(15, ChronoUnit.MINUTES));
+        return !expiresAt.isAfter(now.plus(15, ChronoUnit.MINUTES));
     }
 
     private boolean isVkIdUserToken(SocialAccountEntity account) {

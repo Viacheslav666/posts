@@ -55,6 +55,9 @@ public final class VkConnectionLabels {
     public static String errorExplanation(String connectionState, String connectionReason, String lastError) {
         String safeError = sanitize(lastError);
         if (VkScopeLedger.REAUTH_REQUIRED.equals(connectionState)) {
+            if ("refresh_scope_narrowed".equals(connectionReason)) {
+                return "VK ID при обновлении токена вернул урезанный список прав без разрешений на публикацию. Переподключите ВКонтакте и выдайте нужные разрешения.";
+            }
             return "VK ID больше не принимает текущий вход. Переподключите ВКонтакте и выдайте нужные разрешения.";
         }
         if (VkScopeLedger.MISSING_REQUIRED_SCOPES.equals(connectionState)) {
@@ -67,6 +70,9 @@ public final class VkConnectionLabels {
             return "VK ID не вернул список прав при обновлении токена. Последние известные права сохранены, но для текущего токена они не подтверждены.";
         }
         if (VkScopeLedger.TEMPORARILY_BLOCKED.equals(connectionState)) {
+            if ("refresh_scope_narrowed_retrying".equals(connectionReason)) {
+                return "VK ID при обновлении токена вернул урезанный список прав. Публикации временно приостановлены, выполняется автоматический повтор обновления токена.";
+            }
             return "Обновление токена не завершилось. Публикации временно приостановлены. Если статус не восстановится, переподключите ВКонтакте.";
         }
         if ("refresh_timeout".equals(connectionReason) || "invalid_grant".equals(connectionReason)) {

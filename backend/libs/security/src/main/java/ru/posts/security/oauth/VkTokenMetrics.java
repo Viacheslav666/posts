@@ -21,13 +21,22 @@ public final class VkTokenMetrics {
     public static final String REFRESH_TOTAL = "vk_token_refresh_total";
     public static final String REFRESH_FAILURES_TOTAL = "vk_token_refresh_failures_total";
     public static final String SCOPE_LOSS_TOTAL = "vk_token_scope_loss_total";
+    public static final String SCOPE_NARROWED_TOTAL = "vk_token_refresh_scope_narrowed_total";
     public static final String ACCOUNTS_MISSING_SCOPES = "vk_accounts_missing_scopes";
     public static final String PUBLICATIONS_WAITING_PERMISSIONS = "vk_publications_waiting_permissions";
     public static final String REFRESH_DURATION = "vk_refresh_duration_seconds";
 
     private static final Set<String> STRATEGIES = Set.of("LEGACY", "NO_SCOPE", "SDK_COMPATIBLE", "unknown");
-    private static final Set<String> OUTCOMES =
-            Set.of("success", "failure", "stale", "unconfirmed", "scope_loss", "skipped");
+    private static final Set<String> OUTCOMES = Set.of(
+            "success",
+            "failure",
+            "stale",
+            "unconfirmed",
+            "scope_loss",
+            "skipped",
+            "scope_narrowed_retrying",
+            "scope_recovered");
+    private static final Set<String> NARROWED_OUTCOMES = Set.of("retrying", "recovered", "final_loss");
     private static final Set<String> FAILURE_REASONS = Set.of(
             "timeout",
             "invalid_grant",
@@ -37,7 +46,8 @@ public final class VkTokenMetrics {
             "unknown_strategy",
             "state_mismatch",
             "empty",
-            "refresh_uncertain");
+            "refresh_uncertain",
+            "refresh_scope_narrowed");
     private static final Set<String> SCOPES = Set.of("wall", "groups", "photos", "video", "docs", "stories", "other");
     private static final Set<String> FORBIDDEN_LABELS =
             Set.of("social_account_id", "user_id", "workspace_id", "account_id", "channel_id");
@@ -104,6 +114,14 @@ public final class VkTokenMetrics {
         Counter.builder(SCOPE_LOSS_TOTAL)
                 .description("VK ID scopes lost after a token refresh")
                 .tag("scope", sanitize(scope, SCOPES, "other"))
+                .register(registry)
+                .increment();
+    }
+
+    public void recordScopeNarrowed(String outcome) {
+        Counter.builder(SCOPE_NARROWED_TOTAL)
+                .description("VK ID refresh responses with narrowed scopes (deferred, recovered, or final loss)")
+                .tag("outcome", sanitize(outcome, NARROWED_OUTCOMES, "deferred"))
                 .register(registry)
                 .increment();
     }
