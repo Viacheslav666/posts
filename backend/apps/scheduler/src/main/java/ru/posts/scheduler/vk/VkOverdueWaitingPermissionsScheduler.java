@@ -1,10 +1,12 @@
 package ru.posts.scheduler.vk;
 
+import jakarta.annotation.PostConstruct;
 import java.time.Instant;
 import java.util.UUID;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -31,6 +33,16 @@ public class VkOverdueWaitingPermissionsScheduler {
 
     public VkOverdueWaitingPermissionsScheduler(VkAccountIncidentJdbc incidents) {
         this.incidents = incidents;
+    }
+
+    @Value("${posts.vk.overdue-waiting-permissions-cancel-interval-ms:300000}")
+    private long intervalMs;
+
+    /** One startup line per VK job so a deploy can confirm from logs that the job is registered. */
+    @PostConstruct
+    void logEnabled() {
+        log.info(
+                "vk.scheduler.job.enabled job=vk.account.waiting_permissions.overdue_cancel intervalMs={}", intervalMs);
     }
 
     @Scheduled(fixedDelayString = "${posts.vk.overdue-waiting-permissions-cancel-interval-ms:300000}")

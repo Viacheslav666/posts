@@ -1,5 +1,6 @@
 package ru.posts.scheduler.vk;
 
+import jakarta.annotation.PostConstruct;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -7,17 +8,14 @@ import java.util.UUID;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.stereotype.Component;
 import ru.posts.persistence.repository.SocialAccountRepository;
 import ru.posts.security.oauth.VkIdUserTokenRefresher;
 
 /**
  * Proactively refreshes VK ID user tokens so groups stay connected when nobody logs in for days.
  */
-@Component
-@ConditionalOnBean(VkIdUserTokenRefresher.class)
 public class VkTokenRefreshScheduler {
 
     private static final Logger log = LoggerFactory.getLogger(VkTokenRefreshScheduler.class);
@@ -28,6 +26,15 @@ public class VkTokenRefreshScheduler {
     public VkTokenRefreshScheduler(SocialAccountRepository accounts, VkIdUserTokenRefresher refresher) {
         this.accounts = accounts;
         this.refresher = refresher;
+    }
+
+    @Value("${posts.vk.token-refresh-interval-ms:900000}")
+    private long intervalMs;
+
+    /** One startup line per VK job so a deploy can confirm from logs that the job is registered. */
+    @PostConstruct
+    void logEnabled() {
+        log.info("vk.scheduler.job.enabled job=vk.token.refresh.background intervalMs={}", intervalMs);
     }
 
     @Scheduled(fixedDelayString = "${posts.vk.token-refresh-interval-ms:900000}")
