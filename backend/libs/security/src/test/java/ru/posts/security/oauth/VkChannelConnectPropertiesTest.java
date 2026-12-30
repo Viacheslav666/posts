@@ -24,15 +24,15 @@ class VkChannelConnectPropertiesTest {
     }
 
     @Test
-    void vkScopesKeepTheHistoricalDefaults() {
+    void vkScopesUsePublishingMediaDefaults() {
         VkChannelConnectProperties id = new VkChannelConnectProperties();
         id.setVkTokenUri("https://id.vk.ru/oauth2/auth");
         id.setVkAuthorizationUri("https://id.vk.ru/authorize");
-        assertThat(id.vkScopes()).isEqualTo("groups wall");
+        assertThat(id.vkScopes()).isEqualTo("groups wall photos video docs");
 
         VkChannelConnectProperties emulator = new VkChannelConnectProperties();
         emulator.setSocialBaseUrl("http://127.0.0.1:8090");
-        assertThat(emulator.vkScopes()).isEqualTo("groups wall offline");
+        assertThat(emulator.vkScopes()).isEqualTo("groups wall photos video docs offline");
 
         id.setVkScopes("  groups wall  ");
         assertThat(id.vkScopes()).isEqualTo("groups wall");
