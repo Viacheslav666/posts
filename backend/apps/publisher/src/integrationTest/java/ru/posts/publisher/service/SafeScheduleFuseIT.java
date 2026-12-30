@@ -319,9 +319,15 @@ class SafeScheduleFuseIT {
 
     private void fail(PublicationProcessor processor, Pub pub, Exception ex) throws Exception {
         Method method = PublicationProcessor.class.getDeclaredMethod(
-                "handleFailure", PublicationClaim.class, Instant.class, Exception.class, UUID.class);
+                "handleFailure",
+                PublicationClaim.class,
+                Instant.class,
+                Exception.class,
+                ru.posts.social.api.ChannelContext.class);
         method.setAccessible(true);
-        method.invoke(processor, claim(pub), Instant.now(), ex, account);
+        var context = mock(ru.posts.social.api.ChannelContext.class);
+        when(context.socialAccountId()).thenReturn(account);
+        method.invoke(processor, claim(pub), Instant.now(), ex, context);
     }
 
     private PublicationClaim claim(Pub pub) {
