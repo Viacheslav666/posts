@@ -23838,6 +23838,9 @@ components:
         projectId:
           type: string
           format: uuid
+        socialAccountId:
+          type: string
+          format: uuid
         status:
           type: string
           description: Channel connection status

@@ -23,7 +23,7 @@ import { listProjects, getWorkspace } from '@/features/workspace/api/workspace-a
 import { queryKeys } from '@/shared/api-client';
 import { useCan } from '@/shared/hooks/use-can';
 
-import { listChannels } from '../api/channels-api';
+import { getVkConnection, listChannels } from '../api/channels-api';
 import { toSocialNetwork } from '../model/network-map';
 import { CONNECTABLE_NETWORKS, type ConnectableNetwork } from '../model/types';
 import { isVkPersonalPage } from '../model/vk-personal-page';
@@ -64,7 +64,12 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
   const router = useRouter();
   const pathname = usePathname() ?? `/app/${workspaceId}/channels`;
   const searchParams = useSearchParams();
-  const urlTab = searchParams?.get('tab') === 'sets' ? 'sets' : searchParams?.get('tab') === 'connect' ? 'connect' : 'grid';
+  const urlTab =
+    searchParams?.get('tab') === 'sets'
+      ? 'sets'
+      : searchParams?.get('tab') === 'connect'
+        ? 'connect'
+        : 'grid';
   const [tab, setTab] = useState(urlTab);
   const [wizardNetwork, setWizardNetwork] = useState<ConnectableNetwork | null>(null);
   const [showPlanLimit, setShowPlanLimit] = useState(false);
@@ -80,6 +85,13 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
     queryFn: () => listChannels({ workspaceId, limit: 100 }),
     enabled: canView,
   });
+
+  const connection = useQuery({
+    queryKey: queryKeys.channels.vkConnection(workspaceId),
+    queryFn: () => getVkConnection(workspaceId),
+    enabled: canView,
+  });
+  const accounts = new Map((connection.data?.accounts ?? []).map((a) => [a.accountId, a]));
 
   const workspaceQuery = useQuery({
     queryKey: queryKeys.workspaces.detail(workspaceId),
@@ -140,7 +152,11 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
           <p className="text-sm text-muted-foreground">{t('description')}</p>
         </div>
         {canManage ? (
-          <Button type="button" onClick={() => setWizardNetwork('vk')} data-testid="channels-connect">
+          <Button
+            type="button"
+            onClick={() => setWizardNetwork('vk')}
+            data-testid="channels-connect"
+          >
             {t('connect.cta')}
           </Button>
         ) : null}
@@ -155,7 +171,10 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
         </div>
         <div className="rounded-lg border border-border bg-card px-4 py-3">
           <p className="text-sm text-muted-foreground">{t('summaryConnected')}</p>
-          <p className="text-3xl font-semibold tracking-tight" data-testid="channels-summary-connected">
+          <p
+            className="text-3xl font-semibold tracking-tight"
+            data-testid="channels-summary-connected"
+          >
             {connectedCount}
           </p>
         </div>
@@ -173,12 +192,14 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
         data-testid="channels-search"
       />
 
-      {limit !== null && <PlanLimitBanner
-        used={used}
-        limit={limit}
-        workspaceId={workspaceId}
-        showUpgrade={showPlanLimit}
-      />}
+      {limit !== null && (
+        <PlanLimitBanner
+          used={used}
+          limit={limit}
+          workspaceId={workspaceId}
+          showUpgrade={showPlanLimit}
+        />
+      )}
 
       <VkConnectionPanel
         workspaceId={workspaceId}
@@ -220,16 +241,15 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
           <TabsList>
             <TabsTrigger value="grid">{t('tabs.grid')}</TabsTrigger>
             <TabsTrigger value="sets">{t('tabs.sets')}</TabsTrigger>
-            {canManage ? (
-              <TabsTrigger value="connect">{t('tabs.connect')}</TabsTrigger>
-            ) : null}
+            {canManage ? <TabsTrigger value="connect">{t('tabs.connect')}</TabsTrigger> : null}
           </TabsList>
 
           <TabsContent value="grid" className="space-y-8 pt-4">
             {CONNECTABLE_NETWORKS.map((network) => {
               const items = grouped[network] ?? [];
               const icon = toSocialNetwork(network);
-              const personalPages = network === 'vk' ? items.filter((channel) => isVkPersonalPage(channel)) : [];
+              const personalPages =
+                network === 'vk' ? items.filter((channel) => isVkPersonalPage(channel)) : [];
               const communities =
                 network === 'vk' ? items.filter((channel) => !isVkPersonalPage(channel)) : items;
               return (
@@ -271,6 +291,11 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
                               <ChannelCard
                                 key={channel.id}
                                 channel={channel}
+                                vkAccount={
+                                  channel.socialAccountId
+                                    ? accounts.get(channel.socialAccountId)
+                                    : undefined
+                                }
                                 workspaceId={workspaceId}
                                 projects={projects}
                                 canManage={canManage}
@@ -281,7 +306,10 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
                         </div>
                       ) : null}
                       {communities.length === 0 ? null : (
-                        <div className="space-y-3" data-testid={network === 'vk' ? 'vk-communities' : undefined}>
+                        <div
+                          className="space-y-3"
+                          data-testid={network === 'vk' ? 'vk-communities' : undefined}
+                        >
                           {network === 'vk' && personalPages.length > 0 ? (
                             <h3 className="text-sm font-semibold text-foreground">
                               {t('personalPages.communities')}
@@ -295,6 +323,11 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
                               <ChannelCard
                                 key={channel.id}
                                 channel={channel}
+                                vkAccount={
+                                  channel.socialAccountId
+                                    ? accounts.get(channel.socialAccountId)
+                                    : undefined
+                                }
                                 workspaceId={workspaceId}
                                 projects={projects}
                                 canManage={canManage}
@@ -303,7 +336,11 @@ export function ChannelsPage({ workspaceId }: ChannelsPageProps) {
                             ))}
                           </ul>
                           {communities.length > shown ? (
-                            <Button type="button" variant="outline" onClick={() => setShown((value) => value + 40)}>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() => setShown((value) => value + 40)}
+                            >
                               {t('showMore')}
                             </Button>
                           ) : null}

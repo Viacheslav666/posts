@@ -5685,6 +5685,8 @@ export interface components {
             network?: "vk" | "tg" | "ok" | "max" | "rutube";
             /** Format: uuid */
             projectId?: string;
+            /** Format: uuid */
+            socialAccountId?: string;
             /**
              * @description Channel connection status
              * @enum {string}

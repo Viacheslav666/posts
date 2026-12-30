@@ -82,7 +82,10 @@ export function VkConnectionPanel({ workspaceId, canManage, onReconnect }: VkCon
       }
       setResumeAccount(null);
       await invalidate();
-      toast({ title: t('resumeSuccess'), description: result.message });
+      toast({
+        title: (result.resumedCount ?? 0) > 0 ? t('resumeSuccess') : t('notResumed'),
+        description: result.message,
+      });
     },
     onError: (error) => {
       toast({
@@ -95,7 +98,10 @@ export function VkConnectionPanel({ workspaceId, canManage, onReconnect }: VkCon
 
   if (connectionQuery.isLoading) {
     return (
-      <section className="space-y-3 rounded-lg border border-border bg-card p-4" data-testid="vk-connection-loading">
+      <section
+        className="space-y-3 rounded-lg border border-border bg-card p-4"
+        data-testid="vk-connection-loading"
+      >
         <Skeleton className="h-6 w-56" />
         <Skeleton className="h-24 w-full" />
       </section>
@@ -148,16 +154,27 @@ export function VkConnectionPanel({ workspaceId, canManage, onReconnect }: VkCon
               </div>
               <div>
                 <dt className="text-muted-foreground">{t('linkedGroups')}</dt>
-                <dd data-testid={`vk-linked-groups-${accountId}`}>{account.linkedGroupCount ?? 0}</dd>
+                <dd data-testid={`vk-linked-groups-${accountId}`}>
+                  {account.linkedGroupCount ?? 0}
+                </dd>
               </div>
               <div>
                 <dt className="text-muted-foreground">{t('waiting')}</dt>
-                <dd data-testid={`vk-waiting-${accountId}`}>{account.waitingPermissionsCount ?? 0}</dd>
+                <dd data-testid={`vk-waiting-${accountId}`}>
+                  {account.waitingPermissionsCount ?? 0}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">{t('overdue')}</dt>
+                <dd data-testid={`vk-overdue-${accountId}`}>{account.overdueWaitingCount ?? 0}</dd>
               </div>
             </dl>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm" data-testid={`vk-permissions-${accountId}`}>
+              <table
+                className="w-full text-left text-sm"
+                data-testid={`vk-permissions-${accountId}`}
+              >
                 <caption className="sr-only">{t('permissionsTitle')}</caption>
                 <thead>
                   <tr className="border-b border-border text-muted-foreground">
