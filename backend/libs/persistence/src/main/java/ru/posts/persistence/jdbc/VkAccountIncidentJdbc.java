@@ -1,8 +1,10 @@
 package ru.posts.persistence.jdbc;
 
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -29,11 +31,36 @@ public class VkAccountIncidentJdbc {
     public static final String WALL_SCOPE_MISSING_REFRESH_REASON =
             "VK ID returned a token without wall. Publishing is paused until the channel is reconnected.";
 
+    /** Reason code written on publications cancelled because they waited for permissions too long. */
+    public static final String OVERDUE_WAITING_PERMISSIONS_CANCELLED = "overdue_waiting_permissions_cancelled";
+
+    static final String OVERDUE_WAITING_PERMISSIONS_CANCELLED_MESSAGE =
+            "Публикация отменена: она ждала восстановления прав ВКонтакте дольше допустимого срока после запланированного времени.";
+
+    /** Default freshness window for overdue publications that waited for permissions. */
+    public static final Duration DEFAULT_OVERDUE_WAITING_PERMISSIONS_THRESHOLD = Duration.ofHours(4);
+
     private final JdbcClient jdbcClient;
+    private final Duration overdueWaitingPermissionsThreshold;
 
     public VkAccountIncidentJdbc(JdbcClient jdbcClient) {
-        this.jdbcClient = jdbcClient;
+        this(jdbcClient, DEFAULT_OVERDUE_WAITING_PERMISSIONS_THRESHOLD);
     }
+
+    public VkAccountIncidentJdbc(JdbcClient jdbcClient, Duration overdueWaitingPermissionsThreshold) {
+        this.jdbcClient = jdbcClient;
+        this.overdueWaitingPermissionsThreshold =
+                overdueWaitingPermissionsThreshold == null || overdueWaitingPermissionsThreshold.isNegative()
+                        ? DEFAULT_OVERDUE_WAITING_PERMISSIONS_THRESHOLD
+                        : overdueWaitingPermissionsThreshold;
+    }
+
+    public Duration overdueWaitingPermissionsThreshold() {
+        return overdueWaitingPermissionsThreshold;
+    }
+
+    /** Released and cancelled publication counts of one automatic recovery. */
+    public record WaitingPermissionsRecovery(int released, int cancelled) {}
 
     @SuppressWarnings("ArrayRecordComponent")
     public record AccountPublishState(
@@ -260,14 +287,32 @@ public class VkAccountIncidentJdbc {
         return count == null ? 0L : count;
     }
 
-    /** Only explicit confirmation may release overdue work. Never rewrite run_at. */
+    /**
+     * Automatic recovery (reconnect, refresh that restored {@code wall}) releases future work and
+     * work overdue by at most {@link #overdueWaitingPermissionsThreshold}; older waiting work is
+     * cancelled with {@link #OVERDUE_WAITING_PERMISSIONS_CANCELLED}. Explicit confirmation may
+     * release overdue work of any age. Never rewrite run_at. Scoped to one account.
+     */
     @Transactional
     public int resumeWaitingPermissions(UUID accountId, String[] scopes, boolean confirmOverdue) {
+        return recoverWaitingPermissions(accountId, scopes, confirmOverdue).released();
+    }
+
+    @Transactional
+    public WaitingPermissionsRecovery recoverWaitingPermissions(
+            UUID accountId, String[] scopes, boolean confirmOverdue) {
         List<String> granted = scopes == null ? List.of() : java.util.Arrays.asList(scopes);
-        if (!granted.contains("wall")) {
-            return 0;
+        if (accountId == null || !granted.contains("wall")) {
+            return new WaitingPermissionsRecovery(0, 0);
         }
-        List<UUID> postIds = jdbcClient
+        Instant now = Instant.now();
+        Timestamp freshAfter = Timestamp.from(now.minus(overdueWaitingPermissionsThreshold));
+        int cancelled = 0;
+        if (!confirmOverdue) {
+            cancelled =
+                    cancelWaitingPermissions(accountId, "AND p.run_at < :freshAfter", Map.of("freshAfter", freshAfter));
+        }
+        List<ReleasedPublication> released = jdbcClient
                 .sql(
                         """
                         UPDATE publications p
@@ -283,27 +328,105 @@ public class VkAccountIncidentJdbc {
                           AND c.status = 'active' AND c.deleted_at IS NULL
                           AND p.state = 'waiting_permissions'
                           AND p.remote_post_id IS NULL
-                          AND (:confirmed OR p.run_at >= now())
+                          AND (:confirmed OR p.run_at >= :freshAfter)
                           AND (CASE p.error_code
                             WHEN 'missing_scope:photos' THEN :photos
                             WHEN 'missing_scope:video' THEN :video
                             WHEN 'missing_scope:docs' THEN :docs
                             ELSE true END)
-                        RETURNING p.post_id
+                        RETURNING p.post_id, p.run_at
                         """)
                 .param("accountId", accountId)
                 .param("confirmed", confirmOverdue)
+                .param("freshAfter", freshAfter)
                 .param("photos", granted.contains("photos"))
                 .param("video", granted.contains("video"))
                 .param("docs", granted.contains("docs"))
-                .query(UUID.class)
+                .query((rs, rowNum) -> new ReleasedPublication(
+                        rs.getObject("post_id", UUID.class),
+                        rs.getTimestamp("run_at").toInstant()))
                 .list();
-        postIds.stream().distinct().forEach(postId -> PostStatusRefresher.refresh(jdbcClient, postId));
-        if (confirmOverdue && !postIds.isEmpty()) {
+        released.stream()
+                .map(ReleasedPublication::postId)
+                .distinct()
+                .forEach(postId -> PostStatusRefresher.refresh(jdbcClient, postId));
+        boolean releasedOverdue = released.stream().anyMatch(row -> row.runAt().isBefore(now));
+        if ((confirmOverdue || releasedOverdue) && !released.isEmpty()) {
             staggerOverduePublications(accountId);
         }
+        return new WaitingPermissionsRecovery(released.size(), cancelled);
+    }
+
+    /**
+     * Standing rule: publications waiting for permissions must not accumulate. Cancels
+     * {@code waiting_permissions} rows of one account whose scheduled time is more than the
+     * threshold in the past, whether or not the account has recovered. Other accounts are untouched.
+     */
+    @Transactional
+    public int cancelExpiredWaitingPermissions(UUID accountId, Instant now) {
+        if (accountId == null) {
+            return 0;
+        }
+        Instant cutoff = (now == null ? Instant.now() : now).minus(overdueWaitingPermissionsThreshold);
+        return cancelWaitingPermissions(
+                accountId, "AND p.run_at < :freshAfter", Map.of("freshAfter", Timestamp.from(cutoff)));
+    }
+
+    /** Accounts that currently own at least one {@code waiting_permissions} publication older than the threshold. */
+    public List<UUID> accountsWithExpiredWaitingPermissions(Instant now) {
+        Instant cutoff = (now == null ? Instant.now() : now).minus(overdueWaitingPermissionsThreshold);
+        return jdbcClient
+                .sql(
+                        """
+                        SELECT DISTINCT c.social_account_id
+                        FROM publications p
+                        JOIN channels c ON c.id = p.channel_id
+                        WHERE p.state = 'waiting_permissions'
+                          AND p.remote_post_id IS NULL
+                          AND p.run_at < :cutoff
+                          AND c.social_account_id IS NOT NULL
+                        """)
+                .param("cutoff", Timestamp.from(cutoff))
+                .query(UUID.class)
+                .list();
+    }
+
+    /**
+     * Same publication effect as the user cancel/pause path: state {@code cancelled}, locks cleared.
+     * The dispatcher only claims {@code pending}/{@code failed_retryable}, so cancelled rows are never
+     * dispatched. Post status is rolled up afterwards.
+     */
+    private int cancelWaitingPermissions(UUID accountId, String extraCondition, Map<String, ?> params) {
+        var spec = jdbcClient
+                .sql(
+                        """
+                        UPDATE publications p
+                        SET state = 'cancelled',
+                            error_code = :reasonCode,
+                            error_message = :reasonMessage,
+                            next_attempt_at = NULL,
+                            locked_by = NULL,
+                            locked_until = NULL
+                        FROM channels c
+                        WHERE p.channel_id = c.id
+                          AND c.social_account_id = :accountId
+                          AND p.state = 'waiting_permissions'
+                          AND p.remote_post_id IS NULL
+                        """
+                                + extraCondition
+                                + "\nRETURNING p.post_id")
+                .param("accountId", accountId)
+                .param("reasonCode", OVERDUE_WAITING_PERMISSIONS_CANCELLED)
+                .param("reasonMessage", OVERDUE_WAITING_PERMISSIONS_CANCELLED_MESSAGE);
+        for (var entry : params.entrySet()) {
+            spec = spec.param(entry.getKey(), entry.getValue());
+        }
+        List<UUID> postIds = spec.query(UUID.class).list();
+        postIds.stream().distinct().forEach(postId -> PostStatusRefresher.refresh(jdbcClient, postId));
         return postIds.size();
     }
+
+    private record ReleasedPublication(UUID postId, Instant runAt) {}
 
     /**
      * After a reconnect or unpause, overdue pending publications for the account are spaced 10 to 20
