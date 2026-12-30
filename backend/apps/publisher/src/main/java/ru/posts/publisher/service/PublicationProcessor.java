@@ -156,13 +156,13 @@ public class PublicationProcessor {
                     && ("grabber".equals(claim.source()) || "rss".equals(claim.source()))
                     && (claim.remotePostId() == null || claim.remotePostId().isBlank())) {
                 Instant now = Instant.now();
-                Optional<Instant> paused = safeScheduleFuse.rateLimitPauseUntil(claim.channelId(), now);
+                Optional<SafeScheduleFuse.Pause> paused = safeScheduleFuse.activePause(claim.channelId(), now);
                 if (paused.isPresent() && safeScheduleFuse.appliesTo(claim.postId())) {
                     deferLimiter(
                             claim,
-                            Duration.between(now, paused.get()),
-                            "safe_schedule_pause_vk_29",
-                            "VK вернул ошибку 29. Публикация продолжится после паузы.");
+                            Duration.between(now, paused.get().until()),
+                            "safe_schedule_pause_vk_" + paused.get().code(),
+                            "VK вернул ошибку " + paused.get().code() + ". Публикация продолжится после паузы.");
                     return true;
                 }
             }

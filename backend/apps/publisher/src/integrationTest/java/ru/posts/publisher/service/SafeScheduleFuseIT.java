@@ -158,7 +158,9 @@ class SafeScheduleFuseIT {
                     .isBetween(Duration.ofMinutes(20), Duration.ofMinutes(30));
             assertThat(accountReason()).isEqualTo("vk_error_" + code);
             assertThat(accountUntil()).isEqualTo(result.pausedUntil());
-            assertThat(fuse.rateLimitPauseUntil(channel, now)).isEmpty();
+            assertThat(fuse.activePause(channel, now)).contains(new SafeScheduleFuse.Pause(result.pausedUntil(), code));
+            assertThat(fuse.activePause(otherGroup, now)).isPresent();
+            assertThat(fuse.activePause(channel, result.pausedUntil())).isEmpty();
             assertThat(fuse.retryAgeBase(channel, now.minusSeconds(10), now)).isEqualTo(now.minusSeconds(10));
         }
         assertThat(SafeScheduleFuse.isFuseError("6")).isFalse();

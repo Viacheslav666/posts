@@ -105,5 +105,44 @@ class SafeSchedulePauseApiIT {
         assertThat(service.activePause(rule, now).reason()).contains("#9 «Flood control»");
         jdbc.update("UPDATE social_accounts SET publish_pause_reason = 'vk_error_14' WHERE id = ?", account);
         assertThat(service.activePause(rule, now).reason()).contains("#14 «Captcha needed»");
+
+        UUID second = UUID.randomUUID();
+        UUID free = UUID.randomUUID();
+        jdbc.update(
+                "INSERT INTO social_accounts (id,workspace_id,network,external_user_id) VALUES (?,?,'vk',?)",
+                second,
+                workspace,
+                second.toString());
+        jdbc.update(
+                "INSERT INTO channels (id,workspace_id,social_account_id,network,external_id,type,title,status) VALUES (?,?,?,'vk',?,'group','Free','active')",
+                free,
+                workspace,
+                second,
+                free.toString());
+        var item = new ru.posts.persistence.entity.GrabberItemEntity();
+        item.setWorkspaceId(workspace);
+        item.setId(UUID.randomUUID());
+        item.setContentHash("sample");
+        var blocked = target(channel, account);
+        var available = target(free, second);
+        rule.setTargetChannelIds(java.util.List.of(channel, free));
+        var choice = service.plan(rule, item, java.util.List.of(blocked, available), now);
+        assertThat(choice.groupId()).isEqualTo(free);
+        assertThat(choice.at()).isBefore(until);
+        var tx = new org.springframework.transaction.support.TransactionTemplate(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(jdbc.getDataSource()));
+        tx.executeWithoutResult(status -> {
+            var slot = service.reserve(rule, item, available, now.plusSeconds(90));
+            assertThat(slot.at()).isAfterOrEqualTo(now.plusSeconds(90)).isBefore(until);
+            assertThat(service.reserve(rule, item, blocked, now).at()).isAfterOrEqualTo(until);
+        });
+    }
+
+    private static ru.posts.persistence.entity.ChannelEntity target(UUID id, UUID account) {
+        var c = new ru.posts.persistence.entity.ChannelEntity();
+        c.setId(id);
+        c.setSocialAccountId(account);
+        c.setStatus("active");
+        return c;
     }
 }

@@ -42,23 +42,29 @@ public class SafeScheduleFuse {
         return Duration.ofMinutes(20).plusSeconds(ThreadLocalRandom.current().nextInt(10 * 60 + 1));
     }
 
-    /** Active 24-hour pause of the channel's account, if error 29 paused it. */
+    public record Pause(Instant until, String code) {}
+
     public Optional<Instant> rateLimitPauseUntil(UUID channelId, Instant now) {
+        return activePause(channelId, now).map(Pause::until);
+    }
+
+    public Optional<Pause> activePause(UUID channelId, Instant now) {
         if (channelId == null) {
             return Optional.empty();
         }
-        List<Instant> rows = jdbc.sql(
+        List<Pause> rows = jdbc.sql(
                         """
-                        SELECT a.publish_paused_until
+                        SELECT a.publish_paused_until, a.publish_pause_reason
                         FROM channels c
                         JOIN social_accounts a ON a.id = c.social_account_id
                         WHERE c.id = :id
-                          AND a.publish_pause_reason = 'vk_error_29'
+                          AND a.publish_pause_reason IN ('vk_error_9','vk_error_14','vk_error_29')
                           AND a.publish_paused_until > :now
                         """)
                 .param("id", channelId)
                 .param("now", Timestamp.from(now))
-                .query((rs, n) -> rs.getTimestamp(1).toInstant())
+                .query((rs, n) -> new Pause(
+                        rs.getTimestamp(1).toInstant(), rs.getString(2).substring("vk_error_".length())))
                 .list();
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
     }

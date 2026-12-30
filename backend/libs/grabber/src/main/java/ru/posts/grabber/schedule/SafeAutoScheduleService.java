@@ -61,26 +61,53 @@ public class SafeAutoScheduleService {
         if (candidates == null || candidates.isEmpty()) {
             return null;
         }
+        Map<UUID, List<ChannelEntity>> accounts = new java.util.LinkedHashMap<>();
+        for (ChannelEntity channel : candidates) {
+            if (channel.getSocialAccountId() != null) {
+                accounts.computeIfAbsent(channel.getSocialAccountId(), ignored -> new ArrayList<>())
+                        .add(channel);
+            }
+        }
+        Plan best = null;
+        for (List<ChannelEntity> group : accounts.values()) {
+            Plan candidate = planAccount(rule, item, group, now);
+            if (candidate != null && (best == null || candidate.at().isBefore(best.at()))) best = candidate;
+        }
+        return best;
+    }
+
+    // Invoked after media preparation, in the same transaction that inserts the publication.
+    @org.springframework.transaction.annotation.Transactional(
+            propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public Plan reserve(AutomationRuleEntity rule, GrabberItemEntity item, ChannelEntity channel, Instant earliest) {
+        UUID account = channel.getSocialAccountId();
+        if (account == null) return null;
+        var locked = jdbc.sql(
+                        """
+                SELECT a.id FROM social_accounts a JOIN channels c ON c.social_account_id = a.id
+                WHERE c.id = :channel AND a.id = :account AND c.workspace_id = :workspace
+                  AND c.status = 'active' AND c.deleted_at IS NULL FOR UPDATE OF a
+                """)
+                .param("channel", channel.getId())
+                .param("account", account)
+                .param("workspace", rule.getWorkspaceId())
+                .query(UUID.class)
+                .optional();
+        if (locked.isEmpty()) return null;
+        return planAccount(rule, item, List.of(channel), earliest);
+    }
+
+    private Plan planAccount(
+            AutomationRuleEntity rule, GrabberItemEntity item, List<ChannelEntity> candidates, Instant now) {
         Map<String, Object> config = rule.getConfig();
         ZoneId zone = GrabberDailyWindow.zone(config);
 
-        // Account scope: social accounts of the candidate groups. Groups without an account fall
-        // back to the rule itself.
-        Set<UUID> accountIds = new HashSet<>();
-        for (ChannelEntity c : candidates) {
-            if (c.getSocialAccountId() != null) {
-                accountIds.add(c.getSocialAccountId());
-            }
-        }
-        List<UUID> scopeChannels = accountIds.isEmpty()
-                ? rule.getTargetChannelIds()
-                : jdbc.sql("select id from channels where social_account_id in (:accounts)")
-                        .param("accounts", accountIds)
-                        .query(UUID.class)
-                        .list();
-        if (scopeChannels.isEmpty()) {
-            scopeChannels = candidates.stream().map(ChannelEntity::getId).toList();
-        }
+        UUID account = candidates.getFirst().getSocialAccountId();
+        List<UUID> scopeChannels = jdbc.sql("select id from channels where social_account_id = :account")
+                .param("account", account)
+                .query(UUID.class)
+                .list();
+        if (scopeChannels.isEmpty()) return null;
 
         Set<UUID> claimedByOthers = new HashSet<>(jdbc.sql("select target_channel_id from grabber_item_targets"
                         + " where workspace_id = :ws and content_hash = :hash and item_id <> :item")
@@ -115,15 +142,26 @@ public class SafeAutoScheduleService {
         Map<LocalDate, Integer> dayLoads = new HashMap<>();
         Map<UUID, Map<LocalDate, Integer>> groupDayLoads = new HashMap<>();
         Instant[] lastSlot = new Instant[1];
-        jdbc.sql("select p.channel_id, coalesce(p.published_at, p.next_attempt_at, p.run_at) as at"
-                        + " from publications p join posts po on po.id = p.post_id"
-                        + " where p.channel_id in (:channels) and po.source_type in ('grabber', 'rss')"
-                        + " and p.state in " + ACTIVE_STATES
-                        + " and coalesce(p.published_at, p.next_attempt_at, p.run_at) >= :from")
+        jdbc.sql(
+                        """
+                        SELECT channel_id, slot_at FROM (
+                            SELECT p.channel_id, greatest(
+                                coalesce(p.published_at, p.next_attempt_at, p.run_at),
+                                CASE WHEN v.options->>'vkPublishDate' ~ '^[0-9]{1,11}$'
+                                     THEN to_timestamp((v.options->>'vkPublishDate')::bigint) END
+                            ) AS slot_at
+                            FROM publications p
+                            JOIN posts po ON po.id = p.post_id
+                            LEFT JOIN post_variants v ON v.id = p.variant_id
+                            WHERE p.channel_id IN (:channels) AND po.source_type IN ('grabber', 'rss')
+                              AND p.state IN %s
+                        ) history WHERE slot_at >= :from
+                        """
+                                .formatted(ACTIVE_STATES))
                 .param("channels", scopeChannels)
                 .param("from", Timestamp.from(lookback))
                 .query((rs, n) -> {
-                    Instant at = rs.getTimestamp("at").toInstant();
+                    Instant at = rs.getTimestamp("slot_at").toInstant();
                     UUID channel = rs.getObject("channel_id", UUID.class);
                     LocalDate day = at.atZone(zone).toLocalDate();
                     dayLoads.merge(day, 1, Integer::sum);
@@ -137,17 +175,12 @@ public class SafeAutoScheduleService {
                 })
                 .list();
 
-        Instant pausedUntil = null;
-        if (!accountIds.isEmpty()) {
-            List<Timestamp> pauses = jdbc.sql(
-                            "select max(publish_paused_until) as p from social_accounts where id in (:accounts)")
-                    .param("accounts", accountIds)
-                    .query((rs, n) -> rs.getTimestamp("p"))
-                    .list();
-            if (!pauses.isEmpty() && pauses.getFirst() != null) {
-                pausedUntil = pauses.getFirst().toInstant();
-            }
-        }
+        Instant pausedUntil = jdbc.sql(
+                        "select publish_paused_until from social_accounts where id = :account and publish_paused_until is not null")
+                .param("account", account)
+                .query((rs, n) -> rs.getTimestamp(1).toInstant())
+                .optional()
+                .orElse(null);
 
         SafeAutoSchedulePlanner.AccountState state =
                 new SafeAutoSchedulePlanner.AccountState(lastSlot[0], pausedUntil, dayLoads, groupDayLoads);

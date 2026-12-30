@@ -25572,7 +25572,8 @@ components:
         safeSchedulePausedUntil:
           type: string
           format: date-time
-          description: "When set and in the future, safe auto-scheduling of this rule is paused"
+          description: "When set and in the future, safe auto-scheduling of this rule\
+            \ is paused"
         status:
           type: string
           enum:
