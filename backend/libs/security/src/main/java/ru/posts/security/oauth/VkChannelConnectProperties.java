@@ -56,8 +56,9 @@ public class VkChannelConnectProperties {
     }
 
     /**
-     * Channel scopes sent on connect and on VK ID refresh. Blank means the historical default:
-     * {@code groups wall} in VK ID mode and {@code groups wall offline} otherwise. Extra rights
+     * Channel scopes sent on connect and on VK ID refresh. Blank means the default:
+     * {@code groups wall photos video docs} in VK ID mode and {@code groups wall photos video docs offline}
+     * otherwise. Extra rights
      * such as {@code friends} or {@code offline} in VK ID mode are dropped.
      */
     public String vkScopes() {

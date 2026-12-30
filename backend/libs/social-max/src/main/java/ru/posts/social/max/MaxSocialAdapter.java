@@ -135,6 +135,11 @@ public class MaxSocialAdapter implements SocialAdapter {
         if (asset == null) {
             throw new SocialApiException(ErrorClass.PERMANENT, "Max uploadMedia requires asset");
         }
+        if (!asset.hasContentBytes()) {
+            throw new SocialApiException(
+                    ErrorClass.PERMANENT, "media_object_missing: Max upload requires content bytes");
+        }
+        byte[] bytes = asset.contentBytes();
         String type = maxUploadType(asset.kind(), asset.mime());
         String auth = token(ctx);
         try {
@@ -156,9 +161,6 @@ public class MaxSocialAdapter implements SocialAdapter {
                 throw new SocialApiException(ErrorClass.RETRYABLE, "Max uploads missing url");
             }
 
-            byte[] bytes = asset.hasContentBytes()
-                    ? asset.contentBytes()
-                    : new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xD9};
             MultipartBodyBuilder multipart = new MultipartBodyBuilder();
             multipart.part("data", new NamedByteArrayResource(bytes, fileName(asset, type)));
 

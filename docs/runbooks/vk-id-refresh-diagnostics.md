@@ -9,7 +9,7 @@
 | Переменная | Назначение |
 |---|---|
 | `POSTS_VK_REFRESH_STRATEGY` | `LEGACY` (по умолчанию, шлёт `scope`), `NO_SCOPE` (только диагностика), `SDK_COMPATIBLE` (query как у SDK и явный `scope`) |
-| `POSTS_CHANNELS_VK_SCOPES` | При подключении групп через VK ID по умолчанию `groups wall photos video docs`. Непустая настройка задаёт свой список |
+| `POSTS_CHANNELS_VK_SCOPES` | По умолчанию `groups wall photos video docs` при подключении групп через VK ID и как запасной набор при обновлении токена. В старом VK OAuth дополнительно добавляется `offline`. Непустая настройка задаёт свой список |
 | `POSTS_CHANNELS_VK_REDIRECT_URI` | Запасной `redirect_uri`, если в БД у старой записи пусто |
 | `POSTS_VK_DIAG_TEST_ACCOUNT` | Обязательно `true` |
 | `POSTS_VK_DIAG_ALLOW_LIVE` | `true` только для тестового аккаунта на `id.vk.ru` |

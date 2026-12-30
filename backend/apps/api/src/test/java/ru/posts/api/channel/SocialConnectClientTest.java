@@ -136,7 +136,7 @@ class SocialConnectClientTest {
 
         String url = emulatorClient.buildVkAuthorizeUrl("state-1", "challenge", "https://socialposts.ru/cb");
 
-        assertThat(url).contains("scope=groups+wall+offline");
+        assertThat(url).contains("scope=groups+wall+photos+video+docs+offline");
         assertThat(url).contains("state=state-1");
         assertThat(url).contains("code_challenge=challenge");
         assertThat(url).contains("code_challenge_method=S256");

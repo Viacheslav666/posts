@@ -95,6 +95,8 @@ posts:
     max:
       base-url: ${POSTS_SOCIAL_MAX_BASE_URL:${POSTS_SOCIAL_EMULATOR_URL:http://localhost:8090}}
       read-timeout: 15s
+  media:
+    require-storage: ${POSTS_MEDIA_REQUIRE_STORAGE:false}
   s3:
     enabled: ${POSTS_S3_ENABLED:false}
     endpoint: ${POSTS_S3_ENDPOINT:http://localhost:9000}

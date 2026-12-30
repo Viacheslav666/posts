@@ -22,8 +22,16 @@ class VkChannelScopesTest {
     }
 
     @Test
-    void blankKeepsHistoricalDefaults() {
-        assertThat(VkChannelScopes.resolve("  ", true)).isEqualTo("groups wall");
-        assertThat(VkChannelScopes.resolve(null, false)).isEqualTo("groups wall offline");
+    void blankUsesPublishingMediaDefaults() {
+        for (String value : new String[] {null, "", "  ", ",", "friends"}) {
+            assertThat(VkChannelScopes.resolve(value, true)).isEqualTo("groups wall photos video docs");
+            assertThat(VkChannelScopes.resolve(value, false)).isEqualTo("groups wall photos video docs offline");
+        }
+    }
+
+    @Test
+    void configuredScopesOverrideDefaults() {
+        assertThat(VkChannelScopes.resolve("groups wall", true)).isEqualTo("groups wall");
+        assertThat(VkChannelScopes.resolve("groups,wall,offline", false)).isEqualTo("groups wall offline");
     }
 }

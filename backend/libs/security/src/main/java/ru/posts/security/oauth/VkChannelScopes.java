@@ -46,13 +46,13 @@ public final class VkChannelScopes {
 
     /**
      * Scopes sent on the channel authorize URL and stored as {@code requested_scopes}. Blank input
-     * keeps the historical default: {@code groups wall} in VK ID mode, {@code groups wall offline}
-     * otherwise.
+     * uses the default: {@code groups wall photos video docs} in VK ID mode, plus {@code offline}
+     * in legacy OAuth mode.
      */
     public static String resolve(String configured, boolean vkIdMode) {
         String[] parsed = parse(configured);
         if (parsed.length == 0) {
-            return vkIdMode ? "groups wall" : "groups wall offline";
+            return defaultScopes(vkIdMode);
         }
         List<String> kept = new ArrayList<>();
         for (String scope : parsed) {
@@ -62,9 +62,13 @@ public final class VkChannelScopes {
             kept.add(scope);
         }
         if (kept.isEmpty()) {
-            return vkIdMode ? "groups wall" : "groups wall offline";
+            return defaultScopes(vkIdMode);
         }
         return String.join(" ", kept);
+    }
+
+    private static String defaultScopes(boolean vkIdMode) {
+        return vkIdMode ? PUBLISHING_MEDIA : PUBLISHING_MEDIA + " offline";
     }
 
     public static boolean drop(String scope, boolean vkIdMode) {

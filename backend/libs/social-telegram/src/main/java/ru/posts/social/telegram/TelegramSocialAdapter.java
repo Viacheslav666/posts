@@ -148,6 +148,7 @@ public class TelegramSocialAdapter implements SocialAdapter {
         if (asset == null) {
             throw new SocialApiException(ErrorClass.PERMANENT, "Telegram uploadMedia requires asset");
         }
+        byte[] bytes = requireContent(asset);
         String token = resolveToken(ctx);
         String chatId = ctx.externalId();
         String kind = normalizeKind(asset.kind(), asset.mime());
@@ -171,9 +172,6 @@ public class TelegramSocialAdapter implements SocialAdapter {
             if (ctx.messageThreadId() != null && !ctx.messageThreadId().isBlank()) {
                 multipart.part("message_thread_id", ctx.messageThreadId());
             }
-            byte[] bytes = asset.hasContentBytes()
-                    ? asset.contentBytes()
-                    : new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xD9};
             multipart.part(field, new NamedByteArrayResource(bytes, assetFileName(asset, kind)));
 
             JsonNode body = restClient
@@ -689,11 +687,17 @@ public class TelegramSocialAdapter implements SocialAdapter {
 
         static MediaItem bytes(MediaAssetRef asset) {
             String kind = normalizeKind(asset.kind(), asset.mime());
-            byte[] content = asset.hasContentBytes()
-                    ? asset.contentBytes()
-                    : new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xD9};
+            byte[] content = requireContent(asset);
             return new MediaItem(asset.id(), kind, null, content, assetFileName(asset, kind));
         }
+    }
+
+    private static byte[] requireContent(MediaAssetRef asset) {
+        if (asset == null || !asset.hasContentBytes()) {
+            throw new SocialApiException(
+                    ErrorClass.PERMANENT, "media_object_missing: Telegram upload requires content bytes");
+        }
+        return asset.contentBytes();
     }
 
     private static final class NamedByteArrayResource extends ByteArrayResource {
