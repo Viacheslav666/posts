@@ -278,7 +278,16 @@ public class VkIdUserTokenRefresher {
                 saved.getTokenVersion(),
                 outcome.scenario(),
                 strategy.name());
-        if (returnedScopes != null) {
+        if (!saved.isScopesConfirmed()) {
+            String kind = returnedScopes == null ? "absent" : returnedScopes.length == 0 ? "empty" : "narrowed";
+            log.warn(
+                    "vk.token.scopes.unconfirmed socialAccountId={} tokenVersion={} kind={} paused={}",
+                    saved.getId(),
+                    saved.getTokenVersion(),
+                    kind,
+                    saved.isPublishingPaused());
+            metrics.recordUnconfirmed(kind);
+        } else {
             log.info(
                     "vk.token.scopes.changed socialAccountId={} lost={} restored={} connectionState={}",
                     saved.getId(),
@@ -404,15 +413,22 @@ public class VkIdUserTokenRefresher {
         if (("A_RESTORED".equals(outcome.scenario()) || "A".equals(outcome.scenario()))
                 && VkScopeLedger.hasScope(account.getScopes(), VkScopeLedger.WALL)
                 && (wasPaused || outcome.restoredScopes().length > 0 || account.getScopeIncidentKey() != null)) {
+            int resumed = 0;
             if (incidents != null) {
                 incidents.restoreChannelsAfterWall(account.getId());
-                incidents.resumeWaitingPermissions(account.getId(), account.getScopes(), false);
+                resumed = incidents.resumeWaitingPermissions(account.getId(), account.getScopes(), false);
                 incidents.clearIncidentNotification(account.getId());
             }
             account.setScopeIncidentKey(null);
             accounts.save(account);
             log.info("vk.token.scopes.restored socialAccountId={}", account.getId());
-            log.info("vk.account.publishing.resumed socialAccountId={}", account.getId());
+            if (resumed > 0)
+                log.info("vk.account.publishing.resumed socialAccountId={} resumed={}", account.getId(), resumed);
+            else if (incidents != null)
+                log.info(
+                        "vk.account.publishing.no_resume socialAccountId={} overdue={}",
+                        account.getId(),
+                        incidents.countOverdueWaitingPermissions(account.getId(), Instant.now()));
         }
     }
 

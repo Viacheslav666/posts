@@ -100,6 +100,10 @@ public final class VkTokenMetrics {
                 .increment();
     }
 
+    void recordUnconfirmed(String kind) {
+        registry().counter("vk.refresh.unconfirmed", "kind", kind).increment();
+    }
+
     public void recordScopeLoss(String scope) {
         Counter.builder(SCOPE_LOSS_TOTAL)
                 .description("VK ID scopes lost after a token refresh")
