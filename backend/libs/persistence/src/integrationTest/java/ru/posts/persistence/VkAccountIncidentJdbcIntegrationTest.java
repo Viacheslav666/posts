@@ -33,6 +33,32 @@ class VkAccountIncidentJdbcIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
+    void auditKeepsAbsentEmptyAndPersonalOnlyDistinct() {
+        UUID account = seedAccountWithChannel();
+        UUID workspace =
+                jdbcTemplate.queryForObject("SELECT workspace_id FROM social_accounts WHERE id=?", UUID.class, account);
+        for (String[] returned : new String[][] {null, {}, {"vkid.personal_info"}}) {
+            incidents.recordRefresh(
+                    workspace,
+                    account,
+                    1,
+                    2,
+                    "groups wall",
+                    returned,
+                    new String[] {"wall"},
+                    new String[0],
+                    "B",
+                    false,
+                    true);
+        }
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT diff->>'returned' FROM audit_log WHERE entity_id=? AND diff->>'lastKnown'='wall'",
+                        String.class,
+                        account))
+                .containsExactlyInAnyOrder(null, "", "vkid.personal_info");
+    }
+
+    @Test
     void onlyCurrentGrantCanPauseWithoutRewritingGroupMembership() {
         UUID accountId = seedAccountWithChannel();
         UUID channelId = channelId(accountId);

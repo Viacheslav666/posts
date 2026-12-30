@@ -323,7 +323,20 @@ class VkPermissionGuardScenariosTest {
         SocialAccountEntity fresh = refresher.ensureFresh(accountId);
         assertThat(fresh.isPublishingPaused()).isTrue();
         assertThat(fresh.isScopesConfirmed()).isFalse();
-        org.mockito.Mockito.verifyNoInteractions(incidents);
+        org.mockito.Mockito.verify(incidents)
+                .recordRefresh(
+                        org.mockito.Mockito.eq(account.getWorkspaceId()),
+                        org.mockito.Mockito.eq(accountId),
+                        org.mockito.Mockito.eq(fresh.getTokenVersion() - 1),
+                        org.mockito.Mockito.eq(fresh.getTokenVersion()),
+                        any(),
+                        org.mockito.Mockito.eq(new String[] {"vkid.personal_info"}),
+                        any(),
+                        any(),
+                        any(),
+                        org.mockito.Mockito.eq(false),
+                        org.mockito.Mockito.eq(true));
+        org.mockito.Mockito.verifyNoMoreInteractions(incidents);
     }
 
     @Test

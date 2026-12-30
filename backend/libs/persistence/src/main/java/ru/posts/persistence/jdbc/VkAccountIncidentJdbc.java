@@ -47,6 +47,45 @@ public class VkAccountIncidentJdbc {
             boolean refreshUncertain,
             int tokenVersion) {}
 
+    /** Keep raw grant observations distinct from the last usable publishing scopes. */
+    public void recordRefresh(
+            UUID workspace,
+            UUID account,
+            int versionBefore,
+            int versionAfter,
+            String requested,
+            String[] returned,
+            String[] known,
+            String[] lost,
+            String outcome,
+            boolean confirmed,
+            boolean paused) {
+        jdbcClient
+                .sql(
+                        """
+            INSERT INTO audit_log(id,workspace_id,action,entity,entity_id,diff)
+            VALUES (:id,:workspace,'vk.token.refresh','social_account',:account,
+                jsonb_build_object('versionBefore',CAST(:before AS integer),'versionAfter',CAST(:after AS integer),
+                    'requested',CAST(:requested AS text),'scopePresent',CAST(:present AS boolean),
+                    'returned',CAST(:returned AS text),'lastKnown',CAST(:known AS text),'lost',CAST(:lost AS text),
+                    'outcome',CAST(:outcome AS text),'confirmed',CAST(:confirmed AS boolean),'paused',CAST(:paused AS boolean)))
+            """)
+                .param("id", UUID.randomUUID())
+                .param("workspace", workspace)
+                .param("account", account)
+                .param("before", versionBefore)
+                .param("after", versionAfter)
+                .param("requested", requested, java.sql.Types.VARCHAR)
+                .param("present", returned != null)
+                .param("returned", returned == null ? null : String.join(" ", returned), java.sql.Types.VARCHAR)
+                .param("known", known == null ? "" : String.join(" ", known))
+                .param("lost", lost == null ? "" : String.join(" ", lost))
+                .param("outcome", outcome)
+                .param("confirmed", confirmed)
+                .param("paused", paused)
+                .update();
+    }
+
     public AccountPublishState load(UUID accountId) {
         if (accountId == null) {
             return null;

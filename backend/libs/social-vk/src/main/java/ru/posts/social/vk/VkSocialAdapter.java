@@ -1502,6 +1502,57 @@ public class VkSocialAdapter implements SocialAdapter {
         return keys.toString();
     }
 
+    /** A read-only observation. Even ALLOWED does not prove wall.post or attachment access. */
+    public enum GroupPostAccess {
+        ALLOWED,
+        DENIED,
+        AUTH_REJECTED,
+        UNKNOWN
+    }
+
+    public GroupPostAccess inspectGroupAccess(ChannelContext ctx) {
+        if (ctx == null
+                || ctx.accessToken() == null
+                || ctx.accessToken().isBlank()
+                || ctx.externalId() == null
+                || !ctx.externalId().matches("-[1-9][0-9]*")) return GroupPostAccess.UNKNOWN;
+        String group = ctx.externalId().substring(1);
+        String method = "groups.getById";
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("group_id", group);
+        form.add("fields", "can_post");
+        form.add("access_token", ctx.accessToken());
+        form.add("v", apiVersion);
+        try {
+            acquire(ctx, method);
+            JsonNode body = restClient
+                    .post()
+                    .uri("/method/groups.getById")
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body(form)
+                    .retrieve()
+                    .body(JsonNode.class);
+            if (body == null) return GroupPostAccess.UNKNOWN;
+            assertNoVkError(body, method, ctx);
+            JsonNode groups = body.path("response");
+            if (groups.isObject()) groups = groups.path("groups");
+            if (!groups.isArray()
+                    || groups.size() != 1
+                    || !group.equals(groups.get(0).path("id").asText())) return GroupPostAccess.UNKNOWN;
+            JsonNode value = groups.get(0).path("can_post");
+            if (!value.isIntegralNumber()) return GroupPostAccess.UNKNOWN;
+            return switch (value.asText()) {
+                case "1" -> GroupPostAccess.ALLOWED;
+                case "0" -> GroupPostAccess.DENIED;
+                default -> GroupPostAccess.UNKNOWN;
+            };
+        } catch (SocialApiException e) {
+            return "5".equals(e.providerCode().orElse(null)) ? GroupPostAccess.AUTH_REJECTED : GroupPostAccess.UNKNOWN;
+        } catch (org.springframework.web.client.RestClientException e) {
+            return GroupPostAccess.UNKNOWN;
+        }
+    }
+
     private void rejectUnpostable(ChannelContext ctx, String method) {
         String required = VkErrorPolicy.requiredScope(method);
         if (ctx != null
@@ -1526,9 +1577,30 @@ public class VkSocialAdapter implements SocialAdapter {
                         ctx.accessToken(), ctx.externalId(), ctx.channelType(), ctx.channelStatus())) {
             return;
         }
-        String message = VkWallPostGate.profileTypeErrorMessage(ctx.externalId(), ctx.channelType());
-        VkFailureLog.warn(log, method, VkWallPostGate.PROFILE_TYPE_ERROR, message);
-        throw new SocialApiException(ErrorClass.AUTH, message, null, null, null, VkWallPostGate.PROFILE_TYPE_ERROR);
+        if (VkWallPostGate.cannotPost(ctx.accessToken(), ctx.externalId(), ctx.channelType())) {
+            throw new SocialApiException(
+                    ErrorClass.PERMANENT,
+                    VkWallPostGate.BLOCK_MESSAGE,
+                    null,
+                    null,
+                    null,
+                    null,
+                    method,
+                    null,
+                    "vk_profile_unsupported",
+                    ctx.tokenVersion());
+        }
+        throw new SocialApiException(
+                ErrorClass.PERMISSION,
+                "VK group access needs verification",
+                null,
+                null,
+                null,
+                null,
+                method,
+                null,
+                "vk_channel_blocked",
+                ctx.tokenVersion());
     }
 
     private void assertNoVkErrorForClips(JsonNode body) {

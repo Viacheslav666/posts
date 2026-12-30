@@ -9,6 +9,17 @@ import org.springframework.data.repository.query.Param;
 import ru.posts.persistence.entity.ChannelEntity;
 
 public interface ChannelRepository extends JpaRepository<ChannelEntity, UUID> {
+    @Query(
+            value =
+                    """
+            SELECT c.id FROM channels c JOIN social_accounts a ON a.id=c.social_account_id AND a.workspace_id=c.workspace_id
+            WHERE c.workspace_id=:workspace AND c.id IN (:ids) AND c.network='vk'
+              AND c.deleted_at IS NULL AND c.status IN ('active','reauth_required')
+              AND (a.publishing_paused OR a.refresh_uncertain OR a.connection_state='REAUTH_REQUIRED')
+            """,
+            nativeQuery = true)
+    List<UUID> pausedVkTargets(@Param("workspace") UUID workspace, @Param("ids") List<UUID> ids);
+
     List<ChannelEntity> findByWorkspaceIdAndDeletedAtIsNull(UUID workspaceId);
 
     Optional<ChannelEntity> findByWorkspaceIdAndNetworkAndExternalId(

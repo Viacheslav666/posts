@@ -8,6 +8,13 @@ import ru.posts.social.api.ErrorClass;
 import ru.posts.social.api.SocialApiException;
 
 class PublicationProcessorLimiterTest {
+    @org.junit.jupiter.api.Test
+    void authProbeIsScopedToVkCodeFive() {
+        assertThat(PublicationProcessor.isUnconfirmedVkAuth("vk", "5")).isTrue();
+        assertThat(PublicationProcessor.isUnconfirmedVkAuth("tg", "5")).isFalse();
+        assertThat(PublicationProcessor.isUnconfirmedVkAuth("vk", "15")).isFalse();
+        assertThat(PublicationProcessor.isUnconfirmedVkAuth("vk", null)).isFalse();
+    }
 
     @Test
     void localLimiterRefusalIsRecognized() {

@@ -67,6 +67,29 @@ class VkSocialAdapterWireMockTest {
     }
 
     @Test
+    void diagnosticsReadOnlyAndBoundToTheRequestedGroup() {
+        for (var item : java.util.Map.of(
+                        "{\"id\":100,\"can_post\":1}", VkSocialAdapter.GroupPostAccess.ALLOWED,
+                        "{\"id\":100,\"can_post\":0}", VkSocialAdapter.GroupPostAccess.DENIED,
+                        "{\"id\":100}", VkSocialAdapter.GroupPostAccess.UNKNOWN,
+                        "{\"id\":99,\"can_post\":1}", VkSocialAdapter.GroupPostAccess.UNKNOWN)
+                .entrySet()) {
+            wireMock.stubFor(
+                    com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/method/groups.getById"))
+                            .willReturn(aResponse()
+                                    .withHeader("Content-Type", "application/json")
+                                    .withBody("{\"response\":{\"groups\":[" + item.getKey() + "]}}")));
+            assertThat(adapter.inspectGroupAccess(ctx)).isEqualTo(item.getValue());
+        }
+        wireMock.verify(
+                exactly(4),
+                postRequestedFor(urlPathEqualTo("/method/groups.getById"))
+                        .withRequestBody(containing("fields=can_post"))
+                        .withRequestBody(containing("group_id=100")));
+        wireMock.verify(exactly(0), postRequestedFor(urlPathEqualTo("/method/wall.post")));
+    }
+
+    @Test
     void personalProfileDoesNotSendFromGroup() {
         wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlPathEqualTo("/method/wall.post"))
                 .willReturn(aResponse()
@@ -130,8 +153,9 @@ class VkSocialAdapterWireMockTest {
                 .isInstanceOf(SocialApiException.class)
                 .satisfies(ex -> {
                     SocialApiException api = (SocialApiException) ex;
-                    assertThat(api.errorClass()).isEqualTo(ErrorClass.AUTH);
-                    assertThat(api.providerCode()).contains("1051");
+                    assertThat(api.errorClass()).isEqualTo(ErrorClass.PERMANENT);
+                    assertThat(api.providerCode()).isEmpty();
+                    assertThat(api.reasonCode()).contains("vk_profile_unsupported");
                     assertThat(api.getMessage()).isEqualTo(VkWallPostGate.BLOCK_MESSAGE);
                 });
         wireMock.verify(exactly(0), postRequestedFor(urlPathEqualTo("/method/wall.post")));
