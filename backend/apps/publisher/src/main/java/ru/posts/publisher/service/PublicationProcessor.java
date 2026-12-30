@@ -78,6 +78,9 @@ public class PublicationProcessor {
     private final VkAccountPublishLimiter vkAccountPublishLimiter;
     private final VkAccountIncidentJdbc accountIncidents;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private SafeScheduleFuse safeScheduleFuse;
+
     public PublicationProcessor(
             PublicationLifecycleJdbc lifecycleJdbc,
             OutboxJdbc outboxJdbc,
@@ -147,6 +150,22 @@ public class PublicationProcessor {
         ChannelContext attemptedContext = null;
         PostVariantContent content = toContent(claim);
         try {
+            // Publications already dispatched to the queue are not shifted when the fuse trips.
+            if (safeScheduleFuse != null
+                    && "vk".equals(claim.network())
+                    && ("grabber".equals(claim.source()) || "rss".equals(claim.source()))
+                    && (claim.remotePostId() == null || claim.remotePostId().isBlank())) {
+                Instant now = Instant.now();
+                Optional<SafeScheduleFuse.Pause> paused = safeScheduleFuse.activePause(claim.channelId(), now);
+                if (paused.isPresent() && safeScheduleFuse.appliesTo(claim.postId())) {
+                    deferLimiter(
+                            claim,
+                            Duration.between(now, paused.get().until()),
+                            "safe_schedule_pause_vk_" + paused.get().code(),
+                            "VK вернул ошибку " + paused.get().code() + ". Публикация продолжится после паузы.");
+                    return true;
+                }
+            }
             // ORD fail-closed (and any other gate) must go through handleFailure — otherwise the
             // publication stays stuck in in_progress and never becomes failed_permanent.
             for (PrePublishHook hook : prePublishHooks) {
@@ -481,6 +500,17 @@ public class PublicationProcessor {
                 failureMetaJson(providerMethod, providerCode, providerSubcode, message, errorCode, tokenVersion);
         String attemptExcerpt = failureMeta != null ? failureMeta : excerpt(message);
 
+        if (safeScheduleFuse != null
+                && "vk".equals(claim.network())
+                && SafeScheduleFuse.isFuseError(providerCode)
+                && safeScheduleFuse.appliesTo(claim.postId())) {
+            String fuseCode = providerCode;
+            transactionTemplate.executeWithoutResult(status ->
+                    safeScheduleFuse.trip(claim.id(), claim.runAt(), claim.channelId(), fuseCode, Instant.now()));
+            metrics.recordFailure(claim.network(), "safe_schedule_pause");
+            return true;
+        }
+
         if (errorClass == ErrorClass.AUTH
                 || errorClass == ErrorClass.PERMANENT
                 || errorClass == ErrorClass.PERMISSION) {
@@ -575,8 +605,17 @@ public class PublicationProcessor {
 
         Instant now = Instant.now();
         Duration retryAfter = social == null ? null : social.retryAfter().orElse(null);
+        Instant ageBase = claim.runAt();
+        if (safeScheduleFuse != null
+                && "vk".equals(claim.network())
+                && claim.attempts() < properties.maxAttempts()
+                && PublicationBackoff.exhausted(
+                        claim.attempts(), ageBase, now, properties.maxAttempts(), properties.maxAgeAfterRunAt())
+                && safeScheduleFuse.appliesTo(claim.postId())) {
+            ageBase = safeScheduleFuse.retryAgeBase(claim.channelId(), claim.runAt(), now);
+        }
         if (PublicationBackoff.exhausted(
-                claim.attempts(), claim.runAt(), now, properties.maxAttempts(), properties.maxAgeAfterRunAt())) {
+                claim.attempts(), ageBase, now, properties.maxAttempts(), properties.maxAgeAfterRunAt())) {
             transactionTemplate.executeWithoutResult(status -> {
                 String exhaustedHuman =
                         PublicationFailedEvent.russianMessage(claim.network(), "attempts_exhausted", message);

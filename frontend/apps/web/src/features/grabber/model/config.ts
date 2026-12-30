@@ -191,6 +191,7 @@ export function buildGrabberConfig(values: GrabberRuleFormValues): GrabberConfig
       hours_to: values.hoursTo,
       group_stagger_min_minutes: values.groupStaggerMinMinutes,
       group_stagger_max_minutes: values.groupStaggerMaxMinutes,
+      safe_auto_schedule: values.safeAutoSchedule,
     } as unknown as GrabberConfig['schedule'],
     firstComment: {
       enabled: values.firstCommentEnabled,
@@ -312,6 +313,7 @@ export function formValuesFromRule(rule: GrabberRule): GrabberRuleFormValues {
     hoursTo: asNumber(schedule.hours_to, 24),
     groupStaggerMinMinutes: asNumber(schedule.group_stagger_min_minutes, 3),
     groupStaggerMaxMinutes: asNumber(schedule.group_stagger_max_minutes, 5),
+    safeAutoSchedule: asBool(schedule.safe_auto_schedule, false),
 
     rateLimitPerHour: asNumber(limits.rate_limit_per_hour, 10),
     rateLimitPerDay: asNumber(limits.rate_limit_per_day, 50),
@@ -437,6 +439,7 @@ export function defaultFormValues(channelId?: string): GrabberRuleFormValues {
     hoursTo: 24,
     groupStaggerMinMinutes: 3,
     groupStaggerMaxMinutes: 5,
+    safeAutoSchedule: false,
 
     rateLimitPerHour: 10,
     rateLimitPerDay: 50,

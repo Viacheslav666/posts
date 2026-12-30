@@ -6620,6 +6620,13 @@ export interface components {
              * @description When set and in the future, scheduled VK scans skip this rule
              */
             rateLimitPausedUntil?: string;
+            /** @description Russian safe auto-scheduling pause reason, including the deadline */
+            safeSchedulePauseReason?: string;
+            /**
+             * Format: date-time
+             * @description When set and in the future, safe auto-scheduling of this rule is paused
+             */
+            safeSchedulePausedUntil?: string;
             /** @enum {string} */
             status?: "draft" | "active" | "paused" | "auto_paused" | "archived";
             /** Format: uuid */

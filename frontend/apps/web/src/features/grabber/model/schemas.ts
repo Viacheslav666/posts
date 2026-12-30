@@ -99,6 +99,7 @@ export const grabberRuleFormSchema = z
     hoursTo: z.number().int().min(0).max(24),
     groupStaggerMinMinutes: z.number().int().min(0).max(120),
     groupStaggerMaxMinutes: z.number().int().min(0).max(120),
+    safeAutoSchedule: boolField,
 
     // Limits
     rateLimitPerHour: z.number().int().min(1).max(60),

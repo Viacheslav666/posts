@@ -70,6 +70,12 @@ public class GrabberPostFactory {
     private final GrabberProperties grabberProperties;
     private final TransactionTemplate tx;
     private Random staggerRandom = ThreadLocalRandom.current();
+    private ru.posts.grabber.schedule.SafeAutoScheduleService safeAutoSchedule;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSafeAutoSchedule(ru.posts.grabber.schedule.SafeAutoScheduleService safeAutoSchedule) {
+        this.safeAutoSchedule = safeAutoSchedule;
+    }
 
     public GrabberPostFactory(
             PostRepository postRepository,
@@ -140,6 +146,32 @@ public class GrabberPostFactory {
                 && !paused.contains(channels.getFirst().getId())) {
             throw new ChannelReauthRequiredException("Target channel requires reauth");
         }
+        boolean safeMode = false;
+        if (safeAutoSchedule != null
+                && ru.posts.grabber.schedule.SafeAutoScheduleService.enabled(rule.getConfig())
+                && !GrabberConfigSupport.PUBLISH_MODE_DRAFT.equals(
+                        GrabberConfigSupport.publishMode(rule.getConfig()))) {
+            ru.posts.grabber.schedule.SafeAutoScheduleService.Plan safePlan =
+                    safeAutoSchedule.plan(rule, item, channels, Instant.now());
+            if (safePlan == null) {
+                return tx.execute(status -> {
+                    GrabberItemEntity locked = lockItem(item);
+                    if (locked.getPostId() != null) {
+                        return alreadyPublished(locked, item);
+                    }
+                    locked.setStatus("pending_moderation");
+                    locked.setSkipReason("safe_schedule_no_group");
+                    locked.setUpdatedAt(Instant.now());
+                    itemRepository.save(locked);
+                    copyPublishState(locked, item);
+                    return new PublishResult(null, List.of(), false);
+                });
+            }
+            UUID chosen = safePlan.groupId();
+            channels = channels.stream().filter(c -> c.getId().equals(chosen)).toList();
+            targetIds = List.of(chosen);
+            safeMode = true;
+        }
         String targetModeEarly = GrabberConfigSupport.targetMode(rule.getConfig());
         if (GrabberTargetMode.VK_POSTPONED_REPOST.wire().equals(targetModeEarly)
                 && !grabberProperties.isPostponedRepostEnabled()) {
@@ -197,7 +229,8 @@ public class GrabberPostFactory {
         Instant scheduledAt = plan.pipelineRunAt();
         boolean draftEarly =
                 GrabberConfigSupport.PUBLISH_MODE_DRAFT.equals(GrabberConfigSupport.publishMode(rule.getConfig()));
-        boolean stagger = !draftEarly && channels.size() > 1 && GroupStaggerSchedule.enabled(rule.getConfig());
+        boolean stagger =
+                !safeMode && !draftEarly && channels.size() > 1 && GroupStaggerSchedule.enabled(rule.getConfig());
         List<ChannelEntity> ordered = orderChannels(channels, targetIds);
         if (stagger) {
             ordered = new ArrayList<>(ordered);
@@ -246,6 +279,8 @@ public class GrabberPostFactory {
             resolved.put(destination.getId(), media);
         }
         final boolean attachmentsEmpty = transformed.attachments().isEmpty();
+        final Instant scheduledAtLocked = scheduledAt;
+        final GrabberPublishSchedule.Plan planLocked = plan;
         final String finalTextLocked = finalText;
         final String repostObjectLocked = repostObject;
         return tx.execute(status -> persistPublished(
@@ -258,10 +293,10 @@ public class GrabberPostFactory {
                 macroCtx,
                 resolved,
                 attachmentsEmpty,
-                scheduledAt,
+                scheduledAtLocked,
                 targetMode,
                 repostObjectLocked,
-                plan,
+                planLocked,
                 slotTimes,
                 stagger));
     }
@@ -300,6 +335,49 @@ public class GrabberPostFactory {
         GrabberItemEntity item = lockItem(passed);
         if (item.getPostId() != null) {
             return alreadyPublished(item, passed);
+        }
+        if (safeAutoSchedule != null
+                && channels.size() == 1
+                && ru.posts.grabber.schedule.SafeAutoScheduleService.enabled(rule.getConfig())
+                && !GrabberConfigSupport.PUBLISH_MODE_DRAFT.equals(
+                        GrabberConfigSupport.publishMode(rule.getConfig()))) {
+            ChannelEntity selected = channels.getFirst();
+            if (!(item.getTargetChannelIds().isEmpty() ? rule.getTargetChannelIds() : item.getTargetChannelIds())
+                    .contains(selected.getId())) {
+                throw new IllegalStateException("Recipients changed while preparing media");
+            }
+            Instant clock = Instant.now();
+            Instant earliest = scheduledAt.isAfter(clock) ? scheduledAt : clock;
+            if (plan.vkPublishDateEpoch() != null) {
+                Instant minimum = clock.plusSeconds(GrabberPublishSchedule.POSTPONED_MIN_LEAD_SECONDS);
+                Instant requested = Instant.ofEpochSecond(plan.vkPublishDateEpoch());
+                earliest = requested.isAfter(minimum) ? requested : minimum;
+            }
+            var reserved = safeAutoSchedule.reserve(rule, item, selected, earliest);
+            if (reserved == null) {
+                item.setStatus("pending_moderation");
+                item.setSkipReason("safe_schedule_no_group");
+                item.setUpdatedAt(clock);
+                itemRepository.save(item);
+                copyPublishState(item, passed);
+                return new PublishResult(null, List.of(), false);
+            }
+            if (plan.vkPublishDateEpoch() != null) {
+                if (reserved.at().isAfter(clock.plus(GrabberModeMatrix.POSTPONED_HORIZON_DAYS, ChronoUnit.DAYS))) {
+                    item.setStatus("failed_validation");
+                    item.setSkipReason("postponed_horizon");
+                    item.setUpdatedAt(clock);
+                    itemRepository.save(item);
+                    copyPublishState(item, passed);
+                    return new PublishResult(null, List.of(), false);
+                }
+                plan = new GrabberPublishSchedule.Plan(clock, reserved.at().getEpochSecond());
+                scheduledAt = clock;
+            } else {
+                scheduledAt = reserved.at();
+                ensurePublicationPartition(scheduledAt);
+            }
+            item.setTargetChannelIds(List.of(selected.getId()));
         }
         if (item.getTargetChannelId() != null
                 && !resolved.keySet().equals(new java.util.HashSet<>(item.getTargetChannelIds()))) {
