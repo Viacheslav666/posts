@@ -51,7 +51,9 @@ class ChannelPropertiesTest {
         props.setVkAuthorizationUri("https://id.vk.ru/authorize");
         assertThat(props.vkIdMode()).isTrue();
         assertThat(props.vkApiBaseUrl()).isEqualTo("https://api.vk.com");
-        assertThat(props.vkScopes()).isEqualTo("groups wall");
+        assertThat(props.vkScopes()).isEqualTo("groups wall photos video docs");
+        props.setVkScopes("  ");
+        assertThat(props.vkScopes()).isEqualTo("groups wall photos video docs");
     }
 
     @Test
