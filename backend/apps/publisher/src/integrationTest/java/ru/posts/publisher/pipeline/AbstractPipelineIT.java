@@ -58,6 +58,7 @@ abstract class AbstractPipelineIT {
         registry.add("spring.data.redis.host", REDIS::getHost);
         registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
         registry.add("posts.ratelimit.redis-uri", () -> "redis://" + REDIS.getHost() + ":" + REDIS.getMappedPort(6379));
+        SharedPipelineInfra.configureStorage(registry);
         registry.add("posts.publisher.network", () -> "tg");
         registry.add("posts.publisher.pod-name", () -> "publisher-it");
         registry.add("posts.social.telegram.base-url", () -> emulator().baseUrl());

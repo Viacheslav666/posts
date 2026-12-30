@@ -46,6 +46,17 @@ function networkIcon(network?: string): SocialNetwork {
   return 'vk';
 }
 
+const mediaFailureMessages: Readonly<Record<string, string>> = {
+  media_storage_unconfigured: 'Хранилище недоступно. Пост сохранён.',
+  media_storage_forbidden: 'Сервис не смог прочитать вложение. Обратитесь в поддержку.',
+  media_object_missing: 'Файл не найден. Загрузите вложение заново.',
+  media_integrity_failed: 'Не удалось проверить файл. Загрузите его заново.',
+  media_size_limit: 'Вложение или альбом слишком велик для отправки. Пост сохранён.',
+  media_read_retryable: 'Временно не удалось получить файл.',
+  media_upload_rejected: 'Соцсеть не приняла вложение. Пост сохранён.',
+  'vk_denied:photos.upload': 'ВКонтакте не принял фотографию. Пост сохранён.',
+};
+
 export function PostDetailPanel({ workspaceId, postId }: PostDetailPanelProps) {
   const t = useTranslations('posts');
   const queryClient = useQueryClient();
@@ -190,9 +201,11 @@ export function PostDetailPanel({ workspaceId, postId }: PostDetailPanelProps) {
                   attempts: t('detail.attempts', { count: pub.attempts ?? 0 }),
                   retry: t('detail.retry'),
                   openRemote: t('detail.openRemote'),
-                  error: pub.errorMessage,
+                  error: mediaFailureMessages[pub.errorCode ?? ''] ?? pub.errorMessage,
                   channel: (pub.channelId === selectedGroup ? 'Выбранная группа · ' : '') + channelName(pub.channelId),
-                  recommendation: pub.recommendation,
+                  recommendation: mediaFailureMessages[pub.errorCode ?? '']
+                    ? undefined
+                    : pub.recommendation,
                   providerMethod: pub.providerMethod,
                 }}
                 stateLabel={t(`publicationState.${pub.state ?? 'pending'}`)}
