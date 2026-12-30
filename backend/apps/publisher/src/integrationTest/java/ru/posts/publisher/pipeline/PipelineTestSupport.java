@@ -381,32 +381,50 @@ final class PipelineTestSupport {
                 optionsJson);
     }
 
-    /**
-     * Ready JPEG story asset. Bytes are the BE-24 stub ({@code FF D8 FF D9}); when the shared
-     * s3mock is up they are also stored under {@code s3_key} so VK ITs with {@code posts.s3.enabled}
-     * still publish the same deterministic contentSha256.
-     */
+    static final byte[] STORY_JPEG = storyJpeg();
+
+    private static byte[] storyJpeg() {
+        var image = new java.awt.image.BufferedImage(1080, 1920, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var bytes = new java.io.ByteArrayOutputStream();
+        try {
+            if (!javax.imageio.ImageIO.write(image, "jpeg", bytes)) throw new AssertionError("Missing JPEG writer");
+            return bytes.toByteArray();
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    static String storyHash() {
+        try {
+            return java.util.HexFormat.of()
+                    .formatHex(
+                            java.security.MessageDigest.getInstance("SHA-256").digest(STORY_JPEG));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new AssertionError(e);
+        }
+    }
+
     static UUID seedStoryMedia(JdbcTemplate jdbc, UUID workspaceId) {
         UUID mediaId = UuidV7.generate();
-        // SHA-256 of MediaPublishSupport photo stub FF D8 FF D9
-        String stubSha = "32461d5bd1773012acef0ba15636752949bd7c2ce50f9172159d9f56cf0dd9af";
-        byte[] stubJpeg = new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xD9};
         String s3Key = "workspaces/" + workspaceId + "/media/" + mediaId + "/story.jpg";
-        SharedPipelineInfra.putS3Object(s3Key, stubJpeg, "image/jpeg");
+        SharedPipelineInfra.putS3Object(s3Key, STORY_JPEG, "image/jpeg");
         jdbc.update(
                 """
                 INSERT INTO media_assets (
                     id, workspace_id, kind, s3_key, mime, size_bytes, width, height, sha256, status,
                     derivatives, meta, filename)
-                VALUES (?, ?, 'image', ?, 'image/jpeg', 4, 1080, 1920, ?, 'ready',
+                VALUES (?, ?, 'image', ?, 'image/jpeg', ?, 1080, 1920, ?, 'ready',
                     '{}'::jsonb,
-                    '{"width":1080,"height":1920,"sizeBytes":4,"codec":"jpeg"}'::jsonb,
+                    jsonb_build_object('sizeBytes',?,'processedSha256',?,'width',1080,'height',1920,'codec','jpeg'),
                     'story.jpg')
                 """,
                 mediaId,
                 workspaceId,
                 s3Key,
-                stubSha);
+                STORY_JPEG.length,
+                storyHash(),
+                STORY_JPEG.length,
+                storyHash());
         return mediaId;
     }
 

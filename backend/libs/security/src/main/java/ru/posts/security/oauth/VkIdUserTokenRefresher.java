@@ -112,21 +112,42 @@ public class VkIdUserTokenRefresher {
         }
     }
 
-    @Transactional
-    public SocialAccountEntity ensureFresh(UUID accountId) {
-        if (requiresNew != null) {
-            return requiresNew.execute(status -> doEnsureFresh(accountId));
+    /** Expected OAuth denials are reported only after committing the isolated refresh transaction. */
+    public static final class RefreshBlocked extends IllegalStateException {
+        private final String reason;
+
+        private RefreshBlocked(String reason, String message) {
+            super(message);
+            this.reason = reason;
         }
-        return doEnsureFresh(accountId);
+
+        public String reason() {
+            return reason;
+        }
     }
 
-    private SocialAccountEntity doEnsureFresh(UUID accountId) {
+    private record RefreshResult(SocialAccountEntity account, RefreshBlocked blocked) {}
+
+    @Transactional
+    public SocialAccountEntity ensureFresh(UUID accountId) {
+        RefreshResult result = requiresNew == null
+                ? doEnsureFresh(accountId)
+                : requiresNew.execute(status -> doEnsureFresh(accountId));
+        if (result.blocked() != null) throw result.blocked();
+        return result.account();
+    }
+
+    private RefreshResult doEnsureFresh(UUID accountId) {
         if (accountId == null) {
-            return null;
+            return new RefreshResult(null, null);
         }
         SocialAccountEntity account = accounts.findByIdForUpdate(accountId).orElse(null);
         if (account == null) {
-            return null;
+            return new RefreshResult(null, null);
+        }
+        if (VkScopeLedger.REAUTH_REQUIRED.equals(account.getConnectionState())
+                || "reauth_required".equals(account.getStatus())) {
+            return new RefreshResult(account, null);
         }
         if (account.isRefreshUncertain()) {
             log.warn(
@@ -135,14 +156,14 @@ public class VkIdUserTokenRefresher {
                     account.getTokenVersion());
             metrics.recordRefresh("unknown", "skipped", null);
             metrics.recordFailure("unknown", "refresh_uncertain");
-            return account;
+            return new RefreshResult(account, null);
         }
         if (!shouldRefresh(account)) {
-            return account;
+            return new RefreshResult(account, null);
         }
         String refresh = unseal(account.getWorkspaceId(), account.getRefreshTokenEnc());
         if (refresh == null || refresh.isBlank()) {
-            return account;
+            return new RefreshResult(account, null);
         }
         int versionBefore = account.getTokenVersion();
         VkRefreshStrategy strategy;
@@ -163,9 +184,6 @@ public class VkIdUserTokenRefresher {
                 versionBefore,
                 strategy.name());
         String state = randomState();
-        // Production strategies send wall/groups. Omitting scope makes VK ID return vkid.personal_info
-        // and the new access token cannot call wall.post. Refresh tokens are single-use, so the
-        // publishing scopes must be on this request rather than a later retry.
         String requestedScope = strategy.sendsScope() ? scopeForRefresh(account, properties.vkScopes()) : null;
         String redirectUri =
                 VkIdRefreshRequest.resolveRedirectUri(account.getOauthRedirectUri(), properties.vkRedirectUri());
@@ -189,7 +207,9 @@ public class VkIdUserTokenRefresher {
                     strategy.name());
             metrics.recordRefresh(strategy.name(), "failure", elapsed);
             metrics.recordFailure(strategy.name(), "timeout");
-            throw new IllegalStateException("OAuth token refresh timed out for vk");
+            auditRefresh(account, versionBefore, requestedScope, null, "refresh_timeout");
+            return new RefreshResult(
+                    account, new RefreshBlocked("refresh_timeout", "OAuth token refresh timed out for vk"));
         }
         if (attempt.failure != null) {
             logFailure(account, attempt.failure, strategy);
@@ -200,10 +220,14 @@ public class VkIdUserTokenRefresher {
                 account.setPublishingPaused(true);
                 account.setUpdatedAt(Instant.now());
                 accounts.save(account);
+                auditRefresh(account, versionBefore, requestedScope, null, "invalid_grant");
                 pauseAndNotify(account, "invalid_grant", "VK ID refresh token is no longer valid");
             }
             metrics.recordRefresh(strategy.name(), "failure", elapsed);
             metrics.recordFailure(strategy.name(), failureReason(attempt));
+            if (attempt.invalidGrant)
+                return new RefreshResult(
+                        account, new RefreshBlocked("invalid_grant", attempt.failure.error.getMessage()));
             throw attempt.failure.error;
         }
         JsonNode body = attempt.body;
@@ -227,7 +251,7 @@ public class VkIdUserTokenRefresher {
                     locked.getTokenVersion(),
                     strategy.name());
             metrics.recordRefresh(strategy.name(), "stale", elapsed);
-            return locked;
+            return new RefreshResult(locked, null);
         }
         String[] returnedScopes = parseScopes(body);
         locked.setAccessTokenEnc(seal(locked.getWorkspaceId(), access));
@@ -262,6 +286,7 @@ public class VkIdUserTokenRefresher {
                     String.join(" ", outcome.restoredScopes()),
                     outcome.connectionState());
         }
+        auditRefresh(saved, versionBefore, attempt.sentScope, returnedScopes, outcome.scenario());
         applyIncident(saved, outcome, wasPaused);
         String refreshOutcome = "success";
         if (!saved.isScopesConfirmed()) {
@@ -273,7 +298,24 @@ public class VkIdUserTokenRefresher {
             }
         }
         metrics.recordRefresh(strategy.name(), refreshOutcome, elapsed);
-        return saved;
+        return new RefreshResult(saved, null);
+    }
+
+    private void auditRefresh(
+            SocialAccountEntity account, int before, String requested, String[] returned, String outcome) {
+        if (incidents != null)
+            incidents.recordRefresh(
+                    account.getWorkspaceId(),
+                    account.getId(),
+                    before,
+                    account.getTokenVersion(),
+                    requested,
+                    returned,
+                    account.getLastKnownScopes(),
+                    account.getLostScopes(),
+                    outcome,
+                    returned != null && account.isScopesConfirmed(),
+                    account.isPublishingPaused() || account.isRefreshUncertain());
     }
 
     private static String failureReason(RefreshAttempt attempt) {
@@ -322,6 +364,10 @@ public class VkIdUserTokenRefresher {
         if (fresh == null) {
             return Optional.empty();
         }
+        if (fresh.isRefreshUncertain()) throw new RefreshBlocked("refresh_timeout", "VK refresh outcome uncertain");
+        if (VkScopeLedger.REAUTH_REQUIRED.equals(fresh.getConnectionState())
+                || "reauth_required".equals(fresh.getStatus()))
+            throw new RefreshBlocked("invalid_grant", "VK authorization required");
         String token = unseal(fresh.getWorkspaceId(), fresh.getAccessTokenEnc());
         if (token == null || token.isBlank()) {
             return Optional.empty();
@@ -372,7 +418,6 @@ public class VkIdUserTokenRefresher {
 
     private void pauseAndNotify(SocialAccountEntity account, String reason, String message) {
         if (incidents != null) {
-            incidents.markChannelsMissingWall(account.getId(), message);
             incidents.parkWaitingPermissions(account.getId(), reason, message);
         }
         notifyOnce(account, reason, account.getLostScopes());

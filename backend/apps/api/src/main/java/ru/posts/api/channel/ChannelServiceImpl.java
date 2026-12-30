@@ -1008,7 +1008,6 @@ public class ChannelServiceImpl implements ChannelService {
         }
         if (account.isPublishingPaused()
                 || ru.posts.security.oauth.VkScopeLedger.MISSING_REQUIRED_SCOPES.equals(account.getConnectionState())) {
-            accountIncidents.markChannelsMissingWall(account.getId(), WALL_SCOPE_MISSING_REASON);
             accountIncidents.parkWaitingPermissions(
                     account.getId(), "missing_required_scopes", WALL_SCOPE_MISSING_REASON);
             return;

@@ -21,6 +21,9 @@ public final class PublicationFailedEvent {
     private PublicationFailedEvent() {}
 
     public static String russianMessage(String network, String errorCode, String raw) {
+        if ("vk_auth_unconfirmed".equals(errorCode))
+            return "ВКонтакте отклонил запрос. Публикация ожидает проверки доступа.";
+        if ("vk_channel_blocked".equals(errorCode)) return "Для группы требуется проверка доступа. Пост сохранён.";
         if (VkWallPostGate.isCommunityWallDenial(raw)) {
             return VkWallPostGate.COMMUNITY_WALL_MESSAGE;
         }
@@ -48,6 +51,7 @@ public final class PublicationFailedEvent {
                 default -> "Не хватает права " + scope + ". Черновик сохранён.";
             };
         }
+        if ("vk_denied:photos.upload".equals(code)) return "ВКонтакте не принял фотографию. Пост сохранён.";
         if (code.startsWith("vk_unknown:") || code.startsWith("vk_denied:")) {
             return "ВКонтакте отклонил запрос. Причина не определена. Повторное подключение не требуется.";
         }
@@ -70,6 +74,13 @@ public final class PublicationFailedEvent {
             return "Список участников недоступен для этого сообщества.";
         }
         return switch (code) {
+            case "media_storage_unconfigured" -> "Хранилище недоступно. Пост сохранён.";
+            case "media_storage_forbidden" -> "Сервис не смог прочитать вложение. Обратитесь в поддержку.";
+            case "media_object_missing" -> "Файл не найден. Загрузите вложение заново.";
+            case "media_integrity_failed" -> "Не удалось проверить файл. Загрузите его заново.";
+            case "media_size_limit" -> "Вложение или альбом слишком велик для отправки. Пост сохранён.";
+            case "media_read_retryable" -> "Временно не удалось получить файл.";
+            case "media_upload_rejected" -> "Соцсеть не приняла вложение. Пост сохранён.";
             case "auth" -> "Канал нужно переподключить: доступ отклонён.";
             case "attempts_exhausted" -> "Не удалось опубликовать после нескольких попыток.";
             case "permanent" -> "Публикация отклонена и не будет повторена.";
@@ -83,7 +94,9 @@ public final class PublicationFailedEvent {
         if (errorCode == null) {
             return false;
         }
-        return errorCode.startsWith("token_scope_denied")
+        return errorCode.startsWith("media_")
+                || "vk_denied:photos.upload".equals(errorCode)
+                || errorCode.startsWith("token_scope_denied")
                 || errorCode.startsWith("missing_scope:")
                 || errorCode.startsWith("vk_unknown:")
                 || "reconcile_inconclusive".equals(errorCode);
@@ -95,6 +108,7 @@ public final class PublicationFailedEvent {
         if ("token_scope_denied:wall".equals(code) || code.startsWith("token_scope_denied:wall")) {
             return "Проверьте права подключения. Если повторное подключение не помогло, проверьте доступ приложения к публикации. Текст и вложения менять не нужно.";
         }
+        if ("vk_denied:photos.upload".equals(code)) return "Проверьте фотографию перед повторной отправкой.";
         if (code.startsWith("missing_scope:photos") || code.startsWith("vk_unknown:photos")) {
             return "Вложение сохранено. Опубликуйте текст без фото вручную или подключите право photos. Само вложение не удаляется.";
         }

@@ -13,6 +13,14 @@ class VkUploadResponsesTest {
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Test
+    void rejectsPlaceholderAndNonStringPhotos() throws Exception {
+        for (String value : java.util.List.of("[]", "false", "0", "null", "\"[  ]\"", "\"null\"")) {
+            var body = mapper.readTree("{\"server\":1,\"hash\":\"h\",\"photo\":" + value + "}");
+            assertThatThrownBy(() -> VkUploadResponses.requirePhotoUpload(body)).isInstanceOf(SocialApiException.class);
+        }
+    }
+
+    @Test
     void acceptsRealPhotoUpload() throws Exception {
         var body = mapper.readTree("{\"server\":1,\"photo\":\"[x]\",\"hash\":\"h\"}");
         VkUploadResponses.requirePhotoUpload(body);

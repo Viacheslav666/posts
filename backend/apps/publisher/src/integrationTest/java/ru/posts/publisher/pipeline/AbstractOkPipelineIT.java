@@ -54,6 +54,7 @@ abstract class AbstractOkPipelineIT {
         registry.add("spring.data.redis.host", REDIS::getHost);
         registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
         registry.add("posts.ratelimit.redis-uri", () -> "redis://" + REDIS.getHost() + ":" + REDIS.getMappedPort(6379));
+        SharedPipelineInfra.configureStorage(registry);
         registry.add("posts.publisher.network", () -> "ok");
         registry.add("posts.publisher.pod-name", () -> "publisher-ok-it");
         registry.add("posts.social.ok.base-url", () -> emulator().baseUrl());

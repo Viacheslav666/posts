@@ -206,6 +206,8 @@ public class MediaProcessor {
             meta.put("height", asset.getHeight());
         }
         meta.put("sizeBytes", Files.size(normalized));
+        meta.put("processedSha256", sha256Hex(normalized));
+        meta.put("processedMime", "image/jpeg");
     }
 
     private void processVideo(
@@ -301,6 +303,8 @@ public class MediaProcessor {
             asset.setDurationMs(storyProbe.durationMs() == null ? asset.getDurationMs() : storyProbe.durationMs());
             applyProbeMeta(meta, storyProbe);
             meta.put("storyTranscoded", true);
+            meta.put("processedSha256", sha256Hex(vertical));
+            meta.put("processedMime", "video/mp4");
             meta.put("width", 720);
             meta.put("height", 1280);
             meta.put("sizeBytes", asset.getSizeBytes());
@@ -452,8 +456,13 @@ public class MediaProcessor {
         }
     }
 
-    private static String sha256Hex(Path file) throws Exception {
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+    private static String sha256Hex(Path file) throws IOException {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
         try (InputStream in = Files.newInputStream(file)) {
             byte[] buf = new byte[8192];
             int n;

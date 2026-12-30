@@ -140,7 +140,10 @@ public class GrabberPostFactory {
                                 || !rule.getWorkspaceId().equals(c.getWorkspaceId()))) {
             throw new ChannelReauthRequiredException("Target no longer available");
         }
-        if (channels.size() == 1 && "reauth_required".equals(channels.getFirst().getStatus())) {
+        var paused = new java.util.HashSet<>(channelRepository.pausedVkTargets(rule.getWorkspaceId(), targetIds));
+        if (channels.size() == 1
+                && "reauth_required".equals(channels.getFirst().getStatus())
+                && !paused.contains(channels.getFirst().getId())) {
             throw new ChannelReauthRequiredException("Target channel requires reauth");
         }
         SafeSlot safeSlot = null;
@@ -263,12 +266,18 @@ public class GrabberPostFactory {
 
         Map<UUID, GrabberMediaResolver.Resolution> resolved = new LinkedHashMap<>();
         for (ChannelEntity destination : destinations) {
-            var media =
-                    !"active".equals(destination.getStatus()) && !waitingForWall(destination) && destinations.size() > 1
-                            ? GrabberMediaResolver.Resolution.failed(
-                                    "channel_unavailable", "channel_unavailable", "Group unavailable")
-                            : GrabberTargetMode.isRepost(targetMode)
-                                    ? GrabberMediaResolver.Resolution.ok(List.of(), false)
+            boolean accountPaused = paused.contains(destination.getId());
+            var media = !accountPaused
+                            && !"active".equals(destination.getStatus())
+                            && !waitingForWall(destination)
+                            && destinations.size() > 1
+                    ? GrabberMediaResolver.Resolution.failed(
+                            "channel_unavailable", "channel_unavailable", "Group unavailable")
+                    : GrabberTargetMode.isRepost(targetMode)
+                            ? GrabberMediaResolver.Resolution.ok(List.of(), false)
+                            : accountPaused
+                                    ? mediaResolver.resolveWhilePaused(
+                                            rule, destination, transformed.attachments(), transformed.text())
                                     : mediaResolver.resolve(
                                             rule, destination, transformed.attachments(), transformed.text());
             if (media.failed()
@@ -369,6 +378,9 @@ public class GrabberPostFactory {
             item.setContentText(overrideText);
         }
         Instant now = Instant.now();
+        var pausedTargets = new java.util.HashSet<>(channelRepository.pausedVkTargets(
+                rule.getWorkspaceId(),
+                channels.stream().map(ChannelEntity::getId).toList()));
         boolean allFailed = resolved.values().stream().allMatch(GrabberMediaResolver.Resolution::failed);
         String sourceType = "rss".equals(rule.getType()) ? "rss" : "grabber";
         List<UUID> publications = new ArrayList<>();
@@ -465,7 +477,7 @@ public class GrabberPostFactory {
                                 : "grabber-item:" + item.getId());
                 pub.setState("pending");
                 pub.setCreatedAt(now);
-                if (waitingForWall(channel) && !media.failed()) {
+                if ((pausedTargets.contains(channel.getId()) || waitingForWall(channel)) && !media.failed()) {
                     pub.setState("waiting_permissions");
                     pub.setErrorCode("missing_required_scopes");
                     pub.setErrorMessage("Публикация ожидает восстановления прав ВКонтакте.");
