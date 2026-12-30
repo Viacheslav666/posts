@@ -386,7 +386,7 @@ public class PublicationProcessor {
         String providerMethod = social == null ? null : social.method().orElse(null);
         String providerSubcode =
                 social == null ? null : social.providerSubcode().orElse(null);
-        if (isUnconfirmedVkAuth(claim.network(), providerCode)) {
+        if (isUnconfirmedVkAuth(claim.network(), providerCode, claim.contentKind())) {
             // A single method rejection cannot establish revocation across every channel.
             errorClass = ErrorClass.PERMISSION;
             errorCode = diagnoseRejection(attemptedContext, providerMethod);
@@ -859,8 +859,9 @@ public class PublicationProcessor {
         return "vk_auth_unconfirmed";
     }
 
-    static boolean isUnconfirmedVkAuth(String network, String code) {
-        return "vk".equals(network) && "5".equals(code);
+    static boolean isUnconfirmedVkAuth(String network, String code, String contentKind) {
+        // Story authorization has a separate channel-level recovery path (TC-STORY-20).
+        return "vk".equals(network) && "5".equals(code) && !"story".equals(contentKind);
     }
 
     static boolean isWallPermissionDenial(String method, String code, String subcode, String reason) {
