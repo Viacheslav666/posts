@@ -306,7 +306,9 @@ class VkPermissionGuardScenariosTest {
         SocialAccountEntity fresh = refresher.ensureFresh(accountId);
         assertThat(fresh.isPublishingPaused()).isFalse();
         assertThat(fresh.getScopes()).contains("wall", "groups");
-        assertThat(crypto.unseal(dek, fresh.getAccessTokenEnc())).isEqualTo("new-at");
+        assertThat(fresh.getLostScopes()).contains("wall", "groups");
+        assertThat(crypto.unseal(dek, fresh.getAccessTokenEnc())).isEqualTo("old-at");
+        assertThat(crypto.unseal(dek, fresh.getRefreshTokenEnc())).isEqualTo("new-rt");
         org.mockito.Mockito.verify(incidents, org.mockito.Mockito.never()).parkWaitingPermissions(any(), any(), any());
         org.mockito.Mockito.verify(incidents, org.mockito.Mockito.never())
                 .markChannelsMissingWall(accountId, VkAccountIncidentJdbc.WALL_SCOPE_MISSING_REASON);
@@ -327,7 +329,7 @@ class VkPermissionGuardScenariosTest {
                 .recordRefresh(
                         org.mockito.Mockito.eq(account.getWorkspaceId()),
                         org.mockito.Mockito.eq(accountId),
-                        org.mockito.Mockito.eq(fresh.getTokenVersion() - 1),
+                        org.mockito.Mockito.eq(fresh.getTokenVersion()),
                         org.mockito.Mockito.eq(fresh.getTokenVersion()),
                         any(),
                         org.mockito.Mockito.eq(new String[] {"vkid.personal_info"}),

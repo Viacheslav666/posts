@@ -15,8 +15,10 @@ import ru.posts.persistence.entity.SocialAccountEntity;
  * <ul>
  *   <li>A — explicit list keeps every previously known right
  *   <li>B — {@code scope} omitted: keep last known rights, {@code scopes_confirmed=false}
- *   <li>C — explicit list drops a required right such as {@code wall}
- *   <li>D — explicit list drops a media right such as {@code photos}; {@code wall} remains
+ *   <li>C — explicit list drops a required right such as {@code wall} or {@code groups}
+ *   <li>D — explicit list drops a media right such as {@code photos}; {@code wall} and {@code groups} remain
+ *   <li>NARROWED_DEFERRED — refresh returned a narrowed explicit scope list; previous working access
+ *       token is kept until retry/expiry while lost scopes are recorded truthfully
  * </ul>
  */
 public final class VkScopeLedger {
@@ -29,7 +31,12 @@ public final class VkScopeLedger {
     public static final String TEMPORARILY_BLOCKED = "TEMPORARILY_BLOCKED";
 
     public static final String WALL = "wall";
+    public static final String GROUPS = "groups";
     public static final String PHOTOS = "photos";
+    public static final String VIDEO = "video";
+    public static final String DOCS = "docs";
+
+    private static final Set<String> GUARDED_REFRESH_SCOPES = Set.of(WALL, GROUPS, PHOTOS, VIDEO, DOCS);
 
     private VkScopeLedger() {}
 
@@ -47,31 +54,69 @@ public final class VkScopeLedger {
             boolean photosLost) {}
 
     /**
-     * Refresh responses from VK ID {@code SDK_COMPATIBLE} often return only {@code vkid.personal_info}
-     * or omit {@code wall}/{@code groups} without an explicit revocation. That list is unconfirmed:
-     * keep the previously stored grant and do not pause publishing. Connect-time grants still use
-     * {@link #apply}.
+     * Applies an explicit or omitted refresh {@code scope} response truthfully. An omitted
+     * {@code scope} ({@code null}) is treated as unconfirmed (scenario B). An explicit narrowed
+     * list (such as {@code vkid.personal_info} alone or missing {@code wall}/{@code groups}) is
+     * never masked as {@code null}; its lost scopes are recorded truthfully.
      */
     public static Outcome applyRefresh(SocialAccountEntity account, String[] returnedScopes, Instant now) {
         if (returnedScopes == null) {
             return apply(account, null, now);
         }
-        String[] previous = previousGrant(account);
-        String[] current = distinct(returnedScopes);
-        if (isUnconfirmedRefreshGrant(previous, current)) {
-            return apply(account, null, now);
-        }
         return apply(account, returnedScopes, now);
     }
 
-    static boolean isUnconfirmedRefreshGrant(String[] previous, String[] returned) {
-        String[] current = distinct(returned);
-        if (onlyPersonalInfo(current)) {
-            return previous != null && previous.length > 0 && !onlyPersonalInfo(previous);
+    /**
+     * Records a narrowed refresh response when the caller keeps the previous working access token
+     * and schedules a retry with the rotated refresh token. Lost scopes are recorded truthfully
+     * without overwriting the active access token's scopes or prematurely pausing an active account.
+     */
+    public static Outcome applyNarrowedDeferred(SocialAccountEntity account, String[] returnedScopes, Instant now) {
+        String[] previous = previousGrant(account);
+        String[] current = distinct(returnedScopes);
+        String[] lost = difference(previous, current);
+        account.setScopes(previous);
+        account.setLastKnownScopes(previous);
+        account.setScopesConfirmed(false);
+        account.setLostScopes(lost);
+        if (lost.length > 0) {
+            account.setLastScopeChangeAt(now);
         }
-        boolean omittedWall = contains(previous, WALL) && !contains(current, WALL);
-        boolean omittedGroups = contains(previous, "groups") && !contains(current, "groups");
-        return omittedWall || omittedGroups;
+        boolean wallLost = contains(previous, WALL) && !contains(current, WALL);
+        boolean photosLost = contains(previous, PHOTOS) && !contains(current, PHOTOS);
+        return outcome("NARROWED_DEFERRED", account, new String[0], wallLost, photosLost);
+    }
+
+    /**
+     * True when a refresh response explicitly returned a {@code scope} list that drops any
+     * previously held publishing or media scope ({@code groups}, {@code wall}, {@code photos},
+     * {@code video}, {@code docs}) or collapses to {@code vkid.personal_info} only.
+     *
+     * <p>An omitted {@code scope} ({@code returned == null}) is not an explicit narrowing.
+     */
+    public static boolean isNarrowedRefreshGrant(String[] previous, String[] returned) {
+        if (returned == null) {
+            return false;
+        }
+        String[] prev = distinct(previous);
+        if (prev.length == 0) {
+            return false;
+        }
+        String[] current = distinct(returned);
+        if (onlyPersonalInfo(current) && !onlyPersonalInfo(prev)) {
+            return true;
+        }
+        String[] lost = difference(prev, current);
+        for (String scope : lost) {
+            if (scope != null && GUARDED_REFRESH_SCOPES.contains(scope.trim().toLowerCase(Locale.ROOT))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean isUnconfirmedRefreshGrant(String[] previous, String[] returned) {
+        return isNarrowedRefreshGrant(previous, returned);
     }
 
     private static boolean onlyPersonalInfo(String[] scopes) {
@@ -121,22 +166,30 @@ public final class VkScopeLedger {
 
         boolean hadWall = contains(previous, WALL);
         boolean hasWall = contains(current, WALL);
+        boolean hadGroups = contains(previous, GROUPS);
+        boolean hasGroups = contains(current, GROUPS);
+        boolean groupsLost = hadGroups && !hasGroups;
         boolean photosLost = contains(previous, PHOTOS) && !contains(current, PHOTOS);
         boolean wallLost = hadWall && !hasWall;
         boolean mediaOrPublishLost = photosLost || lostMediaOrPublish(lost);
 
         String scenario;
-        if (!hasWall) {
+        if (!hasWall || groupsLost) {
             scenario = "C";
-            account.setConnectionState(MISSING_REQUIRED_SCOPES);
+            if (!REAUTH_REQUIRED.equals(account.getConnectionState())) {
+                account.setConnectionState(MISSING_REQUIRED_SCOPES);
+            }
             account.setPublishingPaused(true);
         } else if (mediaOrPublishLost) {
             scenario = "D";
-            account.setConnectionState(PARTIAL_PERMISSIONS);
+            if (!REAUTH_REQUIRED.equals(account.getConnectionState())) {
+                account.setConnectionState(PARTIAL_PERMISSIONS);
+            }
             account.setPublishingPaused(false);
         } else {
             scenario = restored.length > 0 || !hadWall ? "A_RESTORED" : "A";
             account.setConnectionState(ACTIVE);
+            account.setConnectionReason(null);
             account.setPublishingPaused(false);
             account.setLostScopes(new String[0]);
         }
@@ -199,12 +252,12 @@ public final class VkScopeLedger {
                 continue;
             }
             String normalized = scope.trim().toLowerCase(Locale.ROOT);
-            if (normalized.equals("photos")
-                    || normalized.equals("video")
-                    || normalized.equals("docs")
+            if (normalized.equals(PHOTOS)
+                    || normalized.equals(VIDEO)
+                    || normalized.equals(DOCS)
                     || normalized.equals("stories")
-                    || normalized.equals("groups")
-                    || normalized.equals("wall")) {
+                    || normalized.equals(GROUPS)
+                    || normalized.equals(WALL)) {
                 return true;
             }
         }

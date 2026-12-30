@@ -95,6 +95,12 @@ public class SocialAccountEntity extends BaseUuidEntity {
     @Column(name = "refresh_uncertain", nullable = false)
     private boolean refreshUncertain;
 
+    @Column(name = "refresh_retry_count", nullable = false)
+    private int refreshRetryCount;
+
+    @Column(name = "refresh_retry_after")
+    private Instant refreshRetryAfter;
+
     @Column(name = "blocked_until")
     private Instant blockedUntil;
 
@@ -279,6 +285,22 @@ public class SocialAccountEntity extends BaseUuidEntity {
 
     public void setRefreshUncertain(boolean refreshUncertain) {
         this.refreshUncertain = refreshUncertain;
+    }
+
+    public int getRefreshRetryCount() {
+        return refreshRetryCount;
+    }
+
+    public void setRefreshRetryCount(int refreshRetryCount) {
+        this.refreshRetryCount = Math.max(0, refreshRetryCount);
+    }
+
+    public Instant getRefreshRetryAfter() {
+        return refreshRetryAfter;
+    }
+
+    public void setRefreshRetryAfter(Instant refreshRetryAfter) {
+        this.refreshRetryAfter = refreshRetryAfter;
     }
 
     public Instant getBlockedUntil() {

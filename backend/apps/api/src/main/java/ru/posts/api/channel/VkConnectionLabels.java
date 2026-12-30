@@ -55,6 +55,9 @@ public final class VkConnectionLabels {
     public static String errorExplanation(String connectionState, String connectionReason, String lastError) {
         String safeError = sanitize(lastError);
         if (VkScopeLedger.REAUTH_REQUIRED.equals(connectionState)) {
+            if ("refresh_scope_narrowed".equals(connectionReason)) {
+                return "VK ID при обновлении токена вернул урезанный список прав без разрешений на публикацию. Переподключите ВКонтакте и выдайте нужные разрешения.";
+            }
             return "VK ID больше не принимает текущий вход. Переподключите ВКонтакте и выдайте нужные разрешения.";
         }
         if (VkScopeLedger.MISSING_REQUIRED_SCOPES.equals(connectionState)) {

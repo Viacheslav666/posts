@@ -126,7 +126,7 @@ class VkIdUserTokenRefresherRefreshTest {
     }
 
     @Test
-    void sdkCompatiblePersonalInfoResponseKeepsStoredWallAndGroups() {
+    void sdkCompatiblePersonalInfoResponseKeepsOldAccessTokenPersistsRotatedRefreshAndSchedulesRetry() {
         properties.setVkRefreshStrategy("SDK_COMPATIBLE");
         AtomicReference<String> uri = new AtomicReference<>();
         server.expect(request -> uri.set(request.getURI().toString()))
@@ -136,12 +136,17 @@ class VkIdUserTokenRefresherRefreshTest {
 
         assertThat(query(uri.get(), "scope")).contains("wall");
         assertThat(query(uri.get(), "scope")).contains("groups");
+        assertThat(crypto.unseal(dek, fresh.getAccessTokenEnc())).isEqualTo("old-at");
+        assertThat(crypto.unseal(dek, fresh.getRefreshTokenEnc())).isEqualTo("new-rt");
         assertThat(fresh.getScopes()).containsExactly("groups", "wall", "photos", "vkid.personal_info");
         assertThat(fresh.getLastKnownScopes()).contains("wall", "groups");
+        assertThat(fresh.getLostScopes()).containsExactly("groups", "wall", "photos");
         assertThat(fresh.isScopesConfirmed()).isFalse();
         assertThat(fresh.isPublishingPaused()).isFalse();
-        assertThat(fresh.getConnectionState()).isEqualTo(VkScopeLedger.SCOPES_UNCONFIRMED);
-        assertThat(fresh.getTokenVersion()).isEqualTo(34);
+        assertThat(fresh.getConnectionState()).isEqualTo(VkScopeLedger.ACTIVE);
+        assertThat(fresh.getTokenVersion()).isEqualTo(33);
+        assertThat(fresh.getRefreshRetryCount()).isEqualTo(1);
+        assertThat(fresh.getRefreshRetryAfter()).isNotNull();
         server.verify();
     }
 

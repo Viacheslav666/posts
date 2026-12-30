@@ -211,11 +211,15 @@ class VkSocialAccountTokenRefreshServiceTest {
         SocialAccountEntity fresh = refresher.ensureFresh(accountId);
 
         assertThat(fresh.getScopes()).containsExactly("wall", "groups", "vkid.personal_info");
+        assertThat(fresh.getLostScopes()).containsExactly("wall", "groups");
         assertThat(fresh.isScopesConfirmed()).isFalse();
-        assertThat(fresh.getTokenVersion()).isEqualTo(4);
+        assertThat(fresh.getTokenVersion()).isEqualTo(3);
+        assertThat(fresh.getRefreshRetryCount()).isEqualTo(1);
+        assertThat(fresh.getRefreshRetryAfter()).isNotNull();
         assertThat(fresh.isPublishingPaused()).isFalse();
-        assertThat(fresh.getConnectionState()).isEqualTo("SCOPES_UNCONFIRMED");
-        assertThat(crypto.unseal(dek, fresh.getAccessTokenEnc())).isEqualTo("new-at");
+        assertThat(fresh.getConnectionState()).isEqualTo("ACTIVE");
+        assertThat(crypto.unseal(dek, fresh.getAccessTokenEnc())).isEqualTo("old-at");
+        assertThat(crypto.unseal(dek, fresh.getRefreshTokenEnc())).isEqualTo("new-rt");
     }
 
     @Test
@@ -324,7 +328,7 @@ class VkSocialAccountTokenRefreshServiceTest {
     void invalidGrantAfterRotationPreservesAccessTokenAndRedactsError() {
         respondWith(
                 """
-                {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"scope":"wall","state":"%s"}
+                {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"scope":"wall groups","state":"%s"}
                 """);
         SocialAccountEntity fresh = refresher.ensureFresh(accountId);
         assertThat(crypto.unseal(dek, fresh.getAccessTokenEnc())).isEqualTo("new-at");
@@ -347,7 +351,7 @@ class VkSocialAccountTokenRefreshServiceTest {
                 .hasMessageNotContaining("old-rt")
                 .hasMessageNotContaining("new-at");
         assertThat(crypto.unseal(dek, account.getAccessTokenEnc())).isEqualTo("new-at");
-        assertThat(account.isScopesConfirmed()).isFalse();
+        assertThat(account.isScopesConfirmed()).isTrue();
         assertThat(account.getScopes()).contains("wall", "groups");
 
         server.verify();
