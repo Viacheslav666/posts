@@ -167,8 +167,13 @@ public class PersistenceAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(VkAccountIncidentJdbc.class)
-    VkAccountIncidentJdbc vkAccountIncidentJdbc(DataSource dataSource) {
-        return new VkAccountIncidentJdbc(JdbcClient.create(dataSource));
+    VkAccountIncidentJdbc vkAccountIncidentJdbc(
+            DataSource dataSource, org.springframework.core.env.Environment environment) {
+        java.time.Duration threshold = environment.getProperty(
+                "posts.vk.overdue-waiting-permissions-threshold",
+                java.time.Duration.class,
+                VkAccountIncidentJdbc.DEFAULT_OVERDUE_WAITING_PERMISSIONS_THRESHOLD);
+        return new VkAccountIncidentJdbc(JdbcClient.create(dataSource), threshold);
     }
 
     @Bean
