@@ -13,6 +13,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import ru.posts.grabber.config.GrabberConfigSupport;
@@ -26,6 +27,7 @@ import ru.posts.persistence.entity.GrabberItemEntity;
  * rule in safe auto-scheduling mode goes: one target group and one time slot.
  */
 @Component
+@Profile("!openapi")
 public class SafeAutoScheduleService {
 
     public static final String CONFIG_KEY = "safe_auto_schedule";
