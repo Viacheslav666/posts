@@ -10,10 +10,11 @@ import ru.posts.social.api.SocialApiException;
 class PublicationProcessorLimiterTest {
     @org.junit.jupiter.api.Test
     void authProbeIsScopedToVkCodeFive() {
-        assertThat(PublicationProcessor.isUnconfirmedVkAuth("vk", "5")).isTrue();
-        assertThat(PublicationProcessor.isUnconfirmedVkAuth("tg", "5")).isFalse();
-        assertThat(PublicationProcessor.isUnconfirmedVkAuth("vk", "15")).isFalse();
-        assertThat(PublicationProcessor.isUnconfirmedVkAuth("vk", null)).isFalse();
+        assertThat(PublicationProcessor.isUnconfirmedVkAuth("vk", "5", "post")).isTrue();
+        assertThat(PublicationProcessor.isUnconfirmedVkAuth("vk", "5", "story")).isFalse();
+        assertThat(PublicationProcessor.isUnconfirmedVkAuth("tg", "5", "post")).isFalse();
+        assertThat(PublicationProcessor.isUnconfirmedVkAuth("vk", "15", "post")).isFalse();
+        assertThat(PublicationProcessor.isUnconfirmedVkAuth("vk", null, "post")).isFalse();
     }
 
     @Test

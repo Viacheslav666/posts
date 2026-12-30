@@ -56,6 +56,7 @@ class Be28MaxMediaIT {
 
     @DynamicPropertySource
     static void registerProps(DynamicPropertyRegistry registry) {
+        SharedPipelineInfra.configureStorage(registry);
         registry.add("spring.data.redis.host", REDIS::getHost);
         registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
         registry.add("posts.ratelimit.redis-uri", () -> "redis://" + REDIS.getHost() + ":" + REDIS.getMappedPort(6379));
@@ -80,16 +81,7 @@ class Be28MaxMediaIT {
         UUID workspaceId = PipelineTestSupport.seedWorkspace(jdbcTemplate);
         UUID channelId = PipelineTestSupport.seedChannel(jdbcTemplate, workspaceId, "max", "max-chat-28", "channel");
 
-        UUID mediaId = UuidV7.generate();
-        jdbcTemplate.update(
-                """
-                INSERT INTO media_assets (id, workspace_id, kind, s3_key, mime, size_bytes, sha256, status)
-                VALUES (?, ?, 'image', ?, 'image/jpeg', 4, ?, 'ready')
-                """,
-                mediaId,
-                workspaceId,
-                "it/be28-max/" + mediaId + ".jpg",
-                "sha-max-" + mediaId);
+        UUID mediaId = PipelineTestSupport.seedStoryMedia(jdbcTemplate, workspaceId);
 
         UUID postId = UuidV7.generate();
         UUID variantId = UuidV7.generate();
