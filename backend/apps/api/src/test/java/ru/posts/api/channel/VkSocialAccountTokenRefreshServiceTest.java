@@ -261,7 +261,7 @@ class VkSocialAccountTokenRefreshServiceTest {
     }
 
     @Test
-    void otherRefreshErrorDoesNotRetry() {
+    void invalidGrantBlocksSubsequentRefreshUntilReconnection() {
         server.expect(requestTo(TOKEN_URI))
                 .andRespond(withStatus(HttpStatus.FORBIDDEN)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -273,8 +273,15 @@ class VkSocialAccountTokenRefreshServiceTest {
         server.verify();
         assertThat(account.getTokenVersion()).isEqualTo(3);
 
-        account.setTokenExpiresAt(Instant.now().minus(1, ChronoUnit.MINUTES));
-        server.reset();
+        assertThat(account.getConnectionState()).isEqualTo("REAUTH_REQUIRED");
+        assertThat(account.isPublishingPaused()).isTrue();
+        assertThat(refresher.ensureFresh(accountId)).isSameAs(account);
+        server.verify();
+        verify(socialAccountRepository, times(1)).save(account);
+    }
+
+    @Test
+    void serverErrorDoesNotRetry() {
         server.expect(requestTo(TOKEN_URI))
                 .andRespond(withSuccess("{\"error\":\"server_error\"}", MediaType.APPLICATION_JSON));
         assertThatThrownBy(() -> refresher.ensureFresh(accountId))
@@ -314,7 +321,7 @@ class VkSocialAccountTokenRefreshServiceTest {
     }
 
     @Test
-    void http200And403WithBodyAnd403WithoutBodyStayDistinct() {
+    void invalidGrantAfterRotationPreservesAccessTokenAndRedactsError() {
         respondWith(
                 """
                 {"access_token":"new-at","refresh_token":"new-rt","expires_in":3600,"scope":"wall","state":"%s"}
@@ -343,13 +350,18 @@ class VkSocialAccountTokenRefreshServiceTest {
         assertThat(account.isScopesConfirmed()).isFalse();
         assertThat(account.getScopes()).contains("wall", "groups");
 
-        account.setTokenExpiresAt(Instant.now().minus(1, ChronoUnit.MINUTES));
-        server.reset();
+        server.verify();
+    }
+
+    @Test
+    void forbiddenWithoutBodyDoesNotImplyInvalidGrant() {
         server.expect(requestTo(TOKEN_URI)).andRespond(withStatus(HttpStatus.FORBIDDEN));
         assertThatThrownBy(() -> refresher.ensureFresh(accountId))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("OAuth token exchange failed for vk without a provider error");
-        assertThat(crypto.unseal(dek, account.getAccessTokenEnc())).isEqualTo("new-at");
+        assertThat(crypto.unseal(dek, account.getAccessTokenEnc())).isEqualTo("old-at");
+        assertThat(account.isPublishingPaused()).isFalse();
+        server.verify();
     }
 
     @Test
