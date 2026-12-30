@@ -70,6 +70,9 @@ public final class VkConnectionLabels {
             return "VK ID не вернул список прав при обновлении токена. Последние известные права сохранены, но для текущего токена они не подтверждены.";
         }
         if (VkScopeLedger.TEMPORARILY_BLOCKED.equals(connectionState)) {
+            if ("refresh_scope_narrowed_retrying".equals(connectionReason)) {
+                return "VK ID при обновлении токена вернул урезанный список прав. Публикации временно приостановлены, выполняется автоматический повтор обновления токена.";
+            }
             return "Обновление токена не завершилось. Публикации временно приостановлены. Если статус не восстановится, переподключите ВКонтакте.";
         }
         if ("refresh_timeout".equals(connectionReason) || "invalid_grant".equals(connectionReason)) {

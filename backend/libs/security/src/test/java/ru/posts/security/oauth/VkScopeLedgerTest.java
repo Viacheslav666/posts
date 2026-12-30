@@ -113,20 +113,25 @@ class VkScopeLedgerTest {
     }
 
     @Test
-    void applyNarrowedDeferredKeepsActiveGrantAndRecordsLostScopes() {
+    void applyNarrowedRetryingStoresActualScopesLostScopesAndTemporarilyPauses() {
         SocialAccountEntity account = account("wall", "groups", "photos", "video", "docs");
         Instant now = Instant.parse("2026-12-30T09:45:39Z");
 
-        VkScopeLedger.Outcome outcome =
-                VkScopeLedger.applyNarrowedDeferred(account, new String[] {"vkid.personal_info"}, now);
+        VkScopeLedger.Outcome outcome = VkScopeLedger.applyNarrowedRetrying(
+                account,
+                new String[] {"vkid.personal_info"},
+                VkIdUserTokenRefresher.REASON_REFRESH_SCOPE_NARROWED_RETRYING,
+                now);
 
-        assertThat(outcome.scenario()).isEqualTo("NARROWED_DEFERRED");
-        assertThat(account.getScopes()).containsExactly("wall", "groups", "photos", "video", "docs");
+        assertThat(outcome.scenario()).isEqualTo("NARROWED_RETRYING");
+        assertThat(account.getScopes()).containsExactly("vkid.personal_info");
         assertThat(account.getLastKnownScopes()).containsExactly("wall", "groups", "photos", "video", "docs");
         assertThat(account.getLostScopes()).containsExactly("wall", "groups", "photos", "video", "docs");
-        assertThat(account.isScopesConfirmed()).isFalse();
-        assertThat(account.isPublishingPaused()).isFalse();
-        assertThat(account.getConnectionState()).isEqualTo(VkScopeLedger.ACTIVE);
+        assertThat(account.isScopesConfirmed()).isTrue();
+        assertThat(account.isPublishingPaused()).isTrue();
+        assertThat(account.getConnectionState()).isEqualTo(VkScopeLedger.TEMPORARILY_BLOCKED);
+        assertThat(account.getConnectionReason())
+                .isEqualTo(VkIdUserTokenRefresher.REASON_REFRESH_SCOPE_NARROWED_RETRYING);
         assertThat(account.getLastScopeChangeAt()).isEqualTo(now);
     }
 

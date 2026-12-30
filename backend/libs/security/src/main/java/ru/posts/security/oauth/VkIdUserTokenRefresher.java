@@ -46,6 +46,7 @@ public class VkIdUserTokenRefresher {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String PERSONAL_INFO_SCOPE = "vkid.personal_info";
     public static final String REASON_REFRESH_SCOPE_NARROWED = "refresh_scope_narrowed";
+    public static final String REASON_REFRESH_SCOPE_NARROWED_RETRYING = "refresh_scope_narrowed_retrying";
     static final int MAX_NARROWED_RETRIES = 3;
     private static final Duration[] NARROWED_RETRY_BACKOFF =
             new Duration[] {Duration.ofMinutes(2), Duration.ofMinutes(5), Duration.ofMinutes(10)};
@@ -287,18 +288,18 @@ public class VkIdUserTokenRefresher {
         }
         String[] returnedScopes = parseScopes(body);
         String rotated = text(body, "refresh_token");
+        long expiresIn = body.path("expires_in").asLong(3600);
         Instant now = clock.instant();
         String[] previousScopes = VkScopeLedger.previousGrant(locked);
         if (VkScopeLedger.isNarrowedRefreshGrant(previousScopes, returnedScopes)) {
             return handleNarrowedRefresh(
-                    locked, versionBefore, rotated, returnedScopes, attempt, strategy, elapsed, now);
+                    locked, versionBefore, access, rotated, expiresIn, returnedScopes, attempt, strategy, elapsed, now);
         }
         boolean recoveredFromNarrowed = locked.getRefreshRetryCount() > 0 && returnedScopes != null;
         locked.setAccessTokenEnc(seal(locked.getWorkspaceId(), access));
         if (rotated != null && !rotated.isBlank()) {
             locked.setRefreshTokenEnc(seal(locked.getWorkspaceId(), rotated));
         }
-        long expiresIn = body.path("expires_in").asLong(3600);
         locked.setTokenExpiresAt(now.plusSeconds(expiresIn));
         locked.setTokenVersion(versionBefore + 1);
         locked.setLastRefreshAt(now);
@@ -350,60 +351,58 @@ public class VkIdUserTokenRefresher {
     }
 
     /**
-     * Guards against VK ID returning a narrowed refresh scope (e.g. {@code vkid.personal_info}
-     * only). Because VK ID rotates refresh tokens on every exchange, the new {@code refresh_token}
-     * is persisted immediately so retries can proceed, while the previous working
-     * {@code access_token} and active scopes are preserved until the old token expires and retries
-     * are exhausted.
+     * Handles a VK ID refresh that returned a narrowed scope list (e.g. {@code vkid.personal_info}
+     * only). Per VK ID docs the previous token pair is invalidated immediately on exchange, so the
+     * new pair and actual scopes are always persisted, publishing is temporarily paused with
+     * {@code refresh_scope_narrowed_retrying}, and retries with the rotated refresh token are
+     * scheduled at 2m, 5m, and 10m before transitioning to {@code REAUTH_REQUIRED}.
      */
     private RefreshResult handleNarrowedRefresh(
             SocialAccountEntity locked,
             int versionBefore,
+            String accessToken,
             String rotatedRefreshToken,
+            long expiresIn,
             String[] returnedScopes,
             RefreshAttempt attempt,
             VkRefreshStrategy strategy,
             Duration elapsed,
             Instant now) {
+        locked.setAccessTokenEnc(seal(locked.getWorkspaceId(), accessToken));
         if (rotatedRefreshToken != null && !rotatedRefreshToken.isBlank()) {
             locked.setRefreshTokenEnc(seal(locked.getWorkspaceId(), rotatedRefreshToken));
         }
-        Instant oldExpiresAt = locked.getTokenExpiresAt();
-        boolean oldTokenExpired = oldExpiresAt == null || !oldExpiresAt.isAfter(now);
+        locked.setTokenExpiresAt(now.plusSeconds(expiresIn));
+        locked.setTokenVersion(versionBefore + 1);
+        locked.setLastRefreshAt(now);
+        locked.setRefreshUncertain(false);
         int nextRetryCount = locked.getRefreshRetryCount() + 1;
-        boolean finalLoss = oldTokenExpired && nextRetryCount >= MAX_NARROWED_RETRIES;
+        boolean finalLoss = nextRetryCount > MAX_NARROWED_RETRIES;
 
         if (!finalLoss) {
-            Instant retryAfter = (!oldTokenExpired && nextRetryCount >= MAX_NARROWED_RETRIES)
-                    ? oldExpiresAt
-                    : now.plus(backoffForRetry(nextRetryCount));
-            locked.setLastRefreshAt(now);
-            locked.setRefreshUncertain(false);
+            Instant retryAfter = now.plus(backoffForRetry(nextRetryCount));
             locked.setRefreshRetryCount(nextRetryCount);
             locked.setRefreshRetryAfter(retryAfter);
-            VkScopeLedger.Outcome outcome = VkScopeLedger.applyNarrowedDeferred(locked, returnedScopes, now);
+            VkScopeLedger.Outcome outcome = VkScopeLedger.applyNarrowedRetrying(
+                    locked, returnedScopes, REASON_REFRESH_SCOPE_NARROWED_RETRYING, now);
             locked.setUpdatedAt(now);
             SocialAccountEntity saved = accounts.save(locked);
             log.warn(
-                    "vk.token.refresh.scope_narrowed_deferred socialAccountId={} requestedScope={} returnedScope={} lost={} retryCount={} retryAfter={} oldTokenExpired={} tokenVersion={} strategy={}",
+                    "vk.token.refresh.scope_narrowed_retrying socialAccountId={} requestedScope={} returnedScope={} lost={} retryCount={} retryAfter={} tokenVersion={} strategy={}",
                     saved.getId(),
                     scopeLabel(attempt.sentScope),
                     String.join(" ", returnedScopes),
                     String.join(" ", outcome.lostScopes()),
                     nextRetryCount,
                     retryAfter,
-                    oldTokenExpired,
                     saved.getTokenVersion(),
                     strategy.name());
             auditRefresh(saved, versionBefore, attempt.sentScope, returnedScopes, outcome.scenario());
-            metrics.recordRefresh(strategy.name(), "scope_narrowed_deferred", elapsed);
-            metrics.recordScopeNarrowed("deferred");
+            metrics.recordRefresh(strategy.name(), "scope_narrowed_retrying", elapsed);
+            metrics.recordScopeNarrowed("retrying");
             return new RefreshResult(saved, null);
         }
 
-        locked.setTokenVersion(versionBefore + 1);
-        locked.setLastRefreshAt(now);
-        locked.setRefreshUncertain(false);
         locked.setRefreshRetryCount(nextRetryCount);
         locked.setRefreshRetryAfter(null);
         VkScopeLedger.Outcome outcome = VkScopeLedger.applyRefresh(locked, returnedScopes, now);

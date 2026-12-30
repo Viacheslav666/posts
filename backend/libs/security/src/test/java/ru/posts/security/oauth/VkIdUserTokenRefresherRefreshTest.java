@@ -126,7 +126,7 @@ class VkIdUserTokenRefresherRefreshTest {
     }
 
     @Test
-    void sdkCompatiblePersonalInfoResponseKeepsOldAccessTokenPersistsRotatedRefreshAndSchedulesRetry() {
+    void sdkCompatiblePersonalInfoResponsePersistsNewPairParksAndSchedulesRetry() {
         properties.setVkRefreshStrategy("SDK_COMPATIBLE");
         AtomicReference<String> uri = new AtomicReference<>();
         server.expect(request -> uri.set(request.getURI().toString()))
@@ -136,15 +136,17 @@ class VkIdUserTokenRefresherRefreshTest {
 
         assertThat(query(uri.get(), "scope")).contains("wall");
         assertThat(query(uri.get(), "scope")).contains("groups");
-        assertThat(crypto.unseal(dek, fresh.getAccessTokenEnc())).isEqualTo("old-at");
+        assertThat(crypto.unseal(dek, fresh.getAccessTokenEnc())).isEqualTo("new-at");
         assertThat(crypto.unseal(dek, fresh.getRefreshTokenEnc())).isEqualTo("new-rt");
-        assertThat(fresh.getScopes()).containsExactly("groups", "wall", "photos", "vkid.personal_info");
+        assertThat(fresh.getScopes()).containsExactly("vkid.personal_info");
         assertThat(fresh.getLastKnownScopes()).contains("wall", "groups");
         assertThat(fresh.getLostScopes()).containsExactly("groups", "wall", "photos");
-        assertThat(fresh.isScopesConfirmed()).isFalse();
-        assertThat(fresh.isPublishingPaused()).isFalse();
-        assertThat(fresh.getConnectionState()).isEqualTo(VkScopeLedger.ACTIVE);
-        assertThat(fresh.getTokenVersion()).isEqualTo(33);
+        assertThat(fresh.isScopesConfirmed()).isTrue();
+        assertThat(fresh.isPublishingPaused()).isTrue();
+        assertThat(fresh.getConnectionState()).isEqualTo(VkScopeLedger.TEMPORARILY_BLOCKED);
+        assertThat(fresh.getConnectionReason())
+                .isEqualTo(VkIdUserTokenRefresher.REASON_REFRESH_SCOPE_NARROWED_RETRYING);
+        assertThat(fresh.getTokenVersion()).isEqualTo(34);
         assertThat(fresh.getRefreshRetryCount()).isEqualTo(1);
         assertThat(fresh.getRefreshRetryAfter()).isNotNull();
         server.verify();

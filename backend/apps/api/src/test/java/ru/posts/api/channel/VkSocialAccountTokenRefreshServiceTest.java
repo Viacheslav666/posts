@@ -210,15 +210,16 @@ class VkSocialAccountTokenRefreshServiceTest {
 
         SocialAccountEntity fresh = refresher.ensureFresh(accountId);
 
-        assertThat(fresh.getScopes()).containsExactly("wall", "groups", "vkid.personal_info");
+        assertThat(fresh.getScopes()).containsExactly("vkid.personal_info");
         assertThat(fresh.getLostScopes()).containsExactly("wall", "groups");
-        assertThat(fresh.isScopesConfirmed()).isFalse();
-        assertThat(fresh.getTokenVersion()).isEqualTo(3);
+        assertThat(fresh.isScopesConfirmed()).isTrue();
+        assertThat(fresh.getTokenVersion()).isEqualTo(4);
         assertThat(fresh.getRefreshRetryCount()).isEqualTo(1);
         assertThat(fresh.getRefreshRetryAfter()).isNotNull();
-        assertThat(fresh.isPublishingPaused()).isFalse();
-        assertThat(fresh.getConnectionState()).isEqualTo("ACTIVE");
-        assertThat(crypto.unseal(dek, fresh.getAccessTokenEnc())).isEqualTo("old-at");
+        assertThat(fresh.isPublishingPaused()).isTrue();
+        assertThat(fresh.getConnectionState()).isEqualTo("TEMPORARILY_BLOCKED");
+        assertThat(fresh.getConnectionReason()).isEqualTo("refresh_scope_narrowed_retrying");
+        assertThat(crypto.unseal(dek, fresh.getAccessTokenEnc())).isEqualTo("new-at");
         assertThat(crypto.unseal(dek, fresh.getRefreshTokenEnc())).isEqualTo("new-rt");
     }
 

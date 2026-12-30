@@ -252,6 +252,31 @@ public class PublicationProcessor {
                 result = invokeSocial(ctx, content, claim);
             } catch (Exception publishEx) {
                 if ("vk".equals(claim.network())
+                        && isVkAuthErrorFive(unwrap(publishEx))
+                        && ctx.socialAccountId() != null
+                        && ctx.tokenVersion() != null) {
+                    ChannelContext freshCtx = channelAccessResolver.context(
+                            claim.workspaceId(),
+                            claim.channelId(),
+                            claim.externalChannelId(),
+                            Network.fromCode(claim.network()));
+                    if (isFreshAccountToken(ctx, freshCtx)) {
+                        attemptedContext = freshCtx;
+                        ChannelAccessResolver.PublishGate freshGate =
+                                channelAccessResolver.publishGate(claim.channelId());
+                        if (freshGate != null && parkIfPermissionsMissing(claim, freshCtx, freshGate)) {
+                            return true;
+                        }
+                        log.info(
+                                "vk.publish.retry_after_token_rotation socialAccountId={} oldTokenVersion={} newTokenVersion={}",
+                                freshCtx.socialAccountId(),
+                                ctx.tokenVersion(),
+                                freshCtx.tokenVersion());
+                        result = invokeSocial(freshCtx, content, claim);
+                    } else {
+                        throw publishEx;
+                    }
+                } else if ("vk".equals(claim.network())
                         && enriched.usedAccountCachedMedia()
                         && VkAttachmentRejected.matches(unwrap(publishEx))) {
                     mediaPublishSupport.dropAccountCache(claim, ctx);
@@ -896,6 +921,21 @@ public class PublicationProcessor {
             return rejectionProbe.inspect(ctx, vk);
         }
         return "vk_auth_unconfirmed";
+    }
+
+    static boolean isVkAuthErrorFive(Throwable error) {
+        return error instanceof SocialApiException social
+                && "5".equals(social.providerCode().orElse(null));
+    }
+
+    static boolean isFreshAccountToken(ChannelContext previous, ChannelContext refreshed) {
+        return previous != null
+                && refreshed != null
+                && previous.socialAccountId() != null
+                && previous.socialAccountId().equals(refreshed.socialAccountId())
+                && previous.tokenVersion() != null
+                && refreshed.tokenVersion() != null
+                && !previous.tokenVersion().equals(refreshed.tokenVersion());
     }
 
     static boolean isUnconfirmedVkAuth(String network, String code, String contentKind) {

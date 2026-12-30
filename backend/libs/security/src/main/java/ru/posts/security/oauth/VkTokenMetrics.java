@@ -34,9 +34,9 @@ public final class VkTokenMetrics {
             "unconfirmed",
             "scope_loss",
             "skipped",
-            "scope_narrowed_deferred",
+            "scope_narrowed_retrying",
             "scope_recovered");
-    private static final Set<String> NARROWED_OUTCOMES = Set.of("deferred", "recovered", "final_loss");
+    private static final Set<String> NARROWED_OUTCOMES = Set.of("retrying", "recovered", "final_loss");
     private static final Set<String> FAILURE_REASONS = Set.of(
             "timeout",
             "invalid_grant",

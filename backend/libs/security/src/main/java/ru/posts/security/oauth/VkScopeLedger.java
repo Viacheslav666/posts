@@ -17,8 +17,9 @@ import ru.posts.persistence.entity.SocialAccountEntity;
  *   <li>B — {@code scope} omitted: keep last known rights, {@code scopes_confirmed=false}
  *   <li>C — explicit list drops a required right such as {@code wall} or {@code groups}
  *   <li>D — explicit list drops a media right such as {@code photos}; {@code wall} and {@code groups} remain
- *   <li>NARROWED_DEFERRED — refresh returned a narrowed explicit scope list; previous working access
- *       token is kept until retry/expiry while lost scopes are recorded truthfully
+ *   <li>NARROWED_RETRYING — refresh returned a narrowed explicit scope list; new token pair and
+ *       actual granted scopes are persisted, lost scopes are recorded truthfully, and publishing is
+ *       temporarily paused while automatic retries run
  * </ul>
  */
 public final class VkScopeLedger {
@@ -67,24 +68,29 @@ public final class VkScopeLedger {
     }
 
     /**
-     * Records a narrowed refresh response when the caller keeps the previous working access token
-     * and schedules a retry with the rotated refresh token. Lost scopes are recorded truthfully
-     * without overwriting the active access token's scopes or prematurely pausing an active account.
+     * Records a narrowed refresh response after persisting the new token pair. Actual granted scopes
+     * and truthful {@code lost_scopes} are stored, {@code last_known_scopes} keeps the pre-narrowing
+     * grant so retries keep detecting narrowing, and publishing is temporarily paused until a retry
+     * restores full scopes or retries are exhausted.
      */
-    public static Outcome applyNarrowedDeferred(SocialAccountEntity account, String[] returnedScopes, Instant now) {
+    public static Outcome applyNarrowedRetrying(
+            SocialAccountEntity account, String[] returnedScopes, String connectionReason, Instant now) {
         String[] previous = previousGrant(account);
         String[] current = distinct(returnedScopes);
         String[] lost = difference(previous, current);
-        account.setScopes(previous);
+        account.setScopes(current);
         account.setLastKnownScopes(previous);
-        account.setScopesConfirmed(false);
+        account.setScopesConfirmed(true);
         account.setLostScopes(lost);
         if (lost.length > 0) {
             account.setLastScopeChangeAt(now);
         }
+        account.setConnectionState(TEMPORARILY_BLOCKED);
+        account.setConnectionReason(connectionReason);
+        account.setPublishingPaused(true);
         boolean wallLost = contains(previous, WALL) && !contains(current, WALL);
         boolean photosLost = contains(previous, PHOTOS) && !contains(current, PHOTOS);
-        return outcome("NARROWED_DEFERRED", account, new String[0], wallLost, photosLost);
+        return outcome("NARROWED_RETRYING", account, new String[0], wallLost, photosLost);
     }
 
     /**
