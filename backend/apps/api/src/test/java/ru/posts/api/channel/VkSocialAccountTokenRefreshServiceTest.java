@@ -189,7 +189,7 @@ class VkSocialAccountTokenRefreshServiceTest {
         account.setScopesConfirmed(true);
         account.setRequestedScopes(new String[0]);
 
-        assertThat(captureRefreshScope()).isEqualTo("groups wall");
+        assertThat(captureRefreshScope()).isEqualTo("groups wall photos video docs");
     }
 
     @Test
