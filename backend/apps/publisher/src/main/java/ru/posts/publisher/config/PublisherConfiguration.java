@@ -66,8 +66,10 @@ public class PublisherConfiguration {
     }
 
     @Bean
-    CircuitBreakerRegistry circuitBreakerRegistry() {
+    CircuitBreakerRegistry circuitBreakerRegistry(PublisherProperties properties) {
         CircuitBreakerConfig config = CircuitBreakerConfig.custom()
+                .ignoreException(error -> "vk".equals(properties.network())
+                        && ru.posts.publisher.service.VkAccountBreakers.localFailure(error))
                 .failureRateThreshold(50)
                 .waitDurationInOpenState(Duration.ofSeconds(30))
                 .slidingWindowSize(20)

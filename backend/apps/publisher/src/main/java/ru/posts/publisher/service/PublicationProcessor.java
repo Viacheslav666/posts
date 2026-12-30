@@ -65,6 +65,7 @@ public class PublicationProcessor {
     private final SocialAdapter socialAdapter;
     private final SocialRateLimiter rateLimiter;
     private final CircuitBreaker circuitBreaker;
+    private final VkAccountBreakers accountBreakers = new VkAccountBreakers();
     private final TimeLimiter timeLimiter;
     private final Bulkhead bulkhead;
     private final ExecutorService executorService;
@@ -348,7 +349,10 @@ public class PublicationProcessor {
             return socialAdapter.publish(ctx, content, claim.idempotencyKey());
         };
         Callable<PublishResult> withBulkhead = Bulkhead.decorateCallable(bulkhead, publishCall);
-        Callable<PublishResult> withCb = CircuitBreaker.decorateCallable(circuitBreaker, withBulkhead);
+        Callable<PublishResult> guarded = CircuitBreaker.decorateCallable(circuitBreaker, withBulkhead);
+        Callable<PublishResult> withCb = "vk".equals(claim.network()) && ctx.socialAccountId() != null
+                ? CircuitBreaker.decorateCallable(accountBreakers.forAccount(ctx.socialAccountId()), guarded)
+                : guarded;
         Callable<PublishResult> withTimeout =
                 () -> timeLimiter.executeFutureSupplier(() -> CompletableFuture.supplyAsync(
                         () -> {
@@ -383,6 +387,10 @@ public class PublicationProcessor {
             PublicationClaim claim, Instant startedAt, Exception ex, ChannelContext attemptedContext) {
         UUID attemptedAccount = attemptedContext == null ? null : attemptedContext.socialAccountId();
         Throwable root = unwrap(ex);
+        if (root instanceof CallNotPermittedException && "vk".equals(claim.network())) {
+            deferLimiter(claim, Duration.ofSeconds(30), "vk_circuit_open", "Временная пауза запросов ВКонтакте");
+            return true;
+        }
         ErrorClass errorClass = classify(root);
         if ("vk".equals(claim.network())
                 && root instanceof ru.posts.security.oauth.VkIdUserTokenRefresher.RefreshBlocked blocked) {
