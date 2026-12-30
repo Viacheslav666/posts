@@ -615,6 +615,15 @@ public class ChannelServiceImpl implements ChannelService {
                         accountIncidents.resumeWaitingPermissions(account.getId(), account.getScopes(), confirmOverdue);
             }
         }
+        if (resumed == 0) {
+            log.info("vk.account.publishing.no_resume workspaceId={} overdue={}", workspaceId, overdue);
+            return new ChannelDtos.ResumeVkPublicationsResponse(
+                    0,
+                    overdue,
+                    false,
+                    "Нет публикаций, доступных для возобновления. Проверьте права и состояние групп.",
+                    buildVkConnection(workspaceId));
+        }
         log.info("vk.account.publishing.resumed workspaceId={} resumed={}", workspaceId, resumed);
         return new ChannelDtos.ResumeVkPublicationsResponse(
                 resumed,
@@ -1015,10 +1024,16 @@ public class ChannelServiceImpl implements ChannelService {
         if (account.isScopesConfirmed()
                 && ru.posts.security.oauth.VkScopeLedger.hasScope(account.getScopes(), "wall")) {
             accountIncidents.restoreChannelsAfterWall(account.getId());
-            accountIncidents.resumeWaitingPermissions(account.getId(), account.getScopes(), false);
+            int resumed = accountIncidents.resumeWaitingPermissions(account.getId(), account.getScopes(), false);
             accountIncidents.clearIncidentNotification(account.getId());
             log.info("vk.token.scopes.restored socialAccountId={}", account.getId());
-            log.info("vk.account.publishing.resumed socialAccountId={}", account.getId());
+            if (resumed > 0)
+                log.info("vk.account.publishing.resumed socialAccountId={} resumed={}", account.getId(), resumed);
+            else
+                log.info(
+                        "vk.account.publishing.no_resume socialAccountId={} overdue={}",
+                        account.getId(),
+                        overdueCount(account.getId()));
         }
     }
 

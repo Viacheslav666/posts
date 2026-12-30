@@ -137,6 +137,7 @@ public final class VkScopeLedger {
         } else {
             scenario = restored.length > 0 || !hadWall ? "A_RESTORED" : "A";
             account.setConnectionState(ACTIVE);
+            account.setConnectionReason(null);
             account.setPublishingPaused(false);
             account.setLostScopes(new String[0]);
         }

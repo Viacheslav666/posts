@@ -7,6 +7,21 @@ import org.junit.jupiter.api.Test;
 import ru.posts.persistence.entity.SocialAccountEntity;
 
 class VkScopeLedgerTest {
+    @Test
+    void unconfirmedRotationCannotClearIncidentButVerifiedGrantDoes() {
+        var account = account("wall", "groups", "photos", "video", "docs");
+        account.setPublishingPaused(true);
+        account.setConnectionReason("invalid_grant");
+        account.setConnectionState(VkScopeLedger.REAUTH_REQUIRED);
+        VkScopeLedger.applyRefresh(account, new String[] {"vkid.personal_info"}, Instant.now());
+        assertThat(account.getConnectionReason()).isEqualTo("invalid_grant");
+        assertThat(account.isPublishingPaused()).isTrue();
+        assertThat(account.isScopesConfirmed()).isFalse();
+        VkScopeLedger.apply(account, new String[] {"wall", "groups", "photos", "video", "docs"}, Instant.now());
+        assertThat(account.getConnectionReason()).isNull();
+        assertThat(account.isPublishingPaused()).isFalse();
+        assertThat(account.isScopesConfirmed()).isTrue();
+    }
 
     @Test
     void vk01_explicitGrantKeepsWallAndGroups() {
