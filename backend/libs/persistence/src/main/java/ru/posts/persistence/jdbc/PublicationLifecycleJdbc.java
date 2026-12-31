@@ -247,6 +247,32 @@ public class PublicationLifecycleJdbc {
      * incremented {@code attempts}; this rolls that increment back so the wait is not a publish
      * attempt and the next pass does not run {@code wall.get} reconciliation.
      */
+    /**
+     * Releases an {@code in_progress} claim when a stale worker detects a newer plan version.
+     * Leaves terminal states ({@code cancelled}, {@code succeeded}) untouched and preserves the
+     * rescheduled {@code next_attempt_at}.
+     */
+    @Transactional
+    public int releaseStaleClaim(UUID id, Instant runAt) {
+        int updated = jdbcClient
+                .sql(
+                        """
+                        UPDATE publications
+                        SET state = 'pending',
+                            attempts = GREATEST(attempts - 1, 0),
+                            locked_by = NULL,
+                            locked_until = NULL
+                        WHERE id = :id AND run_at = :runAt AND state = 'in_progress'
+                        """)
+                .param("id", id)
+                .param("runAt", Timestamp.from(runAt))
+                .update();
+        if (updated > 0) {
+            PostStatusRefresher.refreshByPublication(jdbcClient, id, runAt);
+        }
+        return updated;
+    }
+
     @Transactional
     public void deferWithoutAttempt(
             UUID id, Instant runAt, Instant nextAttemptAt, String errorCode, String errorMessage) {

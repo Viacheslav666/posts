@@ -289,7 +289,7 @@ class VkGrabberSafeQueueProcessorIT {
     }
 
     @Test
-    void staleWorkerAfterRescheduleDoesNotCallVk() {
+    void staleWorkerAfterRescheduleExitsWithoutCallingVkAndReleasesInProgressState() {
         Seed seed = seedAccount(true, 400);
         bindChannel(seed, "vk");
         Instant t0 = clock.instant();
@@ -301,12 +301,27 @@ class VkGrabberSafeQueueProcessorIT {
                 Duration.ofHours(24),
                 t0,
                 new Random(7L));
-        // Cancel before send (simulates reschedule/cancel while command is in flight in RabbitMQ)
-        queueJdbc.cancelReservation(g1.id(), g1.runAt(), t0, true);
-        // Even if a stale queued command runs, PublicationLifecycleJdbc.claimQueued ignores cancelled,
-        // and even if state were forced to queued with stale version, pre-send guard exits with STALE.
+        // Simulate reschedule happening AFTER claimQueued (during media upload): bump version via reschedule
+        // while the worker's claim still holds the older safeQueueVersion = 1.
+        MediaPublishSupport rescheduleHook = mock(MediaPublishSupport.class);
+        when(rescheduleHook.withOptionsMeta(any(), any())).thenAnswer(inv -> inv.getArgument(1));
+        when(rescheduleHook.enrichDetailed(any(), any(), any(), any(), any(Boolean.class), any()))
+                .thenAnswer(inv -> {
+                    queueJdbc.rescheduleReservation(g1.id(), g1.runAt(), t0.plusSeconds(600), "manual_move", t0);
+                    return new MediaPublishSupport.EnrichResult(inv.getArgument(1), false);
+                });
+        org.springframework.test.util.ReflectionTestUtils.setField(processor, "mediaPublishSupport", rescheduleHook);
+
+        markQueued(g1.id());
         assertThat(processor.process(g1.id())).isTrue();
         assertThat(vkCreatedCount.get()).isZero();
+        String stateAfter = jdbc.queryForObject("SELECT state FROM publications WHERE id = ?", String.class, g1.id());
+        String lockedBy = jdbc.queryForObject("SELECT locked_by FROM publications WHERE id = ?", String.class, g1.id());
+        Integer attempts =
+                jdbc.queryForObject("SELECT attempts FROM publications WHERE id = ?", Integer.class, g1.id());
+        assertThat(stateAfter).isEqualTo("pending");
+        assertThat(lockedBy).isNull();
+        assertThat(attempts).isZero();
     }
 
     @Test

@@ -81,6 +81,18 @@ public class VkGrabberQueueJdbc {
         }
     }
 
+    /** Cheap read-only flag check (no FOR UPDATE). */
+    public boolean isModeEnabled(UUID accountId) {
+        if (accountId == null) {
+            return false;
+        }
+        return jdbc.sql("SELECT grabber_safe_queue_enabled FROM social_accounts WHERE id = :id")
+                .param("id", accountId)
+                .query(Boolean.class)
+                .optional()
+                .orElse(false);
+    }
+
     public Optional<AccountSettings> loadAccountSettings(UUID accountId) {
         if (accountId == null) {
             return Optional.empty();
@@ -133,6 +145,9 @@ public class VkGrabberQueueJdbc {
         Duration ttl = freshnessTtl == null ? VkGrabberQueueConfig.DEFAULT_FRESHNESS : freshnessTtl;
         Random rng = random == null ? ThreadLocalRandom.current() : random;
 
+        if (!isModeEnabled(accountId)) {
+            return new ReservationResult(false, List.of());
+        }
         Optional<AccountSettings> locked = lockAccount(accountId);
         if (locked.isEmpty() || !locked.get().enabled()) {
             return new ReservationResult(false, List.of());
@@ -243,6 +258,9 @@ public class VkGrabberQueueJdbc {
         Duration ttl = lockTtl == null ? Duration.ofMinutes(3) : lockTtl;
         Random rng = random == null ? ThreadLocalRandom.current() : random;
 
+        if (!isModeEnabled(accountId)) {
+            return SendPermit.bypassModeOff();
+        }
         Optional<AccountSettings> locked = lockAccount(accountId);
         if (locked.isEmpty() || !locked.get().enabled()) {
             return SendPermit.bypassModeOff();
@@ -273,7 +291,7 @@ public class VkGrabberQueueJdbc {
                 || (pub.remotePostId() != null && !pub.remotePostId().isBlank())) {
             return SendPermit.stale("publication_" + pub.state());
         }
-        if (expectedVersion > 0 && pub.safeQueueVersion() != expectedVersion) {
+        if (pub.safeQueueVersion() != expectedVersion) {
             return SendPermit.stale("version_mismatch");
         }
 
@@ -450,16 +468,6 @@ public class VkGrabberQueueJdbc {
                     .param("expiresAt", Timestamp.from(clockNow.plus(VkGrabberQueueConfig.DEFAULT_FRESHNESS)))
                     .update();
         }
-
-        jdbc.sql(
-                        """
-                        UPDATE publications
-                        SET safe_queue_version = safe_queue_version + 1
-                        WHERE id = :id AND run_at = :runAt
-                        """)
-                .param("id", publicationId)
-                .param("runAt", Timestamp.from(publicationRunAt))
-                .update();
 
         return SendPermit.granted(reservationId, newPlanVersion);
     }

@@ -247,6 +247,7 @@ public class PublicationProcessor {
                 }
             }
 
+            boolean safeQueueEnabled = isVkGrabberSafeQueueEnabled(claim, ctx);
             if (!"vk".equals(claim.network())) {
                 RateLimitDecision decision = rateLimiter.tryAcquire(
                         claim.network(), claim.channelId().toString(), claim.externalChannelId());
@@ -254,7 +255,7 @@ public class PublicationProcessor {
                     deferLimiter(claim, decision.waitTime(), "rate_limited", "waiting for rate limiter");
                     return true;
                 }
-            } else if (!isVkGrabberSafeQueueEnabled(claim, ctx)) {
+            } else if (!safeQueueEnabled) {
                 String accountKey = channelAccessResolver.rateLimitKey(claim.channelId());
                 RateLimitDecision pace = vkAccountPublishLimiter.tryAcquire(accountKey);
                 if (!pace.allowed()) {
@@ -277,9 +278,7 @@ public class PublicationProcessor {
             transactionTemplate.executeWithoutResult(status -> remotePostRegistryJdbc.insertIntent(
                     claim.channelId(), claim.idempotencyKey(), intentFingerprint, intentExpires));
 
-            if (vkGrabberQueueJdbc != null
-                    && VkGrabberQueueConfig.isGrabberVkWall(claim.network(), claim.contentKind(), claim.source())
-                    && ctx.socialAccountId() != null) {
+            if (safeQueueEnabled) {
                 Instant guardNow = clock.instant();
                 VkGrabberQueueJdbc.SendPermit permit = vkGrabberQueueJdbc.tryAcquireSendPermit(
                         ctx.socialAccountId(),
@@ -295,6 +294,8 @@ public class PublicationProcessor {
                         // Mode OFF: identical to legacy behaviour.
                     }
                     case STALE -> {
+                        transactionTemplate.executeWithoutResult(
+                                status -> lifecycleJdbc.releaseStaleClaim(claim.id(), claim.runAt()));
                         log.info(
                                 "vk.grabber.safe_queue.stale publicationId={} reason={}",
                                 claim.id(),
@@ -995,10 +996,7 @@ public class PublicationProcessor {
                 || !VkGrabberQueueConfig.isGrabberVkWall(claim.network(), claim.contentKind(), claim.source())) {
             return false;
         }
-        return vkGrabberQueueJdbc
-                .loadAccountSettings(ctx.socialAccountId())
-                .map(VkGrabberQueueJdbc.AccountSettings::enabled)
-                .orElse(false);
+        return vkGrabberQueueJdbc.isModeEnabled(ctx.socialAccountId());
     }
 
     private void deferLimiter(PublicationClaim claim, Duration waitTime, String errorCode, String message) {

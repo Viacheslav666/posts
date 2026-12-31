@@ -279,7 +279,19 @@ class VkGrabberQueueJdbcIntegrationTest {
         assertThat(defer2.reasonCode()).isEqualTo(VkGrabberQueueConfig.REASON_GAP_WAIT);
         assertThat(defer2.deferUntil()).isAfterOrEqualTo(delayed.plusSeconds(180));
 
-        // Reschedule p2 bumps version -> stale worker with version 1 gets STALE
+        // Stale worker with version 0 must NOT skip version check when DB version is 1
+        var staleZero = queueJdbc.tryAcquireSendPermit(
+                seed.accountId(),
+                p2.id(),
+                p2.runAt(),
+                0L,
+                "pod-1",
+                Duration.ofMinutes(3),
+                delayed.plusSeconds(600),
+                new Random(5L));
+        assertThat(staleZero.outcome()).isEqualTo(VkGrabberQueueJdbc.PermitOutcome.STALE);
+
+        // Reschedule p2 bumps version (1 -> 2) -> stale worker with version 1 gets STALE
         queueJdbc.rescheduleReservation(p2.id(), p2.runAt(), delayed.plusSeconds(500), "manual_move", delayed);
         var staleReschedule = queueJdbc.tryAcquireSendPermit(
                 seed.accountId(),
@@ -291,6 +303,30 @@ class VkGrabberQueueJdbcIntegrationTest {
                 delayed.plusSeconds(600),
                 new Random(5L));
         assertThat(staleReschedule.outcome()).isEqualTo(VkGrabberQueueJdbc.PermitOutcome.STALE);
+
+        // Retry of p2 with current version 2 after an explicit refusal is GRANTED (not stale)
+        var retryGrant1 = queueJdbc.tryAcquireSendPermit(
+                seed.accountId(),
+                p2.id(),
+                p2.runAt(),
+                2L,
+                "pod-1",
+                Duration.ofMinutes(3),
+                delayed.plusSeconds(600),
+                new Random(5L));
+        assertThat(retryGrant1.outcome()).isEqualTo(VkGrabberQueueJdbc.PermitOutcome.GRANTED);
+        queueJdbc.recordSendRefused(retryGrant1.reservationId(), delayed.plusSeconds(601));
+        var retryGrant2 = queueJdbc.tryAcquireSendPermit(
+                seed.accountId(),
+                p2.id(),
+                p2.runAt(),
+                2L,
+                "pod-1",
+                Duration.ofMinutes(3),
+                delayed.plusSeconds(602),
+                new Random(5L));
+        assertThat(retryGrant2.outcome()).isEqualTo(VkGrabberQueueJdbc.PermitOutcome.GRANTED);
+        queueJdbc.recordSendRefused(retryGrant2.reservationId(), delayed.plusSeconds(603));
 
         // Cancel p3 -> stale worker gets STALE
         queueJdbc.cancelReservation(p3.id(), p3.runAt(), delayed, true);
