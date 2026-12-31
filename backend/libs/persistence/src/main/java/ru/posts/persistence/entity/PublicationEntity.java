@@ -77,7 +77,6 @@ public class PublicationEntity {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
-    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "safe_queue_slot_at")
     private Instant safeQueueSlotAt;
 
@@ -90,6 +89,7 @@ public class PublicationEntity {
     @Column(name = "safe_queue_expired_hidden_at")
     private Instant safeQueueExpiredHiddenAt;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(nullable = false, columnDefinition = "jsonb")
     private Map<String, Object> meta = Map.of();
 
