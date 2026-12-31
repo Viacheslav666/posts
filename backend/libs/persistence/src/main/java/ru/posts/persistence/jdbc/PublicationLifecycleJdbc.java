@@ -339,6 +339,12 @@ public class PublicationLifecycleJdbc {
         markFailedPermanent(id, runAt, errorCode, errorMessage, null);
     }
 
+    /**
+     * Permanent failure. Releases the delivery's active safe-queue reservation, including
+     * {@code unknown_outcome}: a permanently failed publication is never reconciled or resent, so an
+     * {@code unknown_outcome} row left behind would keep being picked up by the reconciler and the
+     * stuck-alert job (both skip only {@code succeeded}/{@code cancelled} publications).
+     */
     @Transactional
     public void markFailedPermanent(UUID id, Instant runAt, String errorCode, String errorMessage, String metaJson) {
         jdbcClient
@@ -350,7 +356,7 @@ public class PublicationLifecycleJdbc {
                             in_flight_until = NULL,
                             updated_at = now()
                         WHERE publication_id = :id
-                          AND state IN ('reserved', 'in_flight')
+                          AND state IN ('reserved', 'in_flight', 'unknown_outcome')
                         """)
                 .param("id", id)
                 .update();

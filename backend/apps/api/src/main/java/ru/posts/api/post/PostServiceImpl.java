@@ -980,6 +980,9 @@ public class PostServiceImpl implements PostService {
         copy.setDeleteTaskAt(source.getDeleteTaskAt());
         copy.setContentKind(source.getContentKind());
         copy.setSourceType(source.getSourceType());
+        // Keep the grabber rule reference (source_ref.ruleId) so split copies keep the per-rule
+        // freshness TTL and rule attribution. posts.source_ref has no uniqueness constraint.
+        copy.setSourceRef(source.getSourceRef() == null ? null : new LinkedHashMap<>(source.getSourceRef()));
         copy.setTimezone(source.getTimezone());
         copy.setModerationStatus(source.getModerationStatus());
         copy.setCreatedAt(now);

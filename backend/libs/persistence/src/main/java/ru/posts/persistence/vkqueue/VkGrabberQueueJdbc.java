@@ -1099,8 +1099,65 @@ public class VkGrabberQueueJdbc {
      */
     public int countStaleGrabberDeliveries(Instant now) {
         Instant ts = now == null ? Instant.now() : now;
-        return findStaleGrabberDeliveries(ts).size();
+        String sql =
+                """
+                SELECT count(*)
+                FROM publications p
+                JOIN posts po ON po.id = p.post_id
+                JOIN channels c ON c.id = p.channel_id
+                LEFT JOIN automation_rules ar ON ar.id::text = po.source_ref->>'ruleId'
+                LEFT JOIN vk_grabber_slot_reservations r
+                       ON r.publication_id = p.id
+                      AND r.state IN ('reserved', 'in_flight', 'unknown_outcome')
+                CROSS JOIN LATERAL (
+                    SELECT CASE
+                        WHEN r.expires_at IS NOT NULL THEN r.expires_at
+                        WHEN p.created_at IS NOT NULL THEN p.created_at + (__RULE_TTL__)
+                        ELSE NULL
+                    END AS effective_expires_at
+                ) e
+                WHERE p.network = 'vk'
+                  AND coalesce(po.content_kind, 'post') <> 'story'
+                  AND po.source_type IN ('grabber', 'rss')
+                  AND p.state IN ('pending', 'queued', 'failed_retryable')
+                  AND p.remote_post_id IS NULL
+                  AND (r.id IS NULL OR r.state = 'reserved')
+                  AND e.effective_expires_at IS NOT NULL
+                  AND e.effective_expires_at <= :now
+                """;
+        Integer count = jdbc.sql(sql.replace("__RULE_TTL__", RULE_FRESHNESS_TTL_SQL))
+                .param("now", Timestamp.from(ts))
+                .query(Integer.class)
+                .single();
+        return count == null ? 0 : count;
     }
+
+    /**
+     * SQL equivalent of {@link VkGrabberQueueConfig#parseRuleFreshnessTtl(String, Long)} for the
+     * joined rule {@code ar}: ISO-8601 {@code schedule.freshness_ttl} (days / hours / minutes /
+     * seconds, optional leading {@code +}), else positive {@code schedule.freshness_hours}, else the
+     * 24h default. Anything Java's {@code Duration.parse} rejects falls through the same way.
+     */
+    private static final String RULE_FRESHNESS_TTL_SQL =
+            """
+            CASE
+              WHEN btrim(ar.config->'schedule'->>'freshness_ttl') ~ '^[+]?P([0-9]+D)?(T(?=[0-9])([0-9]+H)?([0-9]+M)?([0-9]+([.][0-9]+)?S)?)?$'
+                   AND btrim(ar.config->'schedule'->>'freshness_ttl') ~ '[0-9]'
+                   AND (coalesce(substring(btrim(ar.config->'schedule'->>'freshness_ttl') from '([0-9]+)D'), '0')::numeric * 86400
+                      + coalesce(substring(btrim(ar.config->'schedule'->>'freshness_ttl') from '([0-9]+)H'), '0')::numeric * 3600
+                      + coalesce(substring(btrim(ar.config->'schedule'->>'freshness_ttl') from '([0-9]+)M'), '0')::numeric * 60
+                      + coalesce(substring(btrim(ar.config->'schedule'->>'freshness_ttl') from '([0-9]+(?:[.][0-9]+)?)S'), '0')::numeric) > 0
+                THEN (coalesce(substring(btrim(ar.config->'schedule'->>'freshness_ttl') from '([0-9]+)D'), '0')::numeric * 86400
+                      + coalesce(substring(btrim(ar.config->'schedule'->>'freshness_ttl') from '([0-9]+)H'), '0')::numeric * 3600
+                      + coalesce(substring(btrim(ar.config->'schedule'->>'freshness_ttl') from '([0-9]+)M'), '0')::numeric * 60
+                      + coalesce(substring(btrim(ar.config->'schedule'->>'freshness_ttl') from '([0-9]+(?:[.][0-9]+)?)S'), '0')::numeric)
+                     * interval '1 second'
+              WHEN (ar.config->'schedule'->>'freshness_hours') ~ '^[0-9]+$'
+                   AND (ar.config->'schedule'->>'freshness_hours')::numeric > 0
+                THEN (ar.config->'schedule'->>'freshness_hours')::numeric * interval '1 hour'
+              ELSE interval '24 hours'
+            END
+            """;
 
     /**
      * Mode-independent freshness sweep: cancels all grabber/rss VK wall deliveries whose per-rule

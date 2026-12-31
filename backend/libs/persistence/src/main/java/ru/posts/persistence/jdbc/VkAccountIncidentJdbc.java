@@ -431,6 +431,9 @@ public class VkAccountIncidentJdbc {
             spec = spec.param(entry.getKey(), entry.getValue());
         }
         record CancelledWp(UUID publicationId, UUID postId) {}
+        if (safeQueueModeOn(accountId)) {
+            lockAccountAndReservationsForWaitingPermissionsCancel(accountId, extraCondition, params);
+        }
         List<CancelledWp> cancelled = spec.query((rs, rowNum) ->
                         new CancelledWp(rs.getObject("id", UUID.class), rs.getObject("post_id", UUID.class)))
                 .list();
@@ -458,6 +461,56 @@ public class VkAccountIncidentJdbc {
                     .forEach(postId -> PostStatusRefresher.refresh(jdbcClient, postId));
         }
         return cancelled.size();
+    }
+
+    /**
+     * True when the account has the VK grabber safe queue enabled. Plain read without locking, so
+     * mode-OFF accounts keep the pre-queue cancellation path and take no new locks.
+     */
+    private boolean safeQueueModeOn(UUID accountId) {
+        return jdbcClient
+                .sql("SELECT coalesce(grabber_safe_queue_enabled, false) FROM social_accounts WHERE id = :id")
+                .param("id", accountId)
+                .query(Boolean.class)
+                .optional()
+                .orElse(false);
+    }
+
+    /**
+     * Safe-queue lock order is {@code social_accounts (FOR UPDATE)} -> {@code
+     * vk_grabber_slot_reservations} -> {@code publications}. The publisher and the queue jobs follow
+     * it, while this #188 cancellation updates publications first and reservations afterwards. For
+     * mode-ON accounts take the account lock first and lock the candidate reservations before the
+     * publications UPDATE, so the two orders cannot deadlock. Candidate rows are only locked here;
+     * the reservation state change still happens after the publications UPDATE, for the rows it
+     * actually cancelled.
+     */
+    private void lockAccountAndReservationsForWaitingPermissionsCancel(
+            UUID accountId, String extraCondition, Map<String, ?> params) {
+        jdbcClient
+                .sql("SELECT id FROM social_accounts WHERE id = :id FOR UPDATE")
+                .param("id", accountId)
+                .query(UUID.class)
+                .optional();
+        var spec = jdbcClient
+                .sql(
+                        """
+                        SELECT r.id
+                        FROM vk_grabber_slot_reservations r
+                        JOIN publications p ON p.id = r.publication_id
+                        JOIN channels c ON c.id = p.channel_id
+                        WHERE c.social_account_id = :accountId
+                          AND p.state = 'waiting_permissions'
+                          AND p.remote_post_id IS NULL
+                          AND r.state IN ('reserved', 'in_flight', 'unknown_outcome')
+                        """
+                                + extraCondition
+                                + "\nORDER BY r.id\nFOR UPDATE OF r")
+                .param("accountId", accountId);
+        for (var entry : params.entrySet()) {
+            spec = spec.param(entry.getKey(), entry.getValue());
+        }
+        spec.query(UUID.class).list();
     }
 
     private record ReleasedPublication(UUID postId, Instant runAt) {}

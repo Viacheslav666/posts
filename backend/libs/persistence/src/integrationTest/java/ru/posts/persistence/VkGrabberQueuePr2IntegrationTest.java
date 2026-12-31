@@ -580,4 +580,143 @@ class VkGrabberQueuePr2IntegrationTest {
                 Timestamp.from(createdAt));
         return new PubRef(pubId, postId, runAt);
     }
+
+    @Test
+    void permanentFailureReleasesUnknownOutcomeReservation() {
+        Seed seed = seedAccount(true, 400);
+        Instant t0 = Instant.parse("2026-12-31T10:00:00Z");
+        PubRef p = seedPublication(seed, "grabber", t0, t0);
+        jdbcTemplate.update(
+                """
+                INSERT INTO vk_grabber_slot_reservations (
+                    id, social_account_id, publication_id, publication_run_at, slot_at, state, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 'unknown_outcome', ?)
+                """,
+                UuidV7.generate(),
+                seed.accountId(),
+                p.id(),
+                Timestamp.from(p.runAt()),
+                Timestamp.from(t0),
+                Timestamp.from(t0));
+        var lifecycle =
+                new PublicationLifecycleJdbc(org.springframework.jdbc.core.simple.JdbcClient.create(jdbcTemplate));
+        lifecycle.markFailedPermanent(p.id(), p.runAt(), "permanent_err", "Permanent error");
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT state FROM vk_grabber_slot_reservations WHERE publication_id = ?",
+                        String.class,
+                        p.id()))
+                .isEqualTo("released");
+        assertThat(jdbcTemplate.queryForObject("SELECT state FROM publications WHERE id = ?", String.class, p.id()))
+                .isEqualTo("failed_permanent");
+        // Neither the reconciler nor the stuck alert sees it any more.
+        assertThat(queueJdbc.findUnknownOutcomeCandidates(t0.plus(Duration.ofHours(1)), Duration.ofMinutes(2), 50))
+                .noneMatch(c -> c.publicationId().equals(p.id()));
+    }
+
+    @Test
+    void staleGrabberCountSqlMatchesPerRuleTtlSemantics() {
+        Seed seed = seedAccount(false, 400);
+        Instant created = Instant.parse("2026-12-29T00:00:00Z");
+        Instant now = created.plus(Duration.ofHours(10));
+        UUID projectId = UuidV7.generate();
+        UUID ownerId = jdbcTemplate.queryForObject(
+                "SELECT owner_user_id FROM workspaces WHERE id = ?", UUID.class, seed.workspaceId());
+        jdbcTemplate.update(
+                "INSERT INTO projects (id, workspace_id, name) VALUES (?, ?, 'count')", projectId, seed.workspaceId());
+
+        int before = queueJdbc.countStaleGrabberDeliveries(now);
+        List<UUID> stale = new ArrayList<>();
+        List<UUID> fresh = new ArrayList<>();
+        // rule config, expected stale?
+        String[][] rules = {
+            {"{\"schedule\":{\"freshness_hours\":6}}", "stale"},
+            {"{\"schedule\":{\"freshness_ttl\":\"PT6H\"}}", "stale"},
+            {"{\"schedule\":{\"freshness_ttl\":\"PT9H30M\"}}", "stale"},
+            {"{\"schedule\":{\"freshness_ttl\":\"P1D\"}}", "fresh"},
+            {"{\"schedule\":{\"freshness_ttl\":\"PT12H\"}}", "fresh"},
+            {"{\"schedule\":{\"freshness_ttl\":\"garbage\",\"freshness_hours\":6}}", "stale"},
+            {"{\"schedule\":{\"freshness_ttl\":\"PT0S\"}}", "fresh"},
+            {"{\"schedule\":{\"freshness_ttl\":\"P1DT\"}}", "fresh"},
+            {"{\"schedule\":{\"freshness_ttl\":\"-PT1H\"}}", "fresh"},
+            {"{}", "fresh"},
+        };
+        for (String[] rule : rules) {
+            UUID ruleId = UuidV7.generate();
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO automation_rules (
+                        id, workspace_id, project_id, type, name, config, target_channel_id, status, created_by
+                    ) VALUES (?, ?, ?, 'grabber', 'ttl', CAST(? AS jsonb), ?, 'active', ?)
+                    """,
+                    ruleId,
+                    seed.workspaceId(),
+                    projectId,
+                    rule[0],
+                    seed.channelId(),
+                    ownerId);
+            PubRef pub = seedPublication(seed, "grabber", created, created);
+            jdbcTemplate.update(
+                    "UPDATE posts SET source_ref = CAST(? AS jsonb) WHERE id = ?",
+                    "{\"ruleId\":\"" + ruleId + "\"}",
+                    pub.postId());
+            (rule[1].equals("stale") ? stale : fresh).add(pub.id());
+        }
+        PubRef oldNoRule =
+                seedPublication(seed, "rss", created.minus(Duration.ofHours(20)), created.minus(Duration.ofHours(20)));
+        stale.add(oldNoRule.id());
+        PubRef manualOld =
+                seedPublication(seed, "manual", created.minus(Duration.ofDays(3)), created.minus(Duration.ofDays(3)));
+        fresh.add(manualOld.id());
+
+        int counted = queueJdbc.countStaleGrabberDeliveries(now);
+        assertThat(counted - before).isEqualTo(stale.size());
+
+        // The SQL count agrees with the sweep, which uses the Java TTL parsing.
+        int swept = queueJdbc.expireStaleGrabberDeliveries(now);
+        assertThat(swept).isEqualTo(counted);
+        for (UUID id : stale) {
+            assertThat(jdbcTemplate.queryForObject("SELECT state FROM publications WHERE id = ?", String.class, id))
+                    .as("stale %s", id)
+                    .isEqualTo("cancelled");
+        }
+        for (UUID id : fresh) {
+            assertThat(jdbcTemplate.queryForObject("SELECT state FROM publications WHERE id = ?", String.class, id))
+                    .as("fresh %s", id)
+                    .isEqualTo("pending");
+        }
+    }
+
+    @Test
+    void waitingPermissionsCancelOnModeOnAccountKeepsReservationAndPublicationOutcome() {
+        Seed on = seedAccount(true, 400);
+        Seed off = seedAccount(false, 400);
+        Instant t0 = Instant.parse("2026-12-31T10:00:00Z");
+        for (Seed seed : List.of(on, off)) {
+            PubRef p = seedPublication(seed, "grabber", t0, t0);
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO vk_grabber_slot_reservations (
+                        id, social_account_id, publication_id, publication_run_at, slot_at, state
+                    ) VALUES (?, ?, ?, ?, ?, 'reserved')
+                    """,
+                    UuidV7.generate(),
+                    seed.accountId(),
+                    p.id(),
+                    Timestamp.from(p.runAt()),
+                    Timestamp.from(t0));
+            jdbcTemplate.update("UPDATE publications SET state = 'waiting_permissions' WHERE id = ?", p.id());
+            assertThat(incidentJdbc.cancelExpiredWaitingPermissions(seed.accountId(), t0.plus(Duration.ofHours(5))))
+                    .isEqualTo(1);
+            assertThat(jdbcTemplate.queryForObject("SELECT state FROM publications WHERE id = ?", String.class, p.id()))
+                    .isEqualTo("cancelled");
+            assertThat(jdbcTemplate.queryForObject(
+                            "SELECT state FROM vk_grabber_slot_reservations WHERE publication_id = ?",
+                            String.class,
+                            p.id()))
+                    .isEqualTo("cancelled");
+            // Not yet past the threshold: nothing cancelled.
+            assertThat(incidentJdbc.cancelExpiredWaitingPermissions(seed.accountId(), t0.plus(Duration.ofHours(1))))
+                    .isEqualTo(0);
+        }
+    }
 }

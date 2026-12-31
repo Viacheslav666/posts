@@ -144,6 +144,11 @@ class PostServiceImplStaggerAndCancelTest {
         source.setContentKind("post");
         source.setStatus("draft");
         source.setBaseContent(Map.of("text", "hi"));
+        source.setSourceRef(Map.of(
+                "ruleId",
+                UUID.randomUUID().toString(),
+                "itemId",
+                UUID.randomUUID().toString()));
 
         PostVariantEntity v1 = new PostVariantEntity();
         v1.setId(UUID.randomUUID());
@@ -188,6 +193,9 @@ class PostServiceImplStaggerAndCancelTest {
                 .toList();
         assertThat(siblings).isNotEmpty();
         assertThat(siblings).allSatisfy(s -> assertThat(s.getSourceType()).isEqualTo("grabber"));
+        // ... and the grabber rule reference, so per-rule freshness TTL still applies to copies.
+        assertThat(siblings).allSatisfy(s -> assertThat(s.getSourceRef()).isEqualTo(source.getSourceRef()));
+        assertThat(siblings).allSatisfy(s -> assertThat(s.getSourceRef()).isNotSameAs(source.getSourceRef()));
     }
 
     @Test

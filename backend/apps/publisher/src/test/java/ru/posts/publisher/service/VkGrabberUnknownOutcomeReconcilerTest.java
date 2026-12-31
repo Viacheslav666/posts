@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -108,7 +109,7 @@ class VkGrabberUnknownOutcomeReconcilerTest {
 
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         VkGrabberUnknownOutcomeReconciler reconciler = new VkGrabberUnknownOutcomeReconciler(
-                queueJdbc, socialAdapter, resolver, lifecycleJdbc, noopTx(), new ObjectMapper(), registry);
+                queueJdbc, provider(socialAdapter), resolver, lifecycleJdbc, noopTx(), new ObjectMapper(), registry);
         reconciler.setRandom(new Random(7L));
 
         var summary = reconciler.reconcilePending(now);
@@ -171,5 +172,12 @@ class VkGrabberUnknownOutcomeReconcilerTest {
                 "post text",
                 "{}",
                 unknownSince);
+    }
+
+    @SuppressWarnings("unchecked")
+    static ObjectProvider<SocialAdapter> provider(SocialAdapter adapter) {
+        ObjectProvider<SocialAdapter> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(adapter);
+        return provider;
     }
 }

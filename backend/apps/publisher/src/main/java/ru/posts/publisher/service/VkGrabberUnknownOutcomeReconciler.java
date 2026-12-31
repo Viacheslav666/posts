@@ -14,6 +14,7 @@ import java.util.Random;
 import java.util.concurrent.ThreadLocalRandom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -49,7 +50,7 @@ public class VkGrabberUnknownOutcomeReconciler {
     private static final Logger log = LoggerFactory.getLogger(VkGrabberUnknownOutcomeReconciler.class);
 
     private final VkGrabberQueueJdbc queueJdbc;
-    private final SocialAdapter socialAdapter;
+    private final ObjectProvider<SocialAdapter> socialAdapter;
     private final ChannelAccessResolver channelAccessResolver;
     private final PublicationLifecycleJdbc lifecycleJdbc;
     private final TransactionTemplate transactionTemplate;
@@ -71,7 +72,7 @@ public class VkGrabberUnknownOutcomeReconciler {
 
     public VkGrabberUnknownOutcomeReconciler(
             VkGrabberQueueJdbc queueJdbc,
-            SocialAdapter socialAdapter,
+            ObjectProvider<SocialAdapter> socialAdapter,
             ChannelAccessResolver channelAccessResolver,
             PublicationLifecycleJdbc lifecycleJdbc,
             TransactionTemplate transactionTemplate,
@@ -124,10 +125,18 @@ public class VkGrabberUnknownOutcomeReconciler {
         return VkGrabberQueueConfig.DEFAULT_UNKNOWN_OUTCOME_RECONCILE_DELAY;
     }
 
+    public boolean hasSocialAdapter() {
+        return socialAdapter.getIfAvailable() != null;
+    }
+
     @PostConstruct
     void logEnabled() {
+        if (!hasSocialAdapter()) {
+            // Disabled line is written by VkGrabberReconcileStartupLogger.
+            return;
+        }
         log.info(
-                "vk.publisher.job.enabled job=vk.grabber.safe_queue.unknown_outcome_reconcile intervalMs={} reconcileDelay={} batchSize={}",
+                "vk.publisher.job.enabled job=vk.grabber.unknown_outcome_reconcile intervalMs={} reconcileDelay={} batchSize={}",
                 intervalMs,
                 resolveReconcileDelay(),
                 batchSize);
@@ -139,6 +148,9 @@ public class VkGrabberUnknownOutcomeReconciler {
     }
 
     public ReconcileSummary reconcilePending(Instant now) {
+        if (!hasSocialAdapter()) {
+            return new ReconcileSummary(0, 0, 0, 0);
+        }
         Instant clockNow = now == null ? clock.instant() : now;
         List<VkGrabberQueueJdbc.UnknownOutcomeCandidate> candidates =
                 queueJdbc.findUnknownOutcomeCandidates(clockNow, resolveReconcileDelay(), batchSize);
@@ -201,7 +213,11 @@ public class VkGrabberUnknownOutcomeReconciler {
                     candidate.workspaceId(), candidate.channelId(), candidate.externalChannelId(), Network.VK);
             Map<String, Object> meta = parseOptionsMeta(candidate.optionsJson());
             PostVariantContent content = new PostVariantContent(candidate.contentText(), null, null, null, null, meta);
-            return socialAdapter.reconcile(ctx, candidate.idempotencyKey(), content);
+            SocialAdapter adapter = socialAdapter.getIfAvailable();
+            if (adapter == null) {
+                return PublishReconciliation.inconclusive();
+            }
+            return adapter.reconcile(ctx, candidate.idempotencyKey(), content);
         } catch (RuntimeException ex) {
             log.warn(
                     "vk.grabber.safe_queue.unknown_outcome_reconcile_error publicationId={} error={}",
