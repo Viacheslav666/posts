@@ -416,14 +416,24 @@ class VkGrabberQueuePr2IntegrationTest {
 
         // Create an automation rule with freshness_hours = 6
         UUID ruleId = UuidV7.generate();
+        UUID projectId = UuidV7.generate();
+        UUID ownerId = jdbcTemplate.queryForObject(
+                "SELECT owner_user_id FROM workspaces WHERE id = ?", UUID.class, seedOff.workspaceId());
+        jdbcTemplate.update(
+                "INSERT INTO projects (id, workspace_id, name) VALUES (?, ?, 'freshness')",
+                projectId,
+                seedOff.workspaceId());
         jdbcTemplate.update(
                 """
-                INSERT INTO automation_rules (id, workspace_id, type, name, config, target_channel_id)
-                VALUES (?, ?, 'grabber', 'Short TTL', '{"schedule":{"freshness_hours":6}}'::jsonb, ?)
+                INSERT INTO automation_rules (
+                    id, workspace_id, project_id, type, name, config, target_channel_id, status, created_by
+                ) VALUES (?, ?, ?, 'grabber', 'Short TTL', '{"schedule":{"freshness_hours":6}}'::jsonb, ?, 'active', ?)
                 """,
                 ruleId,
                 seedOff.workspaceId(),
-                seedOff.channelId());
+                projectId,
+                seedOff.channelId(),
+                ownerId);
 
         PubRef staleShortRule = seedPublication(seedOff, "grabber", created, created);
         jdbcTemplate.update(
