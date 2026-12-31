@@ -1091,11 +1091,14 @@ public class PostServiceImpl implements PostService {
                     || "waiting_for_channel".equals(pub.getState())
                     || "waiting_permissions".equals(pub.getState())) {
                 if (vkGrabberQueueJdbc != null) {
-                    vkGrabberQueueJdbc.cancelReservation(pub.getId(), pub.getRunAt(), now, grabberSource);
-                } else {
-                    pub.setState("cancelled");
-                    publicationRepository.save(pub);
+                    vkGrabberQueueJdbc.releaseReservationOnCancel(pub.getId(), pub.getRunAt(), now);
                 }
+                pub.setState("cancelled");
+                pub.setSafeQueueVersion(pub.getSafeQueueVersion() + 1);
+                if (grabberSource && pub.getSafeQueueExpiredHiddenAt() == null) {
+                    pub.setSafeQueueExpiredHiddenAt(now.plus(VkGrabberQueueConfig.CANCELLED_HIDE_AFTER));
+                }
+                publicationRepository.save(pub);
             }
         }
     }

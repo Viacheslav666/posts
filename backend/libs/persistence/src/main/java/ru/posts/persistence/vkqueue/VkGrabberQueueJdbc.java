@@ -961,6 +961,35 @@ public class VkGrabberQueueJdbc {
     }
 
     /**
+     * Cancels any active reservation for a publication under the per-account lock without mutating
+     * JPA-managed {@code publications}/{@code posts} rows (used by JPA services that update
+     * {@code PublicationEntity} in the same transaction).
+     */
+    @Transactional
+    public int releaseReservationOnCancel(UUID publicationId, Instant publicationRunAt, Instant now) {
+        if (publicationId == null) {
+            return 0;
+        }
+        Instant ts = now == null ? Instant.now() : now;
+        if (publicationRunAt != null) {
+            findAccountIdForPublication(publicationId, publicationRunAt).ifPresent(this::lockAccount);
+        }
+        return jdbc.sql(
+                        """
+                        UPDATE vk_grabber_slot_reservations
+                        SET state = 'cancelled',
+                            in_flight_owner = NULL,
+                            in_flight_until = NULL,
+                            updated_at = :now
+                        WHERE publication_id = :pubId
+                          AND state IN ('reserved', 'in_flight', 'unknown_outcome')
+                        """)
+                .param("pubId", publicationId)
+                .param("now", Timestamp.from(ts))
+                .update();
+    }
+
+    /**
      * Releases any active reservation for a publication that has transitioned to a permanent
      * failure state. Does not modify publication state (caller owns that transition).
      */

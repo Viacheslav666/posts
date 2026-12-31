@@ -65,16 +65,17 @@ public class PostDeleteTaskAtCleanupService {
                     || "failed_retryable".equals(state)
                     || "waiting_for_channel".equals(state)
                     || "waiting_permissions".equals(state)) {
+                Instant cancelNow = Instant.now();
                 if (vkGrabberQueueJdbc != null) {
-                    vkGrabberQueueJdbc.cancelReservation(
-                            pub.getId(),
-                            pub.getRunAt(),
-                            Instant.now(),
-                            VkGrabberQueueConfig.isGrabberSource(post.getSourceType()));
-                } else {
-                    pub.setState("cancelled");
-                    publicationRepository.save(pub);
+                    vkGrabberQueueJdbc.releaseReservationOnCancel(pub.getId(), pub.getRunAt(), cancelNow);
                 }
+                pub.setState("cancelled");
+                pub.setSafeQueueVersion(pub.getSafeQueueVersion() + 1);
+                if (VkGrabberQueueConfig.isGrabberSource(post.getSourceType())
+                        && pub.getSafeQueueExpiredHiddenAt() == null) {
+                    pub.setSafeQueueExpiredHiddenAt(cancelNow.plus(VkGrabberQueueConfig.CANCELLED_HIDE_AFTER));
+                }
+                publicationRepository.save(pub);
             }
         }
     }

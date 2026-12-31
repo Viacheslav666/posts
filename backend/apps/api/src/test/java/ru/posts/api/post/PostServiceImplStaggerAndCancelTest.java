@@ -222,6 +222,9 @@ class PostServiceImplStaggerAndCancelTest {
                 new PostDtos.PostActionRequest(0),
                 new ClientRequestContext("127.0.0.1", "ua"));
 
-        verify(vkGrabberQueueJdbc).cancelReservation(eq(pub.getId()), eq(pub.getRunAt()), any(Instant.class), eq(true));
+        verify(vkGrabberQueueJdbc).releaseReservationOnCancel(eq(pub.getId()), eq(pub.getRunAt()), any(Instant.class));
+        assertThat(pub.getState()).isEqualTo("cancelled");
+        assertThat(pub.getSafeQueueVersion()).isEqualTo(1L);
+        assertThat(pub.getSafeQueueExpiredHiddenAt()).isNotNull();
     }
 }
