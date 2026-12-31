@@ -970,7 +970,7 @@ public class PostServiceImpl implements PostService {
         copy.setRemoveAfterPublish(source.isRemoveAfterPublish());
         copy.setDeleteTaskAt(source.getDeleteTaskAt());
         copy.setContentKind(source.getContentKind());
-        copy.setSourceType(source.getSourceType() == null ? "manual" : source.getSourceType());
+        copy.setSourceType("manual");
         copy.setTimezone(source.getTimezone());
         copy.setModerationStatus(source.getModerationStatus());
         copy.setCreatedAt(now);

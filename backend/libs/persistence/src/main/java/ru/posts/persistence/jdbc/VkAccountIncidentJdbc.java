@@ -10,6 +10,8 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
+import ru.posts.persistence.vkqueue.VkGrabberQueueConfig;
+import ru.posts.persistence.vkqueue.VkGrabberQueueJdbc;
 
 /**
  * Account-level VK permission incidents. One social account can own thousands of channels, so
@@ -451,9 +453,11 @@ public class VkAccountIncidentJdbc {
         List<PublicationSlot> overdue = jdbcClient
                 .sql(
                         """
-                        SELECT p.id, p.run_at
+                        SELECT p.id, p.run_at, p.network, coalesce(po.content_kind, 'post') AS content_kind,
+                               coalesce(po.source_type, 'manual') AS source_type
                         FROM publications p
                         JOIN channels c ON c.id = p.channel_id
+                        JOIN posts po ON po.id = p.post_id
                         WHERE c.social_account_id = :accountId
                           AND p.state IN ('pending', 'queued', 'failed_retryable')
                           AND p.remote_post_id IS NULL
@@ -464,28 +468,49 @@ public class VkAccountIncidentJdbc {
                 .param("cutoff", Timestamp.from(cutoff))
                 .query((rs, rowNum) -> new PublicationSlot(
                         rs.getObject("id", UUID.class),
-                        rs.getTimestamp("run_at").toInstant()))
+                        rs.getTimestamp("run_at").toInstant(),
+                        VkGrabberQueueConfig.isGrabberVkWall(
+                                rs.getString("network"), rs.getString("content_kind"), rs.getString("source_type"))))
                 .list();
         if (overdue.isEmpty()) {
             return 0;
         }
-        List<Instant> slots = OverduePublicationSchedule.slots(overdue.size(), cutoff, random);
-        for (int i = 0; i < overdue.size(); i++) {
-            Instant slot = slots.get(i);
-            jdbcClient
-                    .sql(
-                            """
-                            UPDATE publications
-                            SET next_attempt_at = :slot
-                            WHERE id = :id
-                              AND run_at = :runAt
-                            """)
-                    .param("slot", Timestamp.from(slot))
-                    .param("id", overdue.get(i).id())
-                    .param("runAt", Timestamp.from(overdue.get(i).runAt()))
-                    .update();
+        VkGrabberQueueJdbc safeQueue = new VkGrabberQueueJdbc(jdbcClient);
+        boolean safeQueueEnabled = safeQueue.isModeEnabled(accountId);
+        List<PublicationSlot> legacySlots = new java.util.ArrayList<>();
+        List<VkGrabberQueueJdbc.DeliveryRef> safeQueueRefs = new java.util.ArrayList<>();
+        for (PublicationSlot slot : overdue) {
+            if (safeQueueEnabled && slot.grabberVkWall()) {
+                safeQueueRefs.add(new VkGrabberQueueJdbc.DeliveryRef(slot.id(), slot.runAt(), cutoff));
+            } else {
+                legacySlots.add(slot);
+            }
         }
-        return overdue.size();
+        int total = 0;
+        if (!safeQueueRefs.isEmpty()) {
+            total += safeQueue.replanAccountDeliveries(
+                    accountId, safeQueueRefs, cutoff, VkGrabberQueueConfig.REASON_WAITING_SLOT, cutoff, random);
+        }
+        if (!legacySlots.isEmpty()) {
+            List<Instant> slots = OverduePublicationSchedule.slots(legacySlots.size(), cutoff, random);
+            for (int i = 0; i < legacySlots.size(); i++) {
+                Instant slot = slots.get(i);
+                jdbcClient
+                        .sql(
+                                """
+                                UPDATE publications
+                                SET next_attempt_at = :slot
+                                WHERE id = :id
+                                  AND run_at = :runAt
+                                """)
+                        .param("slot", Timestamp.from(slot))
+                        .param("id", legacySlots.get(i).id())
+                        .param("runAt", Timestamp.from(legacySlots.get(i).runAt()))
+                        .update();
+            }
+            total += legacySlots.size();
+        }
+        return total;
     }
 
     /**
@@ -521,7 +546,7 @@ public class VkAccountIncidentJdbc {
         return changed;
     }
 
-    private record PublicationSlot(UUID id, Instant runAt) {}
+    private record PublicationSlot(UUID id, Instant runAt, boolean grabberVkWall) {}
 
     private int countWaiting(UUID accountId) {
         if (accountId == null) {

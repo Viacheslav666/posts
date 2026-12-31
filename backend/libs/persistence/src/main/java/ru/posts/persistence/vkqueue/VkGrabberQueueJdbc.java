@@ -270,7 +270,7 @@ public class VkGrabberQueueJdbc {
         // 1. Re-read publication row to reject cancelled/already-sent/stale workers.
         Optional<PubRow> pubOpt = jdbc.sql(
                         """
-                        SELECT state, safe_queue_version, remote_post_id, post_id
+                        SELECT state, safe_queue_version, remote_post_id, post_id, created_at
                         FROM publications
                         WHERE id = :id AND run_at = :runAt
                         """)
@@ -280,7 +280,10 @@ public class VkGrabberQueueJdbc {
                         rs.getString("state"),
                         rs.getLong("safe_queue_version"),
                         rs.getString("remote_post_id"),
-                        rs.getObject("post_id", UUID.class)))
+                        rs.getObject("post_id", UUID.class),
+                        rs.getTimestamp("created_at") == null
+                                ? null
+                                : rs.getTimestamp("created_at").toInstant()))
                 .optional();
         if (pubOpt.isEmpty()) {
             return SendPermit.stale("publication_missing");
@@ -319,11 +322,17 @@ public class VkGrabberQueueJdbc {
             return SendPermit.defer(clockNow.plusSeconds(60), VkGrabberQueueConfig.REASON_UNKNOWN_OUTCOME);
         }
 
-        // 3. Check grabber freshness expiry (default PT24H).
-        if (resOpt.isPresent()
-                && resOpt.get().expiresAt() != null
-                && !clockNow.isBefore(resOpt.get().expiresAt())) {
-            expireSingleReservation(resOpt.get().id(), publicationId, publicationRunAt, pub.postId(), clockNow);
+        // 3. Check grabber freshness expiry (default PT24H) — with or without an existing reservation.
+        Instant effectiveExpiresAt = resOpt.isPresent() && resOpt.get().expiresAt() != null
+                ? resOpt.get().expiresAt()
+                : (pub.createdAt() == null ? null : pub.createdAt().plus(VkGrabberQueueConfig.DEFAULT_FRESHNESS));
+        if (effectiveExpiresAt != null && !clockNow.isBefore(effectiveExpiresAt)) {
+            expireSingleReservation(
+                    resOpt.map(ReservationRow::id).orElse(null),
+                    publicationId,
+                    publicationRunAt,
+                    pub.postId(),
+                    clockNow);
             return SendPermit.expired();
         }
 
@@ -698,6 +707,152 @@ public class VkGrabberQueueJdbc {
                 .optional();
     }
 
+    /**
+     * Replans pending/retryable grabber deliveries for an account after a pause or reconnect,
+     * spacing them one slot at a time (180-300 s, sliding 24h cap) starting no earlier than
+     * {@code earliestAt}. Never touches other accounts and never rewrites {@code publications.run_at}.
+     */
+    @Transactional
+    public int replanAccountDeliveries(
+            UUID accountId,
+            List<DeliveryRef> deliveries,
+            Instant earliestAt,
+            String reason,
+            Instant now,
+            Random random) {
+        Objects.requireNonNull(accountId, "accountId");
+        if (deliveries == null || deliveries.isEmpty() || !isModeEnabled(accountId)) {
+            return 0;
+        }
+        Instant clockNow = now == null ? Instant.now() : now;
+        Instant baseEarliest = earliestAt == null || earliestAt.isBefore(clockNow) ? clockNow : earliestAt;
+        Random rng = random == null ? ThreadLocalRandom.current() : random;
+
+        Optional<AccountSettings> locked = lockAccount(accountId);
+        if (locked.isEmpty() || !locked.get().enabled()) {
+            return 0;
+        }
+        AccountSettings settings = locked.get();
+
+        // Cancel/release existing 'reserved' rows for these publications so they get clean replanned slots.
+        List<UUID> pubIds =
+                deliveries.stream().map(DeliveryRef::publicationId).distinct().toList();
+        jdbc.sql(
+                        """
+                        UPDATE vk_grabber_slot_reservations
+                        SET state = 'released',
+                            in_flight_owner = NULL,
+                            in_flight_until = NULL,
+                            updated_at = :now
+                        WHERE social_account_id = :accountId
+                          AND publication_id IN (:ids)
+                          AND state = 'reserved'
+                        """)
+                .param("accountId", accountId)
+                .param("ids", pubIds)
+                .param("now", Timestamp.from(clockNow))
+                .update();
+
+        VkGrabberSlotPlanner.AccountHistory history =
+                loadAccountHistory(accountId, settings.publishPausedUntil(), clockNow);
+        List<VkGrabberSlotPlanner.SlotRequest> reqs = deliveries.stream()
+                .map(d -> new VkGrabberSlotPlanner.SlotRequest(
+                        d.publicationId(),
+                        d.publicationRunAt(),
+                        d.earliestAt() != null && d.earliestAt().isAfter(baseEarliest) ? d.earliestAt() : baseEarliest))
+                .toList();
+        List<VkGrabberSlotPlanner.PlannedSlot> planned =
+                VkGrabberSlotPlanner.planBatch(history, reqs, baseEarliest, settings.dailyLimit(), rng);
+
+        int count = 0;
+        for (VkGrabberSlotPlanner.PlannedSlot slot : planned) {
+            Instant pubCreatedAt = jdbc.sql("SELECT created_at FROM publications WHERE id = :id AND run_at = :runAt")
+                    .param("id", slot.publicationId())
+                    .param("runAt", Timestamp.from(slot.publicationRunAt()))
+                    .query((rs, rowNum) -> {
+                        Timestamp ts = rs.getTimestamp(1);
+                        return ts == null ? clockNow : ts.toInstant();
+                    })
+                    .optional()
+                    .orElse(clockNow);
+            Instant expiresAt = pubCreatedAt.plus(VkGrabberQueueConfig.DEFAULT_FRESHNESS);
+            String shiftReason = reason != null ? reason : slot.shiftReason();
+            int inserted = jdbc.sql(
+                            """
+                            INSERT INTO vk_grabber_slot_reservations (
+                                id, social_account_id, publication_id, publication_run_at,
+                                slot_at, plan_version, shift_reason, state, queued_at, expires_at,
+                                created_at, updated_at
+                            ) VALUES (
+                                :id, :accountId, :pubId, :pubRunAt,
+                                :slotAt, 1, :reason, 'reserved', :queuedAt, :expiresAt,
+                                :now, :now
+                            )
+                            ON CONFLICT (publication_id)
+                                WHERE state IN ('reserved', 'in_flight', 'unknown_outcome')
+                            DO NOTHING
+                            """)
+                    .param("id", UuidV7.generate())
+                    .param("accountId", accountId)
+                    .param("pubId", slot.publicationId())
+                    .param("pubRunAt", Timestamp.from(slot.publicationRunAt()))
+                    .param("slotAt", Timestamp.from(slot.slotAt()))
+                    .param("reason", shiftReason)
+                    .param("queuedAt", Timestamp.from(pubCreatedAt))
+                    .param("expiresAt", Timestamp.from(expiresAt))
+                    .param("now", Timestamp.from(clockNow))
+                    .update();
+            if (inserted > 0) {
+                jdbc.sql(
+                                """
+                                UPDATE publications
+                                SET safe_queue_slot_at = :slotAt,
+                                    next_attempt_at = :slotAt,
+                                    safe_queue_version = safe_queue_version + 1,
+                                    safe_queue_shift_reason = :reason
+                                WHERE id = :pubId AND run_at = :pubRunAt
+                                  AND state NOT IN ('succeeded', 'cancelled')
+                                """)
+                        .param("slotAt", Timestamp.from(slot.slotAt()))
+                        .param("reason", shiftReason)
+                        .param("pubId", slot.publicationId())
+                        .param("pubRunAt", Timestamp.from(slot.publicationRunAt()))
+                        .update();
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Marks unknown_outcome reservations stuck longer than {@code threshold} with a visible
+     * publication error code ({@code vk_grabber_unknown_outcome_stuck}) without resending.
+     */
+    @Transactional
+    public int flagStuckUnknownOutcome(Instant now, Duration threshold) {
+        Instant clockNow = now == null ? Instant.now() : now;
+        Duration limit = threshold == null ? VkGrabberQueueConfig.DEFAULT_UNKNOWN_OUTCOME_STUCK_THRESHOLD : threshold;
+        Instant cutoff = clockNow.minus(limit);
+        return jdbc.sql(
+                        """
+                        UPDATE publications p
+                        SET error_code = :code,
+                            error_message = :msg,
+                            safe_queue_shift_reason = :code
+                        FROM vk_grabber_slot_reservations r
+                        WHERE r.publication_id = p.id
+                          AND r.publication_run_at = p.run_at
+                          AND r.state = 'unknown_outcome'
+                          AND r.updated_at <= :cutoff
+                          AND p.state NOT IN ('succeeded', 'cancelled')
+                          AND coalesce(p.error_code, '') <> :code
+                        """)
+                .param("code", VkGrabberQueueConfig.ERROR_UNKNOWN_OUTCOME_STUCK)
+                .param("msg", VkGrabberQueueConfig.russianReason(VkGrabberQueueConfig.ERROR_UNKNOWN_OUTCOME_STUCK))
+                .param("cutoff", Timestamp.from(cutoff))
+                .update();
+    }
+
     public boolean isHiddenFromList(UUID publicationId, Instant publicationRunAt, Instant now) {
         Instant ts = now == null ? Instant.now() : now;
         Integer count = jdbc.sql(
@@ -836,8 +991,9 @@ public class VkGrabberQueueJdbc {
 
     private void expireSingleReservation(
             UUID reservationId, UUID publicationId, Instant publicationRunAt, UUID postId, Instant now) {
-        jdbc.sql(
-                        """
+        if (reservationId != null) {
+            jdbc.sql(
+                            """
                         UPDATE vk_grabber_slot_reservations
                         SET state = 'expired',
                             in_flight_owner = NULL,
@@ -845,9 +1001,10 @@ public class VkGrabberQueueJdbc {
                             updated_at = :now
                         WHERE id = :id AND state IN ('reserved', 'in_flight')
                         """)
-                .param("id", reservationId)
-                .param("now", Timestamp.from(now))
-                .update();
+                    .param("id", reservationId)
+                    .param("now", Timestamp.from(now))
+                    .update();
+        }
         jdbc.sql(
                         """
                         UPDATE publications
@@ -883,7 +1040,7 @@ public class VkGrabberQueueJdbc {
                 rs.getString("publish_pause_reason"));
     }
 
-    private record PubRow(String state, long safeQueueVersion, String remotePostId, UUID postId) {}
+    private record PubRow(String state, long safeQueueVersion, String remotePostId, UUID postId, Instant createdAt) {}
 
     private record ReservationRow(UUID id, Instant slotAt, long planVersion, String state, Instant expiresAt) {}
 

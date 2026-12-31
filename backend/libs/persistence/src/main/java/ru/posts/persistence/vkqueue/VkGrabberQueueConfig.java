@@ -29,6 +29,8 @@ public final class VkGrabberQueueConfig {
     public static final String REASON_IN_FLIGHT_BUSY = "vk_grabber_in_flight_busy";
     public static final String REASON_UNKNOWN_OUTCOME = "vk_grabber_unknown_outcome";
     public static final String ERROR_GRABBER_EXPIRED = "grabber_expired";
+    public static final String ERROR_UNKNOWN_OUTCOME_STUCK = "vk_grabber_unknown_outcome_stuck";
+    public static final Duration DEFAULT_UNKNOWN_OUTCOME_STUCK_THRESHOLD = Duration.ofMinutes(15);
 
     /**
      * SQL predicate (using publication alias {@code p} and post alias {@code po}) that excludes
@@ -62,6 +64,7 @@ public final class VkGrabberQueueConfig {
             case REASON_IN_FLIGHT_BUSY -> "По этому аккаунту VK уже выполняется публикация граббера, ожидание завершения.";
             case REASON_UNKNOWN_OUTCOME -> "Предыдущая попытка публикации граббера VK требует проверки перед повторной отправкой.";
             case ERROR_GRABBER_EXPIRED -> "Истёк срок актуальности грабберного поста в очереди.";
+            case ERROR_UNKNOWN_OUTCOME_STUCK -> "Публикация граббера VK требует проверки: ответ VK не подтверждён, повторная отправка заблокирована.";
             default -> "Ожидание слота безопасной очереди VK.";
         };
     }
