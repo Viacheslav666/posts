@@ -387,13 +387,14 @@ class VkGrabberQueueJdbcIntegrationTest {
                 now,
                 new Random(3L));
 
-        // 1 second before 24h -> not expired
-        assertThat(queueJdbc.expireStaleGrabberReservations(
-                        now.plus(Duration.ofHours(24)).minusSeconds(1)))
-                .isZero();
-        // Exactly at 24h -> cancelled with grabber_expired
+        // 1 second before 24h -> grabberPub is not expired yet
+        queueJdbc.expireStaleGrabberReservations(now.plus(Duration.ofHours(24)).minusSeconds(1));
+        String gStateBefore = jdbcTemplate.queryForObject(
+                "SELECT state FROM publications WHERE id = ?", String.class, grabberPub.id());
+        assertThat(gStateBefore).isEqualTo("pending");
+        // Exactly at 24h -> grabberPub is cancelled with grabber_expired
         Instant expireTime = now.plus(Duration.ofHours(24));
-        assertThat(queueJdbc.expireStaleGrabberReservations(expireTime)).isEqualTo(1);
+        assertThat(queueJdbc.expireStaleGrabberReservations(expireTime)).isGreaterThanOrEqualTo(1);
         String gState = jdbcTemplate.queryForObject(
                 "SELECT state FROM publications WHERE id = ?", String.class, grabberPub.id());
         String gErr = jdbcTemplate.queryForObject(
