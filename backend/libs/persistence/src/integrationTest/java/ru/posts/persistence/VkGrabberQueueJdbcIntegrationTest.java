@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.YearMonth;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -425,9 +427,7 @@ class VkGrabberQueueJdbcIntegrationTest {
         UUID accId = UuidV7.generate();
         UUID chId = UuidV7.generate();
         jdbcTemplate.update(
-                "INSERT INTO users (id, email, password_hash, status) VALUES (?, ?, 'hash', 'active')",
-                userId,
-                "vkq-" + userId + "@example.com");
+                "INSERT INTO users (id, email, name) VALUES (?, ?, 'Test')", userId, "vkq-" + userId + "@example.com");
         jdbcTemplate.update("INSERT INTO workspaces (id, name, owner_user_id) VALUES (?, 'ws', ?)", wsId, userId);
         jdbcTemplate.update(
                 """
@@ -445,8 +445,8 @@ class VkGrabberQueueJdbcIntegrationTest {
         jdbcTemplate.update(
                 """
                 INSERT INTO channels (
-                    id, workspace_id, social_account_id, network, external_id, title, status
-                ) VALUES (?, ?, ?, 'vk', ?, 'Group', 'active')
+                    id, workspace_id, social_account_id, network, external_id, type, title, status
+                ) VALUES (?, ?, ?, 'vk', ?, 'group', 'Group', 'active')
                 """,
                 chId,
                 wsId,
@@ -455,7 +455,19 @@ class VkGrabberQueueJdbcIntegrationTest {
         return new Seed(wsId, accId, chId);
     }
 
+    private void ensurePartition(Instant at) {
+        YearMonth month = YearMonth.from(at.atOffset(ZoneOffset.UTC));
+        jdbcTemplate.execute(
+                "CREATE TABLE IF NOT EXISTS publications_" + month.toString().replace("-", "_")
+                        + " PARTITION OF publications FOR VALUES FROM ('"
+                        + month.atDay(1)
+                        + " 00:00:00+00') TO ('"
+                        + month.plusMonths(1).atDay(1)
+                        + " 00:00:00+00')");
+    }
+
     private PubRef seedPublication(Seed seed, String sourceType, Instant runAt) {
+        ensurePartition(runAt);
         UUID postId = UuidV7.generate();
         UUID varId = UuidV7.generate();
         UUID pubId = UuidV7.generate();
@@ -468,9 +480,10 @@ class VkGrabberQueueJdbcIntegrationTest {
                 seed.workspaceId(),
                 sourceType);
         jdbcTemplate.update(
-                "INSERT INTO post_variants (id, post_id, network, content) VALUES (?, ?, 'vk', '{}'::jsonb)",
+                "INSERT INTO post_variants (id, post_id, channel_id, network, content) VALUES (?, ?, ?, 'vk', '{}'::jsonb)",
                 varId,
-                postId);
+                postId,
+                seed.channelId());
         jdbcTemplate.update(
                 """
                 INSERT INTO publications (

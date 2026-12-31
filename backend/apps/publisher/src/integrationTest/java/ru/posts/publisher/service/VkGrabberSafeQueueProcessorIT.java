@@ -14,6 +14,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
@@ -343,9 +344,7 @@ class VkGrabberSafeQueueProcessorIT {
         UUID wsId = UuidV7.generate();
         UUID accId = UuidV7.generate();
         jdbc.update(
-                "INSERT INTO users (id, email, password_hash, status) VALUES (?, ?, 'hash', 'active')",
-                userId,
-                "proc-" + userId + "@example.com");
+                "INSERT INTO users (id, email, name) VALUES (?, ?, 'Test')", userId, "proc-" + userId + "@example.com");
         jdbc.update("INSERT INTO workspaces (id, name, owner_user_id) VALUES (?, 'ws', ?)", wsId, userId);
         jdbc.update(
                 """
@@ -372,8 +371,8 @@ class VkGrabberSafeQueueProcessorIT {
         jdbc.update(
                 """
                 INSERT INTO channels (
-                    id, workspace_id, social_account_id, network, external_id, title, status
-                ) VALUES (?, ?, ?, ?, ?, 'Group', 'active')
+                    id, workspace_id, social_account_id, network, external_id, type, title, status
+                ) VALUES (?, ?, ?, ?, ?, 'group', 'Group', 'active')
                 """,
                 chId,
                 wsId,
@@ -387,8 +386,20 @@ class VkGrabberSafeQueueProcessorIT {
         return seedPublicationForChannel(seed.workspaceId(), seed.channelId(), net, contentKind, sourceType, runAt);
     }
 
+    private void ensurePartition(Instant at) {
+        YearMonth month = YearMonth.from(at.atOffset(ZoneOffset.UTC));
+        jdbc.execute(
+                "CREATE TABLE IF NOT EXISTS publications_" + month.toString().replace("-", "_")
+                        + " PARTITION OF publications FOR VALUES FROM ('"
+                        + month.atDay(1)
+                        + " 00:00:00+00') TO ('"
+                        + month.plusMonths(1).atDay(1)
+                        + " 00:00:00+00')");
+    }
+
     private PubRef seedPublicationForChannel(
             UUID wsId, UUID chId, String net, String contentKind, String sourceType, Instant runAt) {
+        ensurePartition(runAt);
         UUID postId = UuidV7.generate();
         UUID varId = UuidV7.generate();
         UUID pubId = UuidV7.generate();
@@ -402,9 +413,10 @@ class VkGrabberSafeQueueProcessorIT {
                 sourceType,
                 contentKind);
         jdbc.update(
-                "INSERT INTO post_variants (id, post_id, network, content) VALUES (?, ?, ?, '{}'::jsonb)",
+                "INSERT INTO post_variants (id, post_id, channel_id, network, content) VALUES (?, ?, ?, ?, '{}'::jsonb)",
                 varId,
                 postId,
+                chId,
                 net);
         jdbc.update(
                 """
