@@ -3,6 +3,7 @@ package ru.posts.publisher.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -259,10 +260,12 @@ class VkGrabberSafeQueueProcessorIT {
         Instant t0 = clock.instant();
 
         PubRef g1 = seedPublication(seed, "vk", "post", "grabber", t0);
-        when(fakeSocial.publish(any(), any(), anyString())).thenAnswer(inv -> {
-            vkCreatedCount.incrementAndGet();
-            throw new RuntimeException(new TimeoutException("vk timeout after accept"));
-        });
+        doAnswer(inv -> {
+                    vkCreatedCount.incrementAndGet();
+                    throw new RuntimeException(new TimeoutException("vk timeout after accept"));
+                })
+                .when(fakeSocial)
+                .publish(any(), any(), anyString());
         // First reconcile returns inconclusive -> holds; simulate retry reconcile returning confirmed!
         when(fakeSocial.reconcile(any(), anyString(), any()))
                 .thenReturn(PublishReconciliation.notFound())
@@ -283,6 +286,27 @@ class VkGrabberSafeQueueProcessorIT {
         String resStateAfter = jdbc.queryForObject(
                 "SELECT state FROM vk_grabber_slot_reservations WHERE publication_id = ?", String.class, g1.id());
         assertThat(resStateAfter).isEqualTo("consumed");
+    }
+
+    @Test
+    void staleWorkerAfterRescheduleDoesNotCallVk() {
+        Seed seed = seedAccount(true, 400);
+        bindChannel(seed, "vk");
+        Instant t0 = clock.instant();
+
+        PubRef g1 = seedPublication(seed, "vk", "post", "grabber", t0);
+        queueJdbc.reserveBatch(
+                seed.accountId(),
+                List.of(new VkGrabberQueueJdbc.DeliveryRef(g1.id(), g1.runAt(), t0)),
+                Duration.ofHours(24),
+                t0,
+                new Random(7L));
+        // Cancel before send (simulates reschedule/cancel while command is in flight in RabbitMQ)
+        queueJdbc.cancelReservation(g1.id(), g1.runAt(), t0, true);
+        // Even if a stale queued command runs, PublicationLifecycleJdbc.claimQueued ignores cancelled,
+        // and even if state were forced to queued with stale version, pre-send guard exits with STALE.
+        assertThat(processor.process(g1.id())).isTrue();
+        assertThat(vkCreatedCount.get()).isZero();
     }
 
     @Test
