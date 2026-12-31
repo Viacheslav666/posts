@@ -108,3 +108,14 @@
   - Раздел «Посты -> Все посты» (`frontend/apps/web/src/features/posts/components/posts-list-page.tsx`), редактор, календарь, настройки аккаунта VK (включение режима, дневной лимит, часовой пояс), предпросмотр/подтверждение, счётчики, русские причины переноса, обновление OpenAPI и сгенерированного клиента.
 - **PR-4 (подготовка пилота и эксплуатации):**
   - Read-only отчёт/предпросмотр существующей очереди, метрики, нагрузочный тест на стенде (3 000 групп / 10 000 задач), инструкция по пилоту и откату. Без фактического включения на проде.
+
+
+## PR-2 Hardening & Operational Rules
+
+- **Native VK deferred publish (`publish_date`)**: When safe-queue mode is enabled for a VK account, grabber wall deliveries use **local waiting only**. `GrabberPostFactory` does not write `vkPublishDate` into `post_variants.options`, and `PublicationProcessor` defensively strips `vkPublishDate` before `invokeSocial`, so VK never receives `publish_date` for safe-queue grabber deliveries.
+- **Enable-mode bootstrap & self-heal**: Enabling safe-queue mode via `VkGrabberQueueJdbc.enableSafeQueueMode` (and idempotent self-heal in `VkGrabberSafeQueueScheduler`) seeds the 24h sliding-window history from grabber VK wall publications that succeeded in the last 24h (preserving both the cap and the 180s minimum gap) and reserves all already-queued grabber VK wall deliveries. Any unreserved delivery hitting `tryAcquireSendPermit` is planned under the account lock via `VkGrabberSlotPlanner` and deferred to its random 180-300s slot.
+- **Independent freshness flag**: Mode-independent grabber freshness (per-rule TTL from queue entry, default `PT24H`) is gated behind `posts.vk.grabber-freshness.enabled` (default `false`). On startup, `VkGrabberSafeQueueScheduler` logs whether freshness is enabled and the read-only count (`wouldCancelCount`) of grabber deliveries that would be cancelled if enabled now.
+- **Queue-side `unknown_outcome` reconciliation**: `VkGrabberUnknownOutcomeReconciler` (registered via `VkGrabberReconcileAutoConfiguration`) periodically reconciles `unknown_outcome` reservations older than `posts.vk.grabber-unknown-outcome-reconcile-delay` (default `PT2M`) using `SocialAdapter.reconcile`:
+  - `CONFIRMED` -> marks reservation `consumed` with `remote_post_id` and marks publication succeeded.
+  - `NOT_FOUND` -> releases `unknown_outcome` and replans the delivery to a new future slot (no immediate resend, no attempt burn).
+  - `INCONCLUSIVE` -> keeps `unknown_outcome` and surfaces `vk_grabber_unknown_outcome_stuck` after 15m without resending.

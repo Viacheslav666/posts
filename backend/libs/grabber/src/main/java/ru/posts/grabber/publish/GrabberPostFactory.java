@@ -47,6 +47,7 @@ import ru.posts.persistence.repository.OutboxRepository;
 import ru.posts.persistence.repository.PostRepository;
 import ru.posts.persistence.repository.PostVariantRepository;
 import ru.posts.persistence.repository.PublicationRepository;
+import ru.posts.persistence.vkqueue.VkGrabberQueueConfig;
 import ru.posts.persistence.vkqueue.VkGrabberQueueJdbc;
 
 /**
@@ -237,31 +238,51 @@ public class GrabberPostFactory {
         Instant scheduledAt = plan.pipelineRunAt();
         boolean draftEarly =
                 GrabberConfigSupport.PUBLISH_MODE_DRAFT.equals(GrabberConfigSupport.publishMode(rule.getConfig()));
-        boolean allVkSafeQueue = vkGrabberQueueJdbc != null
-                && !channels.isEmpty()
-                && channels.stream()
-                        .allMatch(c -> "vk".equals(c.getNetwork())
-                                && c.getSocialAccountId() != null
-                                && vkGrabberQueueJdbc.isModeEnabled(c.getSocialAccountId()));
-        boolean stagger = !safeMode
-                && !draftEarly
-                && !allVkSafeQueue
-                && channels.size() > 1
-                && GroupStaggerSchedule.enabled(rule.getConfig());
+        java.util.Set<UUID> safeQueueChannelIds = new java.util.HashSet<>();
+        if (vkGrabberQueueJdbc != null) {
+            for (ChannelEntity c : channels) {
+                if ("vk".equals(c.getNetwork())
+                        && c.getSocialAccountId() != null
+                        && vkGrabberQueueJdbc.isModeEnabled(c.getSocialAccountId())) {
+                    safeQueueChannelIds.add(c.getId());
+                }
+            }
+        }
         List<ChannelEntity> ordered = orderChannels(channels, targetIds);
+        long legacyCount = ordered.stream()
+                .filter(c -> !safeQueueChannelIds.contains(c.getId()))
+                .count();
+        boolean stagger = !safeMode && !draftEarly && legacyCount > 1 && GroupStaggerSchedule.enabled(rule.getConfig());
         if (stagger) {
             ordered = new ArrayList<>(ordered);
             Collections.shuffle(ordered, staggerRandom);
         }
         Instant staggerBase =
                 plan.vkPublishDateEpoch() == null ? scheduledAt : Instant.ofEpochSecond(plan.vkPublishDateEpoch());
-        List<Instant> slotTimes = stagger
-                ? GroupStaggerSchedule.times(rule.getConfig(), staggerBase, ordered.size(), staggerRandom)
-                : Collections.nCopies(ordered.size(), scheduledAt);
+        List<Instant> slotTimes;
+        if (stagger) {
+            List<Instant> legacyTimes =
+                    GroupStaggerSchedule.times(rule.getConfig(), staggerBase, (int) legacyCount, staggerRandom);
+            slotTimes = new ArrayList<>(ordered.size());
+            int legacyIdx = 0;
+            for (ChannelEntity c : ordered) {
+                if (safeQueueChannelIds.contains(c.getId())) {
+                    // Mode-ON targets use VkGrabberSlotPlanner only (no double delay from GroupStaggerSchedule).
+                    slotTimes.add(scheduledAt);
+                } else {
+                    slotTimes.add(legacyTimes.get(legacyIdx++));
+                }
+            }
+        } else {
+            slotTimes = Collections.nCopies(ordered.size(), scheduledAt);
+        }
         if (stagger && plan.vkPublishDateEpoch() != null) {
             Instant horizon = now.plus(GrabberModeMatrix.POSTPONED_HORIZON_DAYS, ChronoUnit.DAYS);
-            if (slotTimes.stream().anyMatch(slot -> slot.isAfter(horizon))) {
-                return failValidation(item, "postponed_horizon");
+            for (int idx = 0; idx < ordered.size(); idx++) {
+                if (!safeQueueChannelIds.contains(ordered.get(idx).getId())
+                        && slotTimes.get(idx).isAfter(horizon)) {
+                    return failValidation(item, "postponed_horizon");
+                }
             }
         }
         Instant latestSlot = slotTimes.stream().max(Instant::compareTo).orElse(scheduledAt);
@@ -493,7 +514,11 @@ public class GrabberPostFactory {
                     repost.put("message", finalText == null ? "" : finalText);
                     options.put("repost", repost);
                 }
-                if (vkPublishDate != null) {
+                boolean targetSafeQueueOn = vkGrabberQueueJdbc != null
+                        && VkGrabberQueueConfig.isGrabberVkWall(channel.getNetwork(), post.getContentKind(), sourceType)
+                        && channel.getSocialAccountId() != null
+                        && vkGrabberQueueJdbc.isModeEnabled(channel.getSocialAccountId());
+                if (vkPublishDate != null && !targetSafeQueueOn) {
                     options.put("vkPublishDate", vkPublishDate);
                 }
 
@@ -552,11 +577,7 @@ public class GrabberPostFactory {
                 }
                 publicationRepository.save(pub);
                 publications.add(pub.getId());
-                if ("pending".equals(pub.getState())
-                        && vkGrabberQueueJdbc != null
-                        && "vk".equals(channel.getNetwork())
-                        && channel.getSocialAccountId() != null
-                        && !"story".equals(targetMode)) {
+                if ("pending".equals(pub.getState()) && targetSafeQueueOn) {
                     safeQueueDeliveries
                             .computeIfAbsent(channel.getSocialAccountId(), k -> new ArrayList<>())
                             .add(new VkGrabberQueueJdbc.DeliveryRef(pub.getId(), runAt, runAt));

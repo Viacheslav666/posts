@@ -344,10 +344,24 @@ public class PublicationLifecycleJdbc {
         jdbcClient
                 .sql(
                         """
+                        UPDATE vk_grabber_slot_reservations
+                        SET state = 'released',
+                            in_flight_owner = NULL,
+                            in_flight_until = NULL,
+                            updated_at = now()
+                        WHERE publication_id = :id
+                          AND state IN ('reserved', 'in_flight')
+                        """)
+                .param("id", id)
+                .update();
+        jdbcClient
+                .sql(
+                        """
                         UPDATE publications
                         SET state = 'failed_permanent',
                             error_code = :errorCode,
                             error_message = :errorMessage,
+                            safe_queue_version = safe_queue_version + 1,
                             locked_by = NULL,
                             locked_until = NULL,
                             next_attempt_at = NULL,

@@ -16,8 +16,11 @@ import ru.posts.persistence.vkqueue.VkGrabberQueueJdbc;
 /**
  * Periodic maintenance for the VK grabber safe queue:
  * <ol>
- *   <li>Cancels grabber reservations whose freshness TTL (default PT24H) has elapsed
- *       ({@code grabber_expired}) and schedules 24h soft-hide.
+ *   <li>Idempotent bootstrap / self-heal for accounts with safe-queue mode enabled (seeds 24h
+ *       history and reserves any unreserved queued grabber deliveries).
+ *   <li>Cancels grabber deliveries whose per-rule freshness TTL (default PT24H) has elapsed
+ *       ({@code grabber_expired}) and schedules 24h soft-hide. Global mode-independent freshness
+ *       is guarded by {@code posts.vk.grabber-freshness.enabled} (default {@code false}).
  *   <li>Flags {@code unknown_outcome} reservations stuck longer than {@code stuckThreshold}
  *       with a visible error code without resending.
  * </ol>
@@ -39,6 +42,9 @@ public class VkGrabberSafeQueueScheduler {
     @Value("${posts.vk.grabber-safe-queue-unknown-outcome-stuck-threshold:PT15M}")
     private String stuckThresholdIso = "PT15M";
 
+    @Value("${posts.vk.grabber-freshness.enabled:false}")
+    private boolean freshnessEnabled = false;
+
     private Duration resolveStuckThreshold() {
         try {
             return Duration.parse(stuckThresholdIso);
@@ -58,13 +64,31 @@ public class VkGrabberSafeQueueScheduler {
                         .register(meterRegistry);
     }
 
-    /** Startup log line so deploys can verify the job is registered. */
+    public boolean isFreshnessEnabled() {
+        return freshnessEnabled;
+    }
+
+    public void setFreshnessEnabled(boolean freshnessEnabled) {
+        this.freshnessEnabled = freshnessEnabled;
+    }
+
+    /** Startup log lines so deploys can verify registration and mode-independent freshness backlog. */
     @PostConstruct
     void logEnabled() {
         log.info(
                 "vk.scheduler.job.enabled job=vk.grabber.safe_queue.maintenance intervalMs={} stuckThreshold={}",
                 intervalMs,
                 resolveStuckThreshold());
+        int wouldCancel = -1;
+        try {
+            wouldCancel = queueJdbc.countStaleGrabberDeliveries(Instant.now());
+        } catch (RuntimeException ex) {
+            log.warn("vk.grabber.freshness.startup_count_failed error={}", ex.toString());
+        }
+        log.info(
+                "vk.scheduler.job.status job=vk.grabber.freshness enabled={} wouldCancelCount={}",
+                freshnessEnabled,
+                wouldCancel);
     }
 
     @Scheduled(fixedDelayString = "${posts.vk.grabber-safe-queue-maintenance-interval-ms:300000}")
@@ -74,12 +98,24 @@ public class VkGrabberSafeQueueScheduler {
     }
 
     public MaintenanceResult runMaintenance(Instant now) {
-        int expired = queueJdbc.expireStaleGrabberReservations(now);
+        VkGrabberQueueJdbc.BootstrapResult bootstrap = queueJdbc.bootstrapAllEnabledAccounts(now, null);
+        if (bootstrap != null && (bootstrap.seededHistory() > 0 || bootstrap.reservedDeliveries() > 0)) {
+            log.info(
+                    "vk.grabber.safe_queue.bootstrap seededHistory={} reservedDeliveries={}",
+                    bootstrap.seededHistory(),
+                    bootstrap.reservedDeliveries());
+        }
+        int expired = freshnessEnabled
+                ? queueJdbc.expireStaleGrabberDeliveries(now)
+                : queueJdbc.expireStaleGrabberReservations(now);
         if (expired > 0) {
             if (expiredCounter != null) {
                 expiredCounter.increment(expired);
             }
-            log.info("vk.grabber.safe_queue.expired_sweep count={}", expired);
+            log.info(
+                    "vk.grabber.safe_queue.expired_sweep count={} globalFreshnessEnabled={}",
+                    expired,
+                    freshnessEnabled);
         }
         int stuck = queueJdbc.flagStuckUnknownOutcome(now, resolveStuckThreshold());
         if (stuck > 0) {

@@ -406,26 +406,58 @@ public class VkAccountIncidentJdbc {
                         SET state = 'cancelled',
                             error_code = :reasonCode,
                             error_message = :reasonMessage,
+                            safe_queue_version = p.safe_queue_version + 1,
+                            safe_queue_expired_hidden_at = CASE
+                                WHEN po.source_type IN ('grabber', 'rss')
+                                THEN COALESCE(p.safe_queue_expired_hidden_at, now() + interval '24 hours')
+                                ELSE p.safe_queue_expired_hidden_at
+                            END,
                             next_attempt_at = NULL,
                             locked_by = NULL,
                             locked_until = NULL
-                        FROM channels c
+                        FROM channels c, posts po
                         WHERE p.channel_id = c.id
+                          AND po.id = p.post_id
                           AND c.social_account_id = :accountId
                           AND p.state = 'waiting_permissions'
                           AND p.remote_post_id IS NULL
                         """
                                 + extraCondition
-                                + "\nRETURNING p.post_id")
+                                + "\nRETURNING p.id, p.post_id")
                 .param("accountId", accountId)
                 .param("reasonCode", OVERDUE_WAITING_PERMISSIONS_CANCELLED)
                 .param("reasonMessage", OVERDUE_WAITING_PERMISSIONS_CANCELLED_MESSAGE);
         for (var entry : params.entrySet()) {
             spec = spec.param(entry.getKey(), entry.getValue());
         }
-        List<UUID> postIds = spec.query(UUID.class).list();
-        postIds.stream().distinct().forEach(postId -> PostStatusRefresher.refresh(jdbcClient, postId));
-        return postIds.size();
+        record CancelledWp(UUID publicationId, UUID postId) {}
+        List<CancelledWp> cancelled = spec.query((rs, rowNum) ->
+                        new CancelledWp(rs.getObject("id", UUID.class), rs.getObject("post_id", UUID.class)))
+                .list();
+        if (!cancelled.isEmpty()) {
+            List<UUID> pubIds = cancelled.stream()
+                    .map(CancelledWp::publicationId)
+                    .distinct()
+                    .toList();
+            jdbcClient
+                    .sql(
+                            """
+                            UPDATE vk_grabber_slot_reservations
+                            SET state = 'cancelled',
+                                in_flight_owner = NULL,
+                                in_flight_until = NULL,
+                                updated_at = now()
+                            WHERE publication_id IN (:ids)
+                              AND state IN ('reserved', 'in_flight', 'unknown_outcome')
+                            """)
+                    .param("ids", pubIds)
+                    .update();
+            cancelled.stream()
+                    .map(CancelledWp::postId)
+                    .distinct()
+                    .forEach(postId -> PostStatusRefresher.refresh(jdbcClient, postId));
+        }
+        return cancelled.size();
     }
 
     private record ReleasedPublication(UUID postId, Instant runAt) {}

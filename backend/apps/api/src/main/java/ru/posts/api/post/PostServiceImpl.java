@@ -71,6 +71,8 @@ import ru.posts.persistence.repository.OutboxRepository;
 import ru.posts.persistence.repository.PostRepository;
 import ru.posts.persistence.repository.PostVariantRepository;
 import ru.posts.persistence.repository.PublicationRepository;
+import ru.posts.persistence.vkqueue.VkGrabberQueueConfig;
+import ru.posts.persistence.vkqueue.VkGrabberQueueJdbc;
 import ru.posts.security.rbac.RbacRole;
 
 @Service
@@ -99,6 +101,13 @@ public class PostServiceImpl implements PostService {
     private final ChannelServiceImpl channelService;
     private final OrdImpressionsSnapshotService impressionsSnapshotService;
     private Random staggerRandom = ThreadLocalRandom.current();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private VkGrabberQueueJdbc vkGrabberQueueJdbc;
+
+    void setVkGrabberQueueJdbc(VkGrabberQueueJdbc vkGrabberQueueJdbc) {
+        this.vkGrabberQueueJdbc = vkGrabberQueueJdbc;
+    }
 
     public PostServiceImpl(
             PostRepository postRepository,
@@ -970,7 +979,7 @@ public class PostServiceImpl implements PostService {
         copy.setRemoveAfterPublish(source.isRemoveAfterPublish());
         copy.setDeleteTaskAt(source.getDeleteTaskAt());
         copy.setContentKind(source.getContentKind());
-        copy.setSourceType("manual");
+        copy.setSourceType(source.getSourceType());
         copy.setTimezone(source.getTimezone());
         copy.setModerationStatus(source.getModerationStatus());
         copy.setCreatedAt(now);
@@ -1067,6 +1076,11 @@ public class PostServiceImpl implements PostService {
 
     private void cancelPendingPublications(UUID postId, UUID workspaceId) {
         List<PublicationEntity> pubs = publicationRepository.findByPostIdAndWorkspaceId(postId, workspaceId);
+        boolean grabberSource = postRepository
+                .findById(postId)
+                .map(p -> VkGrabberQueueConfig.isGrabberSource(p.getSourceType()))
+                .orElse(false);
+        Instant now = Instant.now();
         for (PublicationEntity pub : pubs) {
             if (!postId.equals(pub.getPostId()) || !workspaceId.equals(pub.getWorkspaceId())) {
                 continue;
@@ -1076,8 +1090,12 @@ public class PostServiceImpl implements PostService {
                     || "failed_retryable".equals(pub.getState())
                     || "waiting_for_channel".equals(pub.getState())
                     || "waiting_permissions".equals(pub.getState())) {
-                pub.setState("cancelled");
-                publicationRepository.save(pub);
+                if (vkGrabberQueueJdbc != null) {
+                    vkGrabberQueueJdbc.cancelReservation(pub.getId(), pub.getRunAt(), now, grabberSource);
+                } else {
+                    pub.setState("cancelled");
+                    publicationRepository.save(pub);
+                }
             }
         }
     }

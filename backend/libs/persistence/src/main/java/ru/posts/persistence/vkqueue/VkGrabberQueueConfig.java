@@ -3,7 +3,7 @@ package ru.posts.persistence.vkqueue;
 import java.time.Duration;
 
 /**
- * Product rules and constants for the VK grabber safe scheduling queue (PR-1).
+ * Product rules and constants for the VK grabber safe scheduling queue (PR-1 / PR-2).
  *
  * <p>Applies ONLY to VK wall posts created by grabbers ({@code source_type IN ('grabber', 'rss')},
  * excluding stories). Manual posts, other networks, and VK stories stay outside this queue.
@@ -28,9 +28,11 @@ public final class VkGrabberQueueConfig {
     public static final String REASON_ACCOUNT_PAUSED = "vk_grabber_account_paused";
     public static final String REASON_IN_FLIGHT_BUSY = "vk_grabber_in_flight_busy";
     public static final String REASON_UNKNOWN_OUTCOME = "vk_grabber_unknown_outcome";
+    public static final String REASON_UNKNOWN_OUTCOME_REPLANNED = "vk_grabber_unknown_outcome_replanned";
     public static final String ERROR_GRABBER_EXPIRED = "grabber_expired";
     public static final String ERROR_UNKNOWN_OUTCOME_STUCK = "vk_grabber_unknown_outcome_stuck";
     public static final Duration DEFAULT_UNKNOWN_OUTCOME_STUCK_THRESHOLD = Duration.ofMinutes(15);
+    public static final Duration DEFAULT_UNKNOWN_OUTCOME_RECONCILE_DELAY = Duration.ofMinutes(2);
 
     /**
      * SQL predicate (using publication alias {@code p} and post alias {@code po}) that excludes
@@ -52,6 +54,28 @@ public final class VkGrabberQueueConfig {
         return "vk".equals(network) && !"story".equals(contentKind) && isGrabberSource(sourceType);
     }
 
+    /**
+     * Parses a per-rule freshness TTL from {@code automation_rules.config->'schedule'} fields
+     * ({@code freshness_ttl} ISO-8601 duration or {@code freshness_hours} integer), falling back to
+     * {@link #DEFAULT_FRESHNESS} (PT24H).
+     */
+    public static Duration parseRuleFreshnessTtl(String rawIso, Long rawHours) {
+        if (rawIso != null && !rawIso.isBlank()) {
+            try {
+                Duration parsed = Duration.parse(rawIso.trim());
+                if (!parsed.isNegative() && !parsed.isZero()) {
+                    return parsed;
+                }
+            } catch (RuntimeException ignored) {
+                // fall through to hours / default
+            }
+        }
+        if (rawHours != null && rawHours > 0) {
+            return Duration.ofHours(rawHours);
+        }
+        return DEFAULT_FRESHNESS;
+    }
+
     public static String russianReason(String reasonCode) {
         if (reasonCode == null) {
             return "Ожидание слота безопасной очереди VK.";
@@ -63,6 +87,7 @@ public final class VkGrabberQueueConfig {
             case REASON_ACCOUNT_PAUSED -> "Аккаунт VK временно на паузе, публикация граббера перенесена.";
             case REASON_IN_FLIGHT_BUSY -> "По этому аккаунту VK уже выполняется публикация граббера, ожидание завершения.";
             case REASON_UNKNOWN_OUTCOME -> "Предыдущая попытка публикации граббера VK требует проверки перед повторной отправкой.";
+            case REASON_UNKNOWN_OUTCOME_REPLANNED -> "Запись в VK не найдена после проверки, публикация граббера перенесена в новый слот.";
             case ERROR_GRABBER_EXPIRED -> "Истёк срок актуальности грабберного поста в очереди.";
             case ERROR_UNKNOWN_OUTCOME_STUCK -> "Публикация граббера VK требует проверки: ответ VK не подтверждён, повторная отправка заблокирована.";
             default -> "Ожидание слота безопасной очереди VK.";

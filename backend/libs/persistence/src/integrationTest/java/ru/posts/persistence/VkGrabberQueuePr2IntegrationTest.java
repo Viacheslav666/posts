@@ -22,6 +22,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import ru.posts.common.uuid.UuidV7;
 import ru.posts.persistence.entity.PostEntity;
+import ru.posts.persistence.jdbc.PublicationLifecycleJdbc;
 import ru.posts.persistence.jdbc.VkAccountIncidentJdbc;
 import ru.posts.persistence.repository.PostRepository;
 import ru.posts.persistence.vkqueue.VkGrabberQueueConfig;
@@ -237,6 +238,246 @@ class VkGrabberQueuePr2IntegrationTest {
                         Timestamp.from(now)));
         assertThat(expirePlan).contains("idx_vk_grabber_slot_expires");
         assertThat(expirePlan).doesNotContain("Seq Scan on vk_grabber_slot_reservations");
+    }
+
+    @Test
+    void unreservedDeliveryDefersToRandomPlannedSlotInsteadOfGrantingAt180s() {
+        Seed seed = seedAccount(true, 400);
+        Instant t0 = Instant.parse("2026-12-31T10:00:00Z");
+        PubRef p1 = seedPublication(seed, "grabber", t0, t0);
+        PubRef p2 = seedPublication(seed, "grabber", t0.plusSeconds(10), t0.plusSeconds(10));
+
+        // p1 is reserved and sent at t0
+        queueJdbc.reserveBatch(
+                seed.accountId(),
+                List.of(new VkGrabberQueueJdbc.DeliveryRef(p1.id(), p1.runAt(), t0)),
+                Duration.ofHours(24),
+                t0,
+                new Random(1L));
+        var g1 = queueJdbc.tryAcquireSendPermit(
+                seed.accountId(), p1.id(), p1.runAt(), 1L, "pod-1", Duration.ofMinutes(3), t0, new Random(1L));
+        assertThat(g1.outcome()).isEqualTo(VkGrabberQueueJdbc.PermitOutcome.GRANTED);
+        queueJdbc.recordSendSuccess(g1.reservationId(), "vk_1", t0);
+
+        // p2 has NO reservation and arrives at t0 + 185s (just past 180s minimum).
+        // With deterministic RNG producing > 185s gap, p2 must get a planned reservation and DEFER.
+        Instant at185 = t0.plusSeconds(185);
+        Random fixedHigh = new Random() {
+            @Override
+            public int nextInt(int bound) {
+                return bound - 1; // max gap = 300s
+            }
+        };
+        var p2Permit = queueJdbc.tryAcquireSendPermit(
+                seed.accountId(), p2.id(), p2.runAt(), 0L, "pod-1", Duration.ofMinutes(3), at185, fixedHigh);
+        assertThat(p2Permit.outcome()).isEqualTo(VkGrabberQueueJdbc.PermitOutcome.DEFER);
+        assertThat(p2Permit.deferUntil()).isEqualTo(t0.plusSeconds(300));
+        Integer resCount = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM vk_grabber_slot_reservations WHERE publication_id = ? AND state = 'reserved'",
+                Integer.class,
+                p2.id());
+        assertThat(resCount).isEqualTo(1);
+    }
+
+    @Test
+    void enableModeBootstrapSeeds24hHistoryAndReservesExistingQueueIdempotently() {
+        Seed seed = seedAccount(false, 2);
+        Instant now = Instant.parse("2026-12-31T12:00:00Z");
+
+        // 2 already-succeeded grabber VK wall posts in the last 24h (hits daily limit = 2)
+        PubRef done1 = seedPublication(seed, "grabber", now.minus(Duration.ofHours(3)), now.minus(Duration.ofHours(3)));
+        PubRef done2 = seedPublication(seed, "grabber", now.minusSeconds(120), now.minusSeconds(120));
+        jdbcTemplate.update(
+                "UPDATE publications SET state = 'succeeded', remote_post_id = 'vk_d1', published_at = ? WHERE id = ?",
+                Timestamp.from(now.minus(Duration.ofHours(3))),
+                done1.id());
+        jdbcTemplate.update(
+                "UPDATE publications SET state = 'succeeded', remote_post_id = 'vk_d2', published_at = ? WHERE id = ?",
+                Timestamp.from(now.minusSeconds(120)),
+                done2.id());
+
+        // 1 queued grabber post and 1 manual post
+        PubRef queued = seedPublication(seed, "grabber", now, now);
+        PubRef manual = seedPublication(seed, "manual", now, now);
+
+        var first = queueJdbc.enableSafeQueueMode(seed.accountId(), 2, "Europe/Samara", now, new Random(3L));
+        assertThat(first.seededHistory()).isEqualTo(2);
+        assertThat(first.reservedDeliveries()).isEqualTo(1);
+
+        // Because cap=2 was already reached by done1 (t-3h) and done2 (t-120s), queued must be
+        // scheduled no earlier than done1 + 24h!
+        Instant queuedSlot = slotAt(queued.id());
+        assertThat(queuedSlot).isAfterOrEqualTo(now.minus(Duration.ofHours(3)).plus(Duration.ofHours(24)));
+
+        // Manual post must never get a reservation
+        Integer manualRes = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM vk_grabber_slot_reservations WHERE publication_id = ?",
+                Integer.class,
+                manual.id());
+        assertThat(manualRes).isEqualTo(0);
+
+        // Second bootstrap (idempotent self-heal) does nothing
+        var second = queueJdbc.bootstrapAllEnabledAccounts(now, new Random(3L));
+        assertThat(second.seededHistory()).isEqualTo(0);
+        assertThat(second.reservedDeliveries()).isEqualTo(0);
+    }
+
+    @Test
+    void permanentFailureAndWaitingPermissionsCancelReleaseReservationsAndFreeCap() {
+        Seed seed = seedAccount(true, 1);
+        Instant t0 = Instant.parse("2026-12-31T10:00:00Z");
+        PubRef pFail = seedPublication(seed, "grabber", t0, t0);
+        PubRef pWp = seedPublication(seed, "grabber", t0.plusSeconds(10), t0.plusSeconds(10));
+        PubRef pNext = seedPublication(seed, "grabber", t0.plusSeconds(20), t0.plusSeconds(20));
+
+        queueJdbc.reserveBatch(
+                seed.accountId(),
+                List.of(
+                        new VkGrabberQueueJdbc.DeliveryRef(pFail.id(), pFail.runAt(), t0),
+                        new VkGrabberQueueJdbc.DeliveryRef(pWp.id(), pWp.runAt(), t0)),
+                Duration.ofHours(24),
+                t0,
+                new Random(4L));
+
+        // Permanent failure releases reservation
+        var client = org.springframework.jdbc.core.simple.JdbcClient.create(jdbcTemplate);
+        PublicationLifecycleJdbc lifecycle = new PublicationLifecycleJdbc(client);
+        lifecycle.markFailedPermanent(pFail.id(), pFail.runAt(), "permanent_err", "Permanent error");
+        String failResState = jdbcTemplate.queryForObject(
+                "SELECT state FROM vk_grabber_slot_reservations WHERE publication_id = ?", String.class, pFail.id());
+        assertThat(failResState).isEqualTo("released");
+
+        // #188 4h waiting_permissions cancel cancels reservation and sets 24h soft-hide
+        jdbcTemplate.update(
+                "UPDATE publications SET state = 'waiting_permissions', run_at = ? WHERE id = ?",
+                Timestamp.from(pWp.runAt()),
+                pWp.id());
+        VkAccountIncidentJdbc incident = new VkAccountIncidentJdbc(client);
+        int cancelledWp = incident.cancelExpiredWaitingPermissions(seed.accountId(), t0.plus(Duration.ofHours(5)));
+        assertThat(cancelledWp).isEqualTo(1);
+        String wpResState = jdbcTemplate.queryForObject(
+                "SELECT state FROM vk_grabber_slot_reservations WHERE publication_id = ?", String.class, pWp.id());
+        assertThat(wpResState).isEqualTo("cancelled");
+        Timestamp hideAt = jdbcTemplate.queryForObject(
+                "SELECT safe_queue_expired_hidden_at FROM publications WHERE id = ?", Timestamp.class, pWp.id());
+        assertThat(hideAt).isNotNull();
+
+        // Now dailyLimit=1 is completely free for pNext!
+        var nextRes = queueJdbc.reserveBatch(
+                seed.accountId(),
+                List.of(new VkGrabberQueueJdbc.DeliveryRef(pNext.id(), pNext.runAt(), t0.plusSeconds(30))),
+                Duration.ofHours(24),
+                t0.plusSeconds(30),
+                new Random(5L));
+        assertThat(nextRes.planned()).hasSize(1);
+        assertThat(nextRes.planned().getFirst().slotAt()).isEqualTo(t0.plusSeconds(30));
+    }
+
+    @Test
+    void unknownOutcomeReconcileReleaseReplansToFutureSlotWithoutImmediateResend() {
+        Seed seed = seedAccount(true, 400);
+        Instant t0 = Instant.parse("2026-12-31T10:00:00Z");
+        PubRef p = seedPublication(seed, "grabber", t0, t0);
+        queueJdbc.reserveBatch(
+                seed.accountId(),
+                List.of(new VkGrabberQueueJdbc.DeliveryRef(p.id(), p.runAt(), t0)),
+                Duration.ofHours(24),
+                t0,
+                new Random(6L));
+        var g = queueJdbc.tryAcquireSendPermit(
+                seed.accountId(), p.id(), p.runAt(), 1L, "pod-1", Duration.ofMinutes(3), t0, new Random(6L));
+        queueJdbc.recordSendUnknownOutcome(g.reservationId(), t0.plusSeconds(5));
+
+        // Before 2m safe delay -> not returned as candidate
+        assertThat(queueJdbc.findUnknownOutcomeCandidates(t0.plusSeconds(60), Duration.ofMinutes(2), 50))
+                .noneMatch(c -> c.publicationId().equals(p.id()));
+
+        // After 2m safe delay -> returned as candidate
+        Instant tReconcile = t0.plusSeconds(150);
+        assertThat(queueJdbc.findUnknownOutcomeCandidates(tReconcile, Duration.ofMinutes(2), 50))
+                .anyMatch(c -> c.publicationId().equals(p.id()));
+
+        // Releasing and replanning puts delivery in a new future slot >= 180s ahead
+        var newSlot = queueJdbc.releaseUnknownOutcomeAndReplan(
+                seed.accountId(), p.id(), p.runAt(), tReconcile, new Random(7L));
+        assertThat(newSlot).isPresent();
+        assertThat(newSlot.get()).isAfterOrEqualTo(tReconcile.plusSeconds(180));
+        assertThat(newSlot.get()).isBeforeOrEqualTo(tReconcile.plusSeconds(300));
+        String pubState =
+                jdbcTemplate.queryForObject("SELECT state FROM publications WHERE id = ?", String.class, p.id());
+        assertThat(pubState).isEqualTo("pending");
+    }
+
+    @Test
+    void modeIndependentFreshnessUsesPerRuleTtlAndCountsBacklogWithoutTouchingModeOffWhenNotSwept() {
+        Seed seedOff = seedAccount(false, 400);
+        Instant created = Instant.parse("2026-12-30T10:00:00Z");
+        Instant now = created.plus(Duration.ofHours(10)); // 10h old
+
+        // Create an automation rule with freshness_hours = 6
+        UUID ruleId = UuidV7.generate();
+        jdbcTemplate.update(
+                """
+                INSERT INTO automation_rules (id, workspace_id, type, name, config, target_channel_id)
+                VALUES (?, ?, 'grabber', 'Short TTL', '{"schedule":{"freshness_hours":6}}'::jsonb, ?)
+                """,
+                ruleId,
+                seedOff.workspaceId(),
+                seedOff.channelId());
+
+        PubRef staleShortRule = seedPublication(seedOff, "grabber", created, created);
+        jdbcTemplate.update(
+                "UPDATE posts SET source_ref = CAST(? AS jsonb) WHERE id = ?",
+                "{\"ruleId\":\"" + ruleId + "\"}",
+                staleShortRule.postId());
+        PubRef freshDefaultRule =
+                seedPublication(seedOff, "grabber", created, created); // default 24h -> still fresh at 10h
+        PubRef manualOld = seedPublication(
+                seedOff, "manual", created.minus(Duration.ofDays(2)), created.minus(Duration.ofDays(2)));
+
+        // Mode-ON sweep does NOT touch mode-OFF account
+        assertThat(queueJdbc.expireStaleGrabberReservations(now)).isEqualTo(0);
+
+        // Read-only count sees staleShortRule (6h TTL elapsed at 10h), not freshDefaultRule or manualOld
+        int count = queueJdbc.countStaleGrabberDeliveries(now);
+        assertThat(count).isGreaterThanOrEqualTo(1);
+
+        // Mode-independent sweep cancels staleShortRule, leaves freshDefaultRule and manualOld pending
+        queueJdbc.expireStaleGrabberDeliveries(now);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT state FROM publications WHERE id = ?", String.class, staleShortRule.id()))
+                .isEqualTo("cancelled");
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT state FROM publications WHERE id = ?", String.class, freshDefaultRule.id()))
+                .isEqualTo("pending");
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT state FROM publications WHERE id = ?", String.class, manualOld.id()))
+                .isEqualTo("pending");
+    }
+
+    @Test
+    void replanPreservesStoredPerDeliveryExpiryAndPerRuleTtl() {
+        Seed seed = seedAccount(true, 400);
+        Instant t0 = Instant.parse("2026-12-31T10:00:00Z");
+        PubRef p = seedPublication(seed, "grabber", t0, t0);
+        Duration customTtl = Duration.ofHours(6);
+        queueJdbc.reserveBatch(
+                seed.accountId(),
+                List.of(new VkGrabberQueueJdbc.DeliveryRef(p.id(), p.runAt(), t0)),
+                customTtl,
+                t0,
+                new Random(8L));
+        Instant expectedExpiry = t0.plus(customTtl);
+
+        queueJdbc.replanAccountDeliveries(
+                seed.accountId(),
+                List.of(new VkGrabberQueueJdbc.DeliveryRef(p.id(), p.runAt(), t0.plus(Duration.ofHours(1)))),
+                t0.plus(Duration.ofHours(1)),
+                "pause_replan",
+                t0.plus(Duration.ofMinutes(30)),
+                new Random(9L));
+
+        assertThat(queueJdbc.activeReservationExpiresAt(p.id())).contains(expectedExpiry);
     }
 
     private Instant slotAt(UUID pubId) {
