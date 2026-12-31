@@ -7,6 +7,7 @@ import io.github.resilience4j.bulkhead.BulkheadFullException;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.timelimiter.TimeLimiter;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -15,10 +16,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,6 +35,8 @@ import ru.posts.persistence.jdbc.PublicationClaim;
 import ru.posts.persistence.jdbc.PublicationLifecycleJdbc;
 import ru.posts.persistence.jdbc.RemotePostRegistryJdbc;
 import ru.posts.persistence.jdbc.VkAccountIncidentJdbc;
+import ru.posts.persistence.vkqueue.VkGrabberQueueConfig;
+import ru.posts.persistence.vkqueue.VkGrabberQueueJdbc;
 import ru.posts.publisher.channel.ChannelAccessResolver;
 import ru.posts.publisher.config.PublisherProperties;
 import ru.posts.publisher.extension.PrePublishHook;
@@ -80,6 +85,24 @@ public class PublicationProcessor {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private SafeScheduleFuse safeScheduleFuse;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private VkGrabberQueueJdbc vkGrabberQueueJdbc;
+
+    private Clock clock = Clock.systemUTC();
+    private Random safeQueueRandom = ThreadLocalRandom.current();
+
+    void setVkGrabberQueueJdbc(VkGrabberQueueJdbc vkGrabberQueueJdbc) {
+        this.vkGrabberQueueJdbc = vkGrabberQueueJdbc;
+    }
+
+    void setClock(Clock clock) {
+        this.clock = clock == null ? Clock.systemUTC() : clock;
+    }
+
+    void setSafeQueueRandom(Random random) {
+        this.safeQueueRandom = random == null ? ThreadLocalRandom.current() : random;
+    }
 
     public PublicationProcessor(
             PublicationLifecycleJdbc lifecycleJdbc,
@@ -148,6 +171,7 @@ public class PublicationProcessor {
 
     private boolean handleClaim(PublicationClaim claim, Instant startedAt) {
         ChannelContext attemptedContext = null;
+        UUID grantedReservationId = null;
         PostVariantContent content = toContent(claim);
         try {
             // Publications already dispatched to the queue are not shifted when the fuse trips.
@@ -208,6 +232,12 @@ public class PublicationProcessor {
                 PublicationOutcomePolicy.Next next = PublicationOutcomePolicy.afterReconcile(
                         reconciliation, confirmedIdempotency(claim), manualRetry);
                 if (next == PublicationOutcomePolicy.Next.SUCCESS) {
+                    if (vkGrabberQueueJdbc != null
+                            && VkGrabberQueueConfig.isGrabberVkWall(
+                                    claim.network(), claim.contentKind(), claim.source())) {
+                        vkGrabberQueueJdbc.recordSendSuccessByPublication(
+                                claim.id(), reconciliation.result().remotePostId(), clock.instant());
+                    }
                     finishSuccess(claim, reconciliation.result(), startedAt, "find_existing", contentFingerprint);
                     return true;
                 }
@@ -224,7 +254,7 @@ public class PublicationProcessor {
                     deferLimiter(claim, decision.waitTime(), "rate_limited", "waiting for rate limiter");
                     return true;
                 }
-            } else {
+            } else if (!isVkGrabberSafeQueueEnabled(claim, ctx)) {
                 String accountKey = channelAccessResolver.rateLimitKey(claim.channelId());
                 RateLimitDecision pace = vkAccountPublishLimiter.tryAcquire(accountKey);
                 if (!pace.allowed()) {
@@ -246,6 +276,47 @@ public class PublicationProcessor {
             String intentFingerprint = fingerprint;
             transactionTemplate.executeWithoutResult(status -> remotePostRegistryJdbc.insertIntent(
                     claim.channelId(), claim.idempotencyKey(), intentFingerprint, intentExpires));
+
+            if (vkGrabberQueueJdbc != null
+                    && VkGrabberQueueConfig.isGrabberVkWall(claim.network(), claim.contentKind(), claim.source())
+                    && ctx.socialAccountId() != null) {
+                Instant guardNow = clock.instant();
+                VkGrabberQueueJdbc.SendPermit permit = vkGrabberQueueJdbc.tryAcquireSendPermit(
+                        ctx.socialAccountId(),
+                        claim.id(),
+                        claim.runAt(),
+                        claim.safeQueueVersion(),
+                        properties.podName(),
+                        properties.claimLockTtl(),
+                        guardNow,
+                        safeQueueRandom);
+                switch (permit.outcome()) {
+                    case BYPASS_MODE_OFF -> {
+                        // Mode OFF: identical to legacy behaviour.
+                    }
+                    case STALE -> {
+                        log.info(
+                                "vk.grabber.safe_queue.stale publicationId={} reason={}",
+                                claim.id(),
+                                permit.reasonCode());
+                        return true;
+                    }
+                    case EXPIRED -> {
+                        log.info("vk.grabber.safe_queue.expired publicationId={}", claim.id());
+                        return true;
+                    }
+                    case DEFER -> {
+                        Duration wait = Duration.between(guardNow, permit.deferUntil());
+                        deferLimiter(
+                                claim,
+                                wait,
+                                permit.reasonCode(),
+                                VkGrabberQueueConfig.russianReason(permit.reasonCode()));
+                        return true;
+                    }
+                    case GRANTED -> grantedReservationId = permit.reservationId();
+                }
+            }
 
             PublishResult result;
             try {
@@ -294,6 +365,10 @@ public class PublicationProcessor {
                     throw publishEx;
                 }
             }
+            if (grantedReservationId != null && vkGrabberQueueJdbc != null) {
+                vkGrabberQueueJdbc.recordSendSuccess(grantedReservationId, result.remotePostId(), clock.instant());
+                grantedReservationId = null;
+            }
             mediaPublishSupport.cacheUploadedFromPublish(claim.channelId(), result);
             if ("vk".equals(claim.network()) && !"story".equals(claim.contentKind())) {
                 vkAccountPublishLimiter.recordWallPost(channelAccessResolver.rateLimitKey(claim.channelId()));
@@ -301,6 +376,14 @@ public class PublicationProcessor {
             finishSuccess(claim, result, startedAt, "published", fingerprint);
             return true;
         } catch (Exception ex) {
+            if (grantedReservationId != null && vkGrabberQueueJdbc != null) {
+                ErrorClass errClass = classify(unwrap(ex));
+                if (errClass == ErrorClass.UNKNOWN_OUTCOME) {
+                    vkGrabberQueueJdbc.recordSendUnknownOutcome(grantedReservationId, clock.instant());
+                } else {
+                    vkGrabberQueueJdbc.recordSendRefused(grantedReservationId, clock.instant());
+                }
+            }
             return handleFailure(claim, startedAt, ex, attemptedContext);
         }
     }
@@ -503,6 +586,11 @@ public class PublicationProcessor {
             PublicationOutcomePolicy.Next next =
                     PublicationOutcomePolicy.afterReconcile(reconciliation, confirmedIdempotency(claim), manualRetry);
             if (next == PublicationOutcomePolicy.Next.SUCCESS) {
+                if (vkGrabberQueueJdbc != null
+                        && VkGrabberQueueConfig.isGrabberVkWall(claim.network(), claim.contentKind(), claim.source())) {
+                    vkGrabberQueueJdbc.recordSendSuccessByPublication(
+                            claim.id(), reconciliation.result().remotePostId(), clock.instant());
+                }
                 finishSuccess(
                         claim,
                         reconciliation.result(),
@@ -638,6 +726,14 @@ public class PublicationProcessor {
                         claim.attempts(), ageBase, now, properties.maxAttempts(), properties.maxAgeAfterRunAt())
                 && safeScheduleFuse.appliesTo(claim.postId())) {
             ageBase = safeScheduleFuse.retryAgeBase(claim.channelId(), claim.runAt(), now);
+        }
+        if (vkGrabberQueueJdbc != null
+                && VkGrabberQueueConfig.isGrabberVkWall(claim.network(), claim.contentKind(), claim.source())
+                && claim.attempts() < properties.maxAttempts()) {
+            Optional<Instant> expiresAt = vkGrabberQueueJdbc.activeReservationExpiresAt(claim.id());
+            if (expiresAt.isPresent() && now.isBefore(expiresAt.get())) {
+                ageBase = now;
+            }
         }
         if (PublicationBackoff.exhausted(
                 claim.attempts(), ageBase, now, properties.maxAttempts(), properties.maxAgeAfterRunAt())) {
@@ -890,6 +986,19 @@ public class PublicationProcessor {
                 claim.channelId(),
                 claim.id(),
                 denialMessage);
+    }
+
+    private boolean isVkGrabberSafeQueueEnabled(PublicationClaim claim, ChannelContext ctx) {
+        if (vkGrabberQueueJdbc == null
+                || ctx == null
+                || ctx.socialAccountId() == null
+                || !VkGrabberQueueConfig.isGrabberVkWall(claim.network(), claim.contentKind(), claim.source())) {
+            return false;
+        }
+        return vkGrabberQueueJdbc
+                .loadAccountSettings(ctx.socialAccountId())
+                .map(VkGrabberQueueJdbc.AccountSettings::enabled)
+                .orElse(false);
     }
 
     private void deferLimiter(PublicationClaim claim, Duration waitTime, String errorCode, String message) {

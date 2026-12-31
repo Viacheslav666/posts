@@ -35,6 +35,7 @@ import ru.posts.persistence.jdbc.SocialRemoteActionLifecycleJdbc;
 import ru.posts.persistence.jdbc.VkAccountIncidentJdbc;
 import ru.posts.persistence.jdbc.WalletLedgerJdbc;
 import ru.posts.persistence.service.RemoteActionService;
+import ru.posts.persistence.vkqueue.VkGrabberQueueJdbc;
 
 /**
  * Registers hot-path JDBC beans. Entity/repository discovery is handled by the consuming app via
@@ -174,6 +175,12 @@ public class PersistenceAutoConfiguration {
                 java.time.Duration.class,
                 VkAccountIncidentJdbc.DEFAULT_OVERDUE_WAITING_PERMISSIONS_THRESHOLD);
         return new VkAccountIncidentJdbc(JdbcClient.create(dataSource), threshold);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(VkGrabberQueueJdbc.class)
+    VkGrabberQueueJdbc vkGrabberQueueJdbc(DataSource dataSource) {
+        return new VkGrabberQueueJdbc(JdbcClient.create(dataSource));
     }
 
     @Bean

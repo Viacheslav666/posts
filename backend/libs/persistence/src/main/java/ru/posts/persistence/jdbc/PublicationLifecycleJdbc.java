@@ -23,7 +23,7 @@ public class PublicationLifecycleJdbc {
             WHERE p.id = :id
               AND p.state = 'queued'
             RETURNING p.id, p.run_at, p.workspace_id, p.post_id, p.variant_id, p.channel_id,
-                      p.network, p.idempotency_key, p.remote_post_id, p.attempts
+                      p.network, p.idempotency_key, p.remote_post_id, p.attempts, p.safe_queue_version
             """;
 
     private static final String LOAD_CONTENT =
@@ -118,7 +118,8 @@ public class PublicationLifecycleJdbc {
                         "",
                         "[]",
                         null,
-                        "{}"))
+                        "{}",
+                        rs.getLong("safe_queue_version")))
                 .list();
         if (rows.isEmpty()) {
             return Optional.empty();
@@ -167,7 +168,8 @@ public class PublicationLifecycleJdbc {
                             rs.getString("channel_title"),
                             rs.getString("string_attachments_json"),
                             rs.getString("marking_placement"),
-                            rs.getString("source_ref_json"));
+                            rs.getString("source_ref_json"),
+                            base.safeQueueVersion());
                 })
                 .optional()
                 .orElse(base);
