@@ -1,5 +1,6 @@
 package ru.posts.grabber.config;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -633,5 +634,29 @@ public final class GrabberConfigSupport {
             return copy;
         }
         return new LinkedHashMap<>();
+    }
+
+    /**
+     * Per-rule freshness TTL for VK grabber safe queue (default PT24H). Accepts ISO-8601
+     * {@code schedule.freshness_ttl} (e.g. {@code PT12H}) or integer {@code schedule.freshness_hours}.
+     */
+    public static Duration freshnessTtl(Map<String, Object> config) {
+        Map<String, Object> sched = schedule(config);
+        Object rawIso = sched.get("freshness_ttl");
+        if (rawIso instanceof String s && !s.isBlank()) {
+            try {
+                Duration parsed = Duration.parse(s.trim());
+                if (!parsed.isNegative() && !parsed.isZero()) {
+                    return parsed;
+                }
+            } catch (Exception ignored) {
+                // fall through to hours / default
+            }
+        }
+        Object rawHours = sched.get("freshness_hours");
+        if (rawHours instanceof Number n && n.longValue() > 0) {
+            return Duration.ofHours(n.longValue());
+        }
+        return ru.posts.persistence.vkqueue.VkGrabberQueueConfig.DEFAULT_FRESHNESS;
     }
 }

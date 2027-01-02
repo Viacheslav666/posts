@@ -10,6 +10,8 @@ import ru.posts.persistence.entity.PostEntity;
 import ru.posts.persistence.entity.PublicationEntity;
 import ru.posts.persistence.repository.PostRepository;
 import ru.posts.persistence.repository.PublicationRepository;
+import ru.posts.persistence.vkqueue.VkGrabberQueueConfig;
+import ru.posts.persistence.vkqueue.VkGrabberQueueJdbc;
 
 /** Archives scheduled tasks whose {@code delete_task_at} is due and cancels pending publications. */
 @Service
@@ -19,6 +21,9 @@ public class PostDeleteTaskAtCleanupService {
 
     private final PostRepository postRepository;
     private final PublicationRepository publicationRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private VkGrabberQueueJdbc vkGrabberQueueJdbc;
 
     public PostDeleteTaskAtCleanupService(PostRepository postRepository, PublicationRepository publicationRepository) {
         this.postRepository = postRepository;
@@ -60,7 +65,16 @@ public class PostDeleteTaskAtCleanupService {
                     || "failed_retryable".equals(state)
                     || "waiting_for_channel".equals(state)
                     || "waiting_permissions".equals(state)) {
+                Instant cancelNow = Instant.now();
+                if (vkGrabberQueueJdbc != null) {
+                    vkGrabberQueueJdbc.releaseReservationOnCancel(pub.getId(), pub.getRunAt(), cancelNow);
+                }
                 pub.setState("cancelled");
+                pub.setSafeQueueVersion(pub.getSafeQueueVersion() + 1);
+                if (VkGrabberQueueConfig.isGrabberSource(post.getSourceType())
+                        && pub.getSafeQueueExpiredHiddenAt() == null) {
+                    pub.setSafeQueueExpiredHiddenAt(cancelNow.plus(VkGrabberQueueConfig.CANCELLED_HIDE_AFTER));
+                }
                 publicationRepository.save(pub);
             }
         }

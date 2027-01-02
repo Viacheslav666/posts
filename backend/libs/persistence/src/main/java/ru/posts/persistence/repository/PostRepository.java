@@ -28,6 +28,25 @@ public interface PostRepository extends JpaRepository<PostEntity, UUID> {
                     SELECT p.* FROM posts p
                     WHERE p.workspace_id = :workspaceId
                       AND p.deleted_at IS NULL
+                      AND NOT (
+                        p.source_type IN ('grabber', 'rss')
+                        AND EXISTS (
+                          SELECT 1 FROM publications pub
+                          WHERE pub.post_id = p.id
+                            AND pub.state = 'cancelled'
+                            AND pub.safe_queue_expired_hidden_at IS NOT NULL
+                            AND pub.safe_queue_expired_hidden_at <= now()
+                        )
+                        AND NOT EXISTS (
+                          SELECT 1 FROM publications pub
+                          WHERE pub.post_id = p.id
+                            AND (
+                              pub.state <> 'cancelled'
+                              OR pub.safe_queue_expired_hidden_at IS NULL
+                              OR pub.safe_queue_expired_hidden_at > now()
+                            )
+                        )
+                      )
                       AND (CAST(:fromTs AS timestamptz) IS NULL OR p.scheduled_at >= CAST(:fromTs AS timestamptz))
                       AND (CAST(:toTs AS timestamptz) IS NULL OR p.scheduled_at < CAST(:toTs AS timestamptz))
                       AND (CAST(:status AS text) IS NULL OR p.status = CAST(:status AS text))
@@ -75,6 +94,25 @@ public interface PostRepository extends JpaRepository<PostEntity, UUID> {
                     SELECT p.* FROM posts p
                     WHERE p.workspace_id = :workspaceId
                       AND p.deleted_at IS NULL
+                      AND NOT (
+                        p.source_type IN ('grabber', 'rss')
+                        AND EXISTS (
+                          SELECT 1 FROM publications pub
+                          WHERE pub.post_id = p.id
+                            AND pub.state = 'cancelled'
+                            AND pub.safe_queue_expired_hidden_at IS NOT NULL
+                            AND pub.safe_queue_expired_hidden_at <= now()
+                        )
+                        AND NOT EXISTS (
+                          SELECT 1 FROM publications pub
+                          WHERE pub.post_id = p.id
+                            AND (
+                              pub.state <> 'cancelled'
+                              OR pub.safe_queue_expired_hidden_at IS NULL
+                              OR pub.safe_queue_expired_hidden_at > now()
+                            )
+                        )
+                      )
                       AND (
                         CAST(:fromTs AS timestamptz) IS NULL
                         OR COALESCE(
