@@ -77,6 +77,18 @@ public class PublicationEntity {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
+    @Column(name = "safe_queue_slot_at")
+    private Instant safeQueueSlotAt;
+
+    @Column(name = "safe_queue_version", nullable = false)
+    private long safeQueueVersion;
+
+    @Column(name = "safe_queue_shift_reason")
+    private String safeQueueShiftReason;
+
+    @Column(name = "safe_queue_expired_hidden_at")
+    private Instant safeQueueExpiredHiddenAt;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(nullable = false, columnDefinition = "jsonb")
     private Map<String, Object> meta = Map.of();
@@ -246,5 +258,37 @@ public class PublicationEntity {
 
     public void setMeta(Map<String, Object> meta) {
         this.meta = meta == null ? Map.of() : meta;
+    }
+
+    public Instant getSafeQueueSlotAt() {
+        return safeQueueSlotAt;
+    }
+
+    public void setSafeQueueSlotAt(Instant safeQueueSlotAt) {
+        this.safeQueueSlotAt = safeQueueSlotAt;
+    }
+
+    public long getSafeQueueVersion() {
+        return safeQueueVersion;
+    }
+
+    public void setSafeQueueVersion(long safeQueueVersion) {
+        this.safeQueueVersion = safeQueueVersion;
+    }
+
+    public String getSafeQueueShiftReason() {
+        return safeQueueShiftReason;
+    }
+
+    public void setSafeQueueShiftReason(String safeQueueShiftReason) {
+        this.safeQueueShiftReason = safeQueueShiftReason;
+    }
+
+    public Instant getSafeQueueExpiredHiddenAt() {
+        return safeQueueExpiredHiddenAt;
+    }
+
+    public void setSafeQueueExpiredHiddenAt(Instant safeQueueExpiredHiddenAt) {
+        this.safeQueueExpiredHiddenAt = safeQueueExpiredHiddenAt;
     }
 }

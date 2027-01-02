@@ -116,6 +116,15 @@ public class SocialAccountEntity extends BaseUuidEntity {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
+    @Column(name = "grabber_safe_queue_enabled", nullable = false)
+    private boolean grabberSafeQueueEnabled;
+
+    @Column(name = "grabber_daily_limit", nullable = false)
+    private int grabberDailyLimit = 400;
+
+    @Column(nullable = false)
+    private String timezone = "Europe/Samara";
+
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
 
@@ -349,5 +358,29 @@ public class SocialAccountEntity extends BaseUuidEntity {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public boolean isGrabberSafeQueueEnabled() {
+        return grabberSafeQueueEnabled;
+    }
+
+    public void setGrabberSafeQueueEnabled(boolean grabberSafeQueueEnabled) {
+        this.grabberSafeQueueEnabled = grabberSafeQueueEnabled;
+    }
+
+    public int getGrabberDailyLimit() {
+        return grabberDailyLimit;
+    }
+
+    public void setGrabberDailyLimit(int grabberDailyLimit) {
+        this.grabberDailyLimit = grabberDailyLimit;
+    }
+
+    public String getTimezone() {
+        return timezone;
+    }
+
+    public void setTimezone(String timezone) {
+        this.timezone = timezone;
     }
 }

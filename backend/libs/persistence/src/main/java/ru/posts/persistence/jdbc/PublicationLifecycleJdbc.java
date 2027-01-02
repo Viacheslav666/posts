@@ -23,7 +23,7 @@ public class PublicationLifecycleJdbc {
             WHERE p.id = :id
               AND p.state = 'queued'
             RETURNING p.id, p.run_at, p.workspace_id, p.post_id, p.variant_id, p.channel_id,
-                      p.network, p.idempotency_key, p.remote_post_id, p.attempts
+                      p.network, p.idempotency_key, p.remote_post_id, p.attempts, p.safe_queue_version
             """;
 
     private static final String LOAD_CONTENT =
@@ -118,7 +118,8 @@ public class PublicationLifecycleJdbc {
                         "",
                         "[]",
                         null,
-                        "{}"))
+                        "{}",
+                        rs.getLong("safe_queue_version")))
                 .list();
         if (rows.isEmpty()) {
             return Optional.empty();
@@ -167,7 +168,8 @@ public class PublicationLifecycleJdbc {
                             rs.getString("channel_title"),
                             rs.getString("string_attachments_json"),
                             rs.getString("marking_placement"),
-                            rs.getString("source_ref_json"));
+                            rs.getString("source_ref_json"),
+                            base.safeQueueVersion());
                 })
                 .optional()
                 .orElse(base);
@@ -245,6 +247,32 @@ public class PublicationLifecycleJdbc {
      * incremented {@code attempts}; this rolls that increment back so the wait is not a publish
      * attempt and the next pass does not run {@code wall.get} reconciliation.
      */
+    /**
+     * Releases an {@code in_progress} claim when a stale worker detects a newer plan version.
+     * Leaves terminal states ({@code cancelled}, {@code succeeded}) untouched and preserves the
+     * rescheduled {@code next_attempt_at}.
+     */
+    @Transactional
+    public int releaseStaleClaim(UUID id, Instant runAt) {
+        int updated = jdbcClient
+                .sql(
+                        """
+                        UPDATE publications
+                        SET state = 'pending',
+                            attempts = GREATEST(attempts - 1, 0),
+                            locked_by = NULL,
+                            locked_until = NULL
+                        WHERE id = :id AND run_at = :runAt AND state = 'in_progress'
+                        """)
+                .param("id", id)
+                .param("runAt", Timestamp.from(runAt))
+                .update();
+        if (updated > 0) {
+            PostStatusRefresher.refreshByPublication(jdbcClient, id, runAt);
+        }
+        return updated;
+    }
+
     @Transactional
     public void deferWithoutAttempt(
             UUID id, Instant runAt, Instant nextAttemptAt, String errorCode, String errorMessage) {
