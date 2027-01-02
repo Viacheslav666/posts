@@ -1,6 +1,6 @@
 'use client';
 
-import type { Channel, ChannelDiagnostics, Project } from '@posts/api-client';
+import type { Channel, ChannelDiagnostics, Project, VkAccountConnection } from '@posts/api-client';
 import {
   Badge,
   Button,
@@ -23,7 +23,13 @@ import { getErrorMessage } from '@/shared/lib/errors';
 
 import { StoryConnectButton } from '@/features/stories/components/story-connect-button';
 
-import { checkChannel, deleteChannel, getChannelDiagnostics, updateChannel } from '../api/channels-api';
+import {
+  checkChannel,
+  deleteChannel,
+  getChannelDiagnostics,
+  updateChannel,
+} from '../api/channels-api';
+import { vkPublicationNotice } from '../model/vk-publication-notice';
 import { channelTypeLabel } from '../model/channel-type-label';
 import { toSocialNetwork } from '../model/network-map';
 import type { ConnectableNetwork } from '../model/types';
@@ -31,6 +37,7 @@ import { isVkPersonalPage, isVkPersonalPagePublishBlocked } from '../model/vk-pe
 
 type ChannelCardProps = {
   channel: Channel;
+  vkAccount?: VkAccountConnection;
   workspaceId: string;
   projects: Project[];
   canManage: boolean;
@@ -48,6 +55,7 @@ function isChannelStatus(value: string | undefined): value is ChannelConnectionS
 
 export function ChannelCard({
   channel,
+  vkAccount,
   workspaceId,
   projects,
   canManage,
@@ -63,6 +71,10 @@ export function ChannelCard({
     : 'disabled';
   const personalPage = isVkPersonalPage(channel);
   const personalPageBlocked = isVkPersonalPagePublishBlocked(channel);
+  const notice =
+    channel.network === 'vk' && status === 'active' && !personalPageBlocked
+      ? vkPublicationNotice(vkAccount)
+      : null;
   const statusReason = personalPageBlocked ? t('personalPages.vkIdHint') : channel.statusReason;
 
   const invalidate = async () => {
@@ -143,7 +155,10 @@ export function ChannelCard({
             {channel.username ? (
               <p className="truncate text-sm text-muted-foreground">{channel.username}</p>
             ) : null}
-            <p className="truncate text-xs text-muted-foreground" data-testid={`channel-type-${channel.id}`}>
+            <p
+              className="truncate text-xs text-muted-foreground"
+              data-testid={`channel-type-${channel.id}`}
+            >
               {channelTypeLabel(channel.type)}
             </p>
           </div>
@@ -158,19 +173,24 @@ export function ChannelCard({
             <Badge variant="paused" data-channel-status="personal_page_blocked">
               {t('personalPages.publishUnavailable')}
             </Badge>
+          ) : notice ? (
+            <Badge variant="paused" data-channel-status={notice}>
+              {t(notice)}
+            </Badge>
           ) : (
             <ChannelStatusBadge status={status} label={t(`status.${status}`)} />
           )}
         </div>
       </div>
 
-      {statusReason ? (
-        <p className="text-sm text-muted-foreground">{statusReason}</p>
-      ) : null}
+      {statusReason ? <p className="text-sm text-muted-foreground">{statusReason}</p> : null}
 
       {canManage ? (
         <div className="flex flex-col gap-2">
-          <label className="text-xs font-medium text-muted-foreground" htmlFor={`project-${channel.id}`}>
+          <label
+            className="text-xs font-medium text-muted-foreground"
+            htmlFor={`project-${channel.id}`}
+          >
             {t('project.label')}
           </label>
           <Select
@@ -219,8 +239,7 @@ export function ChannelCard({
               {t('actions.reconnect')}
             </Button>
           ) : null}
-          {channel.network === 'vk' &&
-          (channel.storyConnectionStatus ?? 'missing') !== 'ready' ? (
+          {channel.network === 'vk' && (channel.storyConnectionStatus ?? 'missing') !== 'ready' ? (
             <StoryConnectButton channelId={channel.id!} workspaceId={workspaceId} />
           ) : null}
           {channel.network === 'vk' ? (
@@ -258,7 +277,10 @@ export function ChannelCard({
       ) : null}
 
       {diagnosticsOpen && channel.network === 'vk' ? (
-        <div className="space-y-1 text-xs text-muted-foreground" data-testid={`diagnostics-panel-${channel.id}`}>
+        <div
+          className="space-y-1 text-xs text-muted-foreground"
+          data-testid={`diagnostics-panel-${channel.id}`}
+        >
           {diagnosticsQuery.isLoading && !diagnostics ? <p>{t('diagnostics.loading')}</p> : null}
           {diagnostics ? (
             <>

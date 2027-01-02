@@ -36,8 +36,8 @@ public final class ChannelDtos {
             @Schema(nullable = true) Instant storyConnectedAt,
             @Schema(nullable = true) String storyConnectionError,
             @Schema(description = "Telegram forum topic id (message_thread_id)", nullable = true) String threadId,
-            @Schema(description = "True when a custom bot token is configured for this channel")
-                    boolean customBotToken) {}
+            @Schema(description = "True when a custom bot token is configured for this channel") boolean customBotToken,
+            UUID socialAccountId) {}
 
     @Schema(name = "StoryConnection")
     public record StoryConnection(

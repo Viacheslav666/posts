@@ -1262,7 +1262,8 @@ public class ChannelServiceImpl implements ChannelService {
                 channel.getStoryConnectedAt(),
                 channel.getStoryConnectionError(),
                 channel.getThreadId(),
-                channel.getBotTokenEnc() != null && channel.getBotTokenEnc().length > 1);
+                channel.getBotTokenEnc() != null && channel.getBotTokenEnc().length > 1,
+                "vk".equals(channel.getNetwork()) ? channel.getSocialAccountId() : null);
     }
 
     private record ScopeView(
