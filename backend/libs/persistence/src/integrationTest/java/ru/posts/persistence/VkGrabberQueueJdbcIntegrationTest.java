@@ -119,12 +119,46 @@ class VkGrabberQueueJdbcIntegrationTest {
         Instant t0 = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
 
         Instant cursor = t0;
+        Instant previousSentAt = null;
         for (int i = 0; i < 5; i++) {
             PubRef pub = seedPublication(seed, "grabber", t0);
+            long version = jdbcTemplate.queryForObject(
+                    "SELECT safe_queue_version FROM publications WHERE id = ?", Long.class, pub.id());
             var permit = queueJdbc.tryAcquireSendPermit(
-                    seed.accountId(), pub.id(), pub.runAt(), 0L, "pod-1", Duration.ofMinutes(3), cursor, new Random(i));
+                    seed.accountId(),
+                    pub.id(),
+                    pub.runAt(),
+                    version,
+                    "pod-1",
+                    Duration.ofMinutes(3),
+                    cursor,
+                    new Random(i));
+            // Unreserved deliveries are planned with the random 180-300 s gap. A probe 200 s after
+            // the previous send may therefore be deferred until that planned slot. The old
+            // expectation that any unreserved delivery is granted as soon as 180 s have passed
+            // was the bug fixed for review item 2.
+            if (permit.outcome() == VkGrabberQueueJdbc.PermitOutcome.DEFER) {
+                assertThat(previousSentAt).isNotNull();
+                assertThat(permit.deferUntil()).isAfter(cursor);
+                long plannedGap =
+                        Duration.between(previousSentAt, permit.deferUntil()).toSeconds();
+                assertThat(plannedGap).isBetween(180L, 300L);
+                cursor = permit.deferUntil();
+                version = jdbcTemplate.queryForObject(
+                        "SELECT safe_queue_version FROM publications WHERE id = ?", Long.class, pub.id());
+                permit = queueJdbc.tryAcquireSendPermit(
+                        seed.accountId(),
+                        pub.id(),
+                        pub.runAt(),
+                        version,
+                        "pod-1",
+                        Duration.ofMinutes(3),
+                        cursor,
+                        new Random(i));
+            }
             assertThat(permit.outcome()).isEqualTo(VkGrabberQueueJdbc.PermitOutcome.GRANTED);
             queueJdbc.recordSendSuccess(permit.reservationId(), "-1_" + i, cursor);
+            previousSentAt = cursor;
             cursor = cursor.plusSeconds(200);
         }
 
@@ -149,11 +183,15 @@ class VkGrabberQueueJdbcIntegrationTest {
         assertThat(denied.deferUntil()).isEqualTo(t0.plus(Duration.ofHours(24)));
 
         // Exactly at t0 + 24h, first send leaves (t - 24h, t] -> granted!
+        // Planning the previously unreserved 6th delivery bumps safe_queue_version, so the
+        // later attempt must use the version stored after that deferral.
+        long sixthVersion = jdbcTemplate.queryForObject(
+                "SELECT safe_queue_version FROM publications WHERE id = ?", Long.class, sixth.id());
         var granted = queueJdbc.tryAcquireSendPermit(
                 seed.accountId(),
                 sixth.id(),
                 sixth.runAt(),
-                0L,
+                sixthVersion,
                 "pod-1",
                 Duration.ofMinutes(3),
                 t0.plus(Duration.ofHours(24)),
@@ -470,13 +508,14 @@ class VkGrabberQueueJdbcIntegrationTest {
                 """
                 INSERT INTO social_accounts (
                     id, workspace_id, network, external_user_id, display_name,
-                    grabber_safe_queue_enabled, grabber_daily_limit, timezone
-                ) VALUES (?, ?, 'vk', ?, 'VK Acc', ?, ?, ?)
+                    grabber_safe_queue_enabled, grabber_safe_queue_enabled_at, grabber_daily_limit, timezone
+                ) VALUES (?, ?, 'vk', ?, 'VK Acc', ?, ?, ?, ?)
                 """,
                 accId,
                 wsId,
                 "vk-user-" + accId,
                 enabled,
+                enabled ? Timestamp.from(Instant.parse("2020-01-01T00:00:00Z")) : null,
                 dailyLimit,
                 timezone);
         jdbcTemplate.update(

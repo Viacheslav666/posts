@@ -241,6 +241,43 @@ public class PublicationProcessor {
                     finishSuccess(claim, reconciliation.result(), startedAt, "find_existing", contentFingerprint);
                     return true;
                 }
+                if (isVkGrabberSafeQueueEnabled(claim, ctx)) {
+                    Optional<Instant> unknownSince = vkGrabberQueueJdbc.unknownOutcomeSince(claim.id());
+                    if (unknownSince.isPresent()) {
+                        Instant nowCheck = clock.instant();
+                        Instant readyAt =
+                                unknownSince.get().plus(VkGrabberQueueConfig.DEFAULT_UNKNOWN_OUTCOME_RECONCILE_DELAY);
+                        if (reconciliation != null
+                                && reconciliation.status() == PublishReconciliation.Status.NOT_FOUND) {
+                            if (nowCheck.isBefore(readyAt)) {
+                                deferLimiter(
+                                        claim,
+                                        Duration.between(nowCheck, readyAt),
+                                        VkGrabberQueueConfig.REASON_UNKNOWN_OUTCOME,
+                                        VkGrabberQueueConfig.russianReason(
+                                                VkGrabberQueueConfig.REASON_UNKNOWN_OUTCOME));
+                                return true;
+                            }
+                            Optional<Instant> replannedSlot = vkGrabberQueueJdbc.releaseUnknownOutcomeAndReplan(
+                                    ctx.socialAccountId(), claim.id(), claim.runAt(), nowCheck, safeQueueRandom);
+                            Instant waitUntil =
+                                    replannedSlot.orElse(nowCheck.plusSeconds(VkGrabberQueueConfig.MIN_GAP_SECONDS));
+                            deferLimiter(
+                                    claim,
+                                    Duration.between(nowCheck, waitUntil),
+                                    VkGrabberQueueConfig.REASON_UNKNOWN_OUTCOME_REPLANNED,
+                                    VkGrabberQueueConfig.russianReason(
+                                            VkGrabberQueueConfig.REASON_UNKNOWN_OUTCOME_REPLANNED));
+                            return true;
+                        }
+                        deferLimiter(
+                                claim,
+                                Duration.ofMinutes(2),
+                                VkGrabberQueueConfig.REASON_UNKNOWN_OUTCOME,
+                                VkGrabberQueueConfig.russianReason(VkGrabberQueueConfig.REASON_UNKNOWN_OUTCOME));
+                        return true;
+                    }
+                }
                 if (next == PublicationOutcomePolicy.Next.HOLD) {
                     holdInconclusive(claim, startedAt, "reconcile_inconclusive");
                     return true;
@@ -278,6 +315,7 @@ public class PublicationProcessor {
             transactionTemplate.executeWithoutResult(status -> remotePostRegistryJdbc.insertIntent(
                     claim.channelId(), claim.idempotencyKey(), intentFingerprint, intentExpires));
 
+            boolean legacyBypass = false;
             if (safeQueueEnabled) {
                 Instant guardNow = clock.instant();
                 VkGrabberQueueJdbc.SendPermit permit = vkGrabberQueueJdbc.tryAcquireSendPermit(
@@ -291,7 +329,10 @@ public class PublicationProcessor {
                         safeQueueRandom);
                 switch (permit.outcome()) {
                     case BYPASS_MODE_OFF -> {
-                        // Mode OFF: identical to legacy behaviour.
+                        // Pre-existing grabber delivery (created before the account enabled the
+                        // mode): identical to legacy behaviour, including the VK account limiter
+                        // and VK native postponed publish_date.
+                        legacyBypass = true;
                     }
                     case STALE -> {
                         transactionTemplate.executeWithoutResult(
@@ -317,6 +358,19 @@ public class PublicationProcessor {
                     }
                     case GRANTED -> grantedReservationId = permit.reservationId();
                 }
+            }
+
+            if (legacyBypass && "vk".equals(claim.network())) {
+                String accountKey = channelAccessResolver.rateLimitKey(claim.channelId());
+                RateLimitDecision pace = vkAccountPublishLimiter.tryAcquire(accountKey);
+                if (!pace.allowed()) {
+                    deferLimiter(claim, pace.waitTime(), "rate_limited", "waiting for VK account publish slot");
+                    return true;
+                }
+            }
+
+            if (safeQueueEnabled && !legacyBypass) {
+                content = stripVkPublishDate(content);
             }
 
             PublishResult result;
@@ -359,7 +413,9 @@ public class PublicationProcessor {
                             ctx,
                             false,
                             lostScopes);
-                    content = enriched.content();
+                    content = safeQueueEnabled && !legacyBypass
+                            ? stripVkPublishDate(enriched.content())
+                            : enriched.content();
                     fingerprint = contentFingerprint(claim, content);
                     result = invokeSocial(ctx, content, claim);
                 } else {
@@ -987,6 +1043,25 @@ public class PublicationProcessor {
                 claim.channelId(),
                 claim.id(),
                 denialMessage);
+    }
+
+    /**
+     * Safe-queue mode enforces local waiting only and must never hand off grabber deliveries to VK
+     * native deferred posting ({@code publish_date}).
+     */
+    static PostVariantContent stripVkPublishDate(PostVariantContent content) {
+        if (content == null || content.meta() == null || content.meta().isEmpty()) {
+            return content;
+        }
+        Object rawOptions = content.meta().get(ru.posts.social.api.PostVariantMeta.OPTIONS);
+        if (!(rawOptions instanceof Map<?, ?> opts) || !opts.containsKey("vkPublishDate")) {
+            return content;
+        }
+        Map<Object, Object> filteredOpts = new LinkedHashMap<>(opts);
+        filteredOpts.remove("vkPublishDate");
+        Map<String, Object> filteredMeta = new LinkedHashMap<>(content.meta());
+        filteredMeta.put(ru.posts.social.api.PostVariantMeta.OPTIONS, filteredOpts);
+        return content.withMeta(filteredMeta);
     }
 
     private boolean isVkGrabberSafeQueueEnabled(PublicationClaim claim, ChannelContext ctx) {

@@ -1,11 +1,15 @@
 package ru.posts.scheduler.vk;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
+import ru.posts.persistence.config.PersistenceAutoConfiguration;
 import ru.posts.persistence.repository.SocialAccountRepository;
+import ru.posts.persistence.vkqueue.VkGrabberQueueJdbc;
 import ru.posts.security.oauth.VkIdTokenRefreshConfiguration;
 import ru.posts.security.oauth.VkIdUserTokenRefresher;
 
@@ -19,7 +23,7 @@ import ru.posts.security.oauth.VkIdUserTokenRefresher;
  * auto-configuration, makes the condition see the refresher.
  */
 @AutoConfiguration
-@AutoConfigureAfter(VkIdTokenRefreshConfiguration.class)
+@AutoConfigureAfter({PersistenceAutoConfiguration.class, VkIdTokenRefreshConfiguration.class})
 public class VkSchedulerAutoConfiguration {
 
     /**
@@ -45,5 +49,17 @@ public class VkSchedulerAutoConfiguration {
     VkNarrowedRefreshRetryScheduler vkNarrowedRefreshRetryScheduler(
             SocialAccountRepository accounts, VkIdUserTokenRefresher refresher) {
         return new VkNarrowedRefreshRetryScheduler(accounts, refresher);
+    }
+
+    /** VK grabber safe-queue freshness expiry & stuck unknown_outcome maintenance (PR-2). */
+    @Bean
+    @ConditionalOnBean(VkGrabberQueueJdbc.class)
+    @ConditionalOnProperty(
+            name = "posts.vk.grabber-safe-queue-maintenance.enabled",
+            havingValue = "true",
+            matchIfMissing = true)
+    VkGrabberSafeQueueScheduler vkGrabberSafeQueueScheduler(
+            VkGrabberQueueJdbc queueJdbc, ObjectProvider<MeterRegistry> meterRegistry) {
+        return new VkGrabberSafeQueueScheduler(queueJdbc, meterRegistry.getIfAvailable());
     }
 }

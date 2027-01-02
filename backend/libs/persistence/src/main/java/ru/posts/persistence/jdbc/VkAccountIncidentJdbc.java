@@ -10,6 +10,8 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
+import ru.posts.persistence.vkqueue.VkGrabberQueueConfig;
+import ru.posts.persistence.vkqueue.VkGrabberQueueJdbc;
 
 /**
  * Account-level VK permission incidents. One social account can own thousands of channels, so
@@ -404,26 +406,111 @@ public class VkAccountIncidentJdbc {
                         SET state = 'cancelled',
                             error_code = :reasonCode,
                             error_message = :reasonMessage,
+                            safe_queue_version = p.safe_queue_version + 1,
+                            safe_queue_expired_hidden_at = CASE
+                                WHEN po.source_type IN ('grabber', 'rss')
+                                THEN COALESCE(p.safe_queue_expired_hidden_at, now() + interval '24 hours')
+                                ELSE p.safe_queue_expired_hidden_at
+                            END,
                             next_attempt_at = NULL,
                             locked_by = NULL,
                             locked_until = NULL
-                        FROM channels c
+                        FROM channels c, posts po
                         WHERE p.channel_id = c.id
+                          AND po.id = p.post_id
                           AND c.social_account_id = :accountId
                           AND p.state = 'waiting_permissions'
                           AND p.remote_post_id IS NULL
                         """
                                 + extraCondition
-                                + "\nRETURNING p.post_id")
+                                + "\nRETURNING p.id, p.post_id")
                 .param("accountId", accountId)
                 .param("reasonCode", OVERDUE_WAITING_PERMISSIONS_CANCELLED)
                 .param("reasonMessage", OVERDUE_WAITING_PERMISSIONS_CANCELLED_MESSAGE);
         for (var entry : params.entrySet()) {
             spec = spec.param(entry.getKey(), entry.getValue());
         }
-        List<UUID> postIds = spec.query(UUID.class).list();
-        postIds.stream().distinct().forEach(postId -> PostStatusRefresher.refresh(jdbcClient, postId));
-        return postIds.size();
+        record CancelledWp(UUID publicationId, UUID postId) {}
+        if (safeQueueModeOn(accountId)) {
+            lockAccountAndReservationsForWaitingPermissionsCancel(accountId, extraCondition, params);
+        }
+        List<CancelledWp> cancelled = spec.query((rs, rowNum) ->
+                        new CancelledWp(rs.getObject("id", UUID.class), rs.getObject("post_id", UUID.class)))
+                .list();
+        if (!cancelled.isEmpty()) {
+            List<UUID> pubIds = cancelled.stream()
+                    .map(CancelledWp::publicationId)
+                    .distinct()
+                    .toList();
+            jdbcClient
+                    .sql(
+                            """
+                            UPDATE vk_grabber_slot_reservations
+                            SET state = 'cancelled',
+                                in_flight_owner = NULL,
+                                in_flight_until = NULL,
+                                updated_at = now()
+                            WHERE publication_id IN (:ids)
+                              AND state IN ('reserved', 'in_flight', 'unknown_outcome')
+                            """)
+                    .param("ids", pubIds)
+                    .update();
+            cancelled.stream()
+                    .map(CancelledWp::postId)
+                    .distinct()
+                    .forEach(postId -> PostStatusRefresher.refresh(jdbcClient, postId));
+        }
+        return cancelled.size();
+    }
+
+    /**
+     * True when the account has the VK grabber safe queue enabled. Plain read without locking, so
+     * mode-OFF accounts keep the pre-queue cancellation path and take no new locks.
+     */
+    private boolean safeQueueModeOn(UUID accountId) {
+        return jdbcClient
+                .sql("SELECT coalesce(grabber_safe_queue_enabled, false) FROM social_accounts WHERE id = :id")
+                .param("id", accountId)
+                .query(Boolean.class)
+                .optional()
+                .orElse(false);
+    }
+
+    /**
+     * Safe-queue lock order is {@code social_accounts (FOR UPDATE)} -> {@code
+     * vk_grabber_slot_reservations} -> {@code publications}. The publisher and the queue jobs follow
+     * it, while this #188 cancellation updates publications first and reservations afterwards. For
+     * mode-ON accounts take the account lock first and lock the candidate reservations before the
+     * publications UPDATE, so the two orders cannot deadlock. Candidate rows are only locked here;
+     * the reservation state change still happens after the publications UPDATE, for the rows it
+     * actually cancelled.
+     */
+    private void lockAccountAndReservationsForWaitingPermissionsCancel(
+            UUID accountId, String extraCondition, Map<String, ?> params) {
+        jdbcClient
+                .sql("SELECT id FROM social_accounts WHERE id = :id FOR UPDATE")
+                .param("id", accountId)
+                .query(UUID.class)
+                .optional();
+        var spec = jdbcClient
+                .sql(
+                        """
+                        SELECT r.id
+                        FROM vk_grabber_slot_reservations r
+                        JOIN publications p ON p.id = r.publication_id
+                        JOIN channels c ON c.id = p.channel_id
+                        WHERE c.social_account_id = :accountId
+                          AND p.state = 'waiting_permissions'
+                          AND p.remote_post_id IS NULL
+                          AND r.state IN ('reserved', 'in_flight', 'unknown_outcome')
+                        """
+                                + extraCondition
+                                + "\nORDER BY r.id\nFOR UPDATE OF r")
+                .param("accountId", accountId);
+        for (var entry : params.entrySet()) {
+            spec = spec.param(entry.getKey(), entry.getValue());
+        }
+        spec.query(UUID.class).list();
     }
 
     private record ReleasedPublication(UUID postId, Instant runAt) {}
@@ -451,9 +538,12 @@ public class VkAccountIncidentJdbc {
         List<PublicationSlot> overdue = jdbcClient
                 .sql(
                         """
-                        SELECT p.id, p.run_at
+                        SELECT p.id, p.run_at, p.created_at, p.network,
+                               coalesce(po.content_kind, 'post') AS content_kind,
+                               coalesce(po.source_type, 'manual') AS source_type
                         FROM publications p
                         JOIN channels c ON c.id = p.channel_id
+                        JOIN posts po ON po.id = p.post_id
                         WHERE c.social_account_id = :accountId
                           AND p.state IN ('pending', 'queued', 'failed_retryable')
                           AND p.remote_post_id IS NULL
@@ -464,28 +554,61 @@ public class VkAccountIncidentJdbc {
                 .param("cutoff", Timestamp.from(cutoff))
                 .query((rs, rowNum) -> new PublicationSlot(
                         rs.getObject("id", UUID.class),
-                        rs.getTimestamp("run_at").toInstant()))
+                        rs.getTimestamp("run_at").toInstant(),
+                        rs.getTimestamp("created_at") == null
+                                ? null
+                                : rs.getTimestamp("created_at").toInstant(),
+                        VkGrabberQueueConfig.isGrabberVkWall(
+                                rs.getString("network"), rs.getString("content_kind"), rs.getString("source_type"))))
                 .list();
         if (overdue.isEmpty()) {
             return 0;
         }
-        List<Instant> slots = OverduePublicationSchedule.slots(overdue.size(), cutoff, random);
-        for (int i = 0; i < overdue.size(); i++) {
-            Instant slot = slots.get(i);
-            jdbcClient
-                    .sql(
-                            """
-                            UPDATE publications
-                            SET next_attempt_at = :slot
-                            WHERE id = :id
-                              AND run_at = :runAt
-                            """)
-                    .param("slot", Timestamp.from(slot))
-                    .param("id", overdue.get(i).id())
-                    .param("runAt", Timestamp.from(overdue.get(i).runAt()))
-                    .update();
+        VkGrabberQueueJdbc safeQueue = new VkGrabberQueueJdbc(jdbcClient);
+        var accountSettings = safeQueue.loadAccountSettings(accountId);
+        boolean safeQueueEnabled =
+                accountSettings.map(VkGrabberQueueJdbc.AccountSettings::enabled).orElse(false);
+        Instant safeQueueEnabledAt = accountSettings
+                .map(VkGrabberQueueJdbc.AccountSettings::enabledAt)
+                .orElse(null);
+        List<PublicationSlot> legacySlots = new java.util.ArrayList<>();
+        List<VkGrabberQueueJdbc.DeliveryRef> safeQueueRefs = new java.util.ArrayList<>();
+        for (PublicationSlot slot : overdue) {
+            boolean postEnable = safeQueueEnabled
+                    && safeQueueEnabledAt != null
+                    && slot.createdAt() != null
+                    && !slot.createdAt().isBefore(safeQueueEnabledAt);
+            if (postEnable && slot.grabberVkWall()) {
+                safeQueueRefs.add(new VkGrabberQueueJdbc.DeliveryRef(slot.id(), slot.runAt(), cutoff));
+            } else {
+                legacySlots.add(slot);
+            }
         }
-        return overdue.size();
+        int total = 0;
+        if (!safeQueueRefs.isEmpty()) {
+            total += safeQueue.replanAccountDeliveries(
+                    accountId, safeQueueRefs, cutoff, VkGrabberQueueConfig.REASON_WAITING_SLOT, cutoff, random);
+        }
+        if (!legacySlots.isEmpty()) {
+            List<Instant> slots = OverduePublicationSchedule.slots(legacySlots.size(), cutoff, random);
+            for (int i = 0; i < legacySlots.size(); i++) {
+                Instant slot = slots.get(i);
+                jdbcClient
+                        .sql(
+                                """
+                                UPDATE publications
+                                SET next_attempt_at = :slot
+                                WHERE id = :id
+                                  AND run_at = :runAt
+                                """)
+                        .param("slot", Timestamp.from(slot))
+                        .param("id", legacySlots.get(i).id())
+                        .param("runAt", Timestamp.from(legacySlots.get(i).runAt()))
+                        .update();
+            }
+            total += legacySlots.size();
+        }
+        return total;
     }
 
     /**
@@ -521,7 +644,7 @@ public class VkAccountIncidentJdbc {
         return changed;
     }
 
-    private record PublicationSlot(UUID id, Instant runAt) {}
+    private record PublicationSlot(UUID id, Instant runAt, Instant createdAt, boolean grabberVkWall) {}
 
     private int countWaiting(UUID accountId) {
         if (accountId == null) {

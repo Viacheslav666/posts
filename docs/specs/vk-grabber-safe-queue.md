@@ -108,3 +108,15 @@
   - Раздел «Посты -> Все посты» (`frontend/apps/web/src/features/posts/components/posts-list-page.tsx`), редактор, календарь, настройки аккаунта VK (включение режима, дневной лимит, часовой пояс), предпросмотр/подтверждение, счётчики, русские причины переноса, обновление OpenAPI и сгенерированного клиента.
 - **PR-4 (подготовка пилота и эксплуатации):**
   - Read-only отчёт/предпросмотр существующей очереди, метрики, нагрузочный тест на стенде (3 000 групп / 10 000 задач), инструкция по пилоту и откату. Без фактического включения на проде.
+
+
+## PR-2 Hardening & Operational Rules
+
+- **Native VK deferred publish (`publish_date`)**: When safe-queue mode is enabled for a VK account, grabber wall deliveries use **local waiting only**. `GrabberPostFactory` does not write `vkPublishDate` into `post_variants.options`, and `PublicationProcessor` defensively strips `vkPublishDate` before `invokeSocial`, so VK never receives `publish_date` for safe-queue grabber deliveries.
+- **Enable-mode (решение 02.01.2027)**: включение режима записывает `social_accounts.grabber_safe_queue_enabled_at` и не трогает уже стоящие доставки: без резервирования, без сдвига `next_attempt_at`, без отмены по свежести. Грабберные доставки, созданные до включения, публикуются как при выключенном режиме (включая лимитер аккаунта VK и нативный `publish_date`), но после успешной отправки учитываются в лимите. Self-heal резервирует только грабберные доставки с `created_at >= grabber_safe_queue_enabled_at`.
+- **Двойной лимит по всем постам (решение 02.01.2027)**: `grabber_daily_limit` проверяется по скользящим 24 часам и по календарным суткам в часовом поясе аккаунта. Оба счётчика учитывают все успешные публикации аккаунта на стены VK независимо от источника, плюс активные `unknown_outcome`; истории VK и другие сети не учитываются. Ручные посты лимитом не задерживаются, но расходуют бюджет.
+- **Independent freshness flag**: Mode-independent grabber freshness (per-rule TTL from queue entry, default `PT24H`) is gated behind `posts.vk.grabber-freshness.enabled` (default `false`). On startup, `VkGrabberSafeQueueScheduler` logs whether freshness is enabled and the read-only count (`wouldCancelCount`) of grabber deliveries that would be cancelled if enabled now.
+- **Queue-side `unknown_outcome` reconciliation**: `VkGrabberUnknownOutcomeReconciler` (registered via `VkGrabberReconcileAutoConfiguration`) periodically reconciles `unknown_outcome` reservations older than `posts.vk.grabber-unknown-outcome-reconcile-delay` (default `PT2M`) using `SocialAdapter.reconcile`:
+  - `CONFIRMED` -> marks reservation `consumed` with `remote_post_id` and marks publication succeeded.
+  - `NOT_FOUND` -> releases `unknown_outcome` and replans the delivery to a new future slot (no immediate resend, no attempt burn).
+  - `INCONCLUSIVE` -> keeps `unknown_outcome` and surfaces `vk_grabber_unknown_outcome_stuck` after 15m without resending.

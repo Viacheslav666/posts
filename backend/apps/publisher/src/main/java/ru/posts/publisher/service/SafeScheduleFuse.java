@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import ru.posts.persistence.vkqueue.VkGrabberQueueJdbc;
 
 /**
  * Silent safety fuse of the grabber safe auto-scheduling mode. When VK answers error 9 (flood
@@ -200,22 +201,55 @@ public class SafeScheduleFuse {
                 .param("runAt", Timestamp.from(publicationRunAt))
                 .update();
 
-        int shifted = jdbc.sql(
-                        """
-                        UPDATE publications p
-                        SET next_attempt_at = GREATEST(coalesce(p.next_attempt_at, p.run_at), :now) + make_interval(secs => :pause)
-                        FROM posts po
-                        WHERE po.id = p.post_id
-                          AND po.source_type IN ('grabber', 'rss')
-                          AND p.id <> :id
-                          AND p.state IN ('pending', 'failed_retryable')
-                          AND """
-                                + " " + scope)
-                .param("now", Timestamp.from(now))
-                .param("pause", (double) shift.toSeconds())
-                .param("id", publicationId)
-                .param("scope", scopeId)
-                .update();
+        int shifted;
+        VkGrabberQueueJdbc safeQueue = accountId != null ? new VkGrabberQueueJdbc(jdbc) : null;
+        if (safeQueue != null && safeQueue.isModeEnabled(accountId)) {
+            final Instant resumeAt = pausedUntil;
+            List<VkGrabberQueueJdbc.DeliveryRef> pending = jdbc.sql(
+                            """
+                            SELECT p.id, p.run_at
+                            FROM publications p
+                            JOIN posts po ON po.id = p.post_id
+                            JOIN channels c ON c.id = p.channel_id
+                            JOIN social_accounts sa ON sa.id = c.social_account_id
+                            WHERE c.social_account_id = :accountId
+                              AND sa.grabber_safe_queue_enabled = true
+                              AND sa.grabber_safe_queue_enabled_at IS NOT NULL
+                              AND p.created_at >= sa.grabber_safe_queue_enabled_at
+                              AND p.network = 'vk'
+                              AND coalesce(po.content_kind, 'post') <> 'story'
+                              AND po.source_type IN ('grabber', 'rss')
+                              AND p.id <> :id
+                              AND p.state IN ('pending', 'failed_retryable')
+                            ORDER BY coalesce(p.safe_queue_slot_at, p.next_attempt_at, p.run_at), p.id
+                            """)
+                    .param("accountId", accountId)
+                    .param("id", publicationId)
+                    .query((rs, rowNum) -> new VkGrabberQueueJdbc.DeliveryRef(
+                            rs.getObject("id", UUID.class),
+                            rs.getTimestamp("run_at").toInstant(),
+                            resumeAt))
+                    .list();
+            shifted = safeQueue.replanAccountDeliveries(
+                    accountId, pending, pausedUntil, "safe_schedule_pause_vk_" + providerCode, now, null);
+        } else {
+            shifted = jdbc.sql(
+                            """
+                            UPDATE publications p
+                            SET next_attempt_at = GREATEST(coalesce(p.next_attempt_at, p.run_at), :now) + make_interval(secs => :pause)
+                            FROM posts po
+                            WHERE po.id = p.post_id
+                              AND po.source_type IN ('grabber', 'rss')
+                              AND p.id <> :id
+                              AND p.state IN ('pending', 'failed_retryable')
+                              AND """
+                                    + " " + scope)
+                    .param("now", Timestamp.from(now))
+                    .param("pause", (double) shift.toSeconds())
+                    .param("id", publicationId)
+                    .param("scope", scopeId)
+                    .update();
+        }
         log.info(
                 "Safe schedule fuse: VK error {} on channel {}, paused until {}, shifted {}",
                 providerCode,
