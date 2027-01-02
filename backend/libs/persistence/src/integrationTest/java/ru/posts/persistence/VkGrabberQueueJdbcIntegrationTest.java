@@ -508,13 +508,14 @@ class VkGrabberQueueJdbcIntegrationTest {
                 """
                 INSERT INTO social_accounts (
                     id, workspace_id, network, external_user_id, display_name,
-                    grabber_safe_queue_enabled, grabber_daily_limit, timezone
-                ) VALUES (?, ?, 'vk', ?, 'VK Acc', ?, ?, ?)
+                    grabber_safe_queue_enabled, grabber_safe_queue_enabled_at, grabber_daily_limit, timezone
+                ) VALUES (?, ?, 'vk', ?, 'VK Acc', ?, ?, ?, ?)
                 """,
                 accId,
                 wsId,
                 "vk-user-" + accId,
                 enabled,
+                enabled ? Timestamp.from(Instant.parse("2020-01-01T00:00:00Z")) : null,
                 dailyLimit,
                 timezone);
         jdbcTemplate.update(

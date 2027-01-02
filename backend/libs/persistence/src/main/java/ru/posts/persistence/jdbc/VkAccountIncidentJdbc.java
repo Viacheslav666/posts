@@ -538,7 +538,8 @@ public class VkAccountIncidentJdbc {
         List<PublicationSlot> overdue = jdbcClient
                 .sql(
                         """
-                        SELECT p.id, p.run_at, p.network, coalesce(po.content_kind, 'post') AS content_kind,
+                        SELECT p.id, p.run_at, p.created_at, p.network,
+                               coalesce(po.content_kind, 'post') AS content_kind,
                                coalesce(po.source_type, 'manual') AS source_type
                         FROM publications p
                         JOIN channels c ON c.id = p.channel_id
@@ -554,6 +555,9 @@ public class VkAccountIncidentJdbc {
                 .query((rs, rowNum) -> new PublicationSlot(
                         rs.getObject("id", UUID.class),
                         rs.getTimestamp("run_at").toInstant(),
+                        rs.getTimestamp("created_at") == null
+                                ? null
+                                : rs.getTimestamp("created_at").toInstant(),
                         VkGrabberQueueConfig.isGrabberVkWall(
                                 rs.getString("network"), rs.getString("content_kind"), rs.getString("source_type"))))
                 .list();
@@ -561,11 +565,20 @@ public class VkAccountIncidentJdbc {
             return 0;
         }
         VkGrabberQueueJdbc safeQueue = new VkGrabberQueueJdbc(jdbcClient);
-        boolean safeQueueEnabled = safeQueue.isModeEnabled(accountId);
+        var accountSettings = safeQueue.loadAccountSettings(accountId);
+        boolean safeQueueEnabled =
+                accountSettings.map(VkGrabberQueueJdbc.AccountSettings::enabled).orElse(false);
+        Instant safeQueueEnabledAt = accountSettings
+                .map(VkGrabberQueueJdbc.AccountSettings::enabledAt)
+                .orElse(null);
         List<PublicationSlot> legacySlots = new java.util.ArrayList<>();
         List<VkGrabberQueueJdbc.DeliveryRef> safeQueueRefs = new java.util.ArrayList<>();
         for (PublicationSlot slot : overdue) {
-            if (safeQueueEnabled && slot.grabberVkWall()) {
+            boolean postEnable = safeQueueEnabled
+                    && safeQueueEnabledAt != null
+                    && slot.createdAt() != null
+                    && !slot.createdAt().isBefore(safeQueueEnabledAt);
+            if (postEnable && slot.grabberVkWall()) {
                 safeQueueRefs.add(new VkGrabberQueueJdbc.DeliveryRef(slot.id(), slot.runAt(), cutoff));
             } else {
                 legacySlots.add(slot);
@@ -631,7 +644,7 @@ public class VkAccountIncidentJdbc {
         return changed;
     }
 
-    private record PublicationSlot(UUID id, Instant runAt, boolean grabberVkWall) {}
+    private record PublicationSlot(UUID id, Instant runAt, Instant createdAt, boolean grabberVkWall) {}
 
     private int countWaiting(UUID accountId) {
         if (accountId == null) {

@@ -211,7 +211,11 @@ public class SafeScheduleFuse {
                             FROM publications p
                             JOIN posts po ON po.id = p.post_id
                             JOIN channels c ON c.id = p.channel_id
+                            JOIN social_accounts sa ON sa.id = c.social_account_id
                             WHERE c.social_account_id = :accountId
+                              AND sa.grabber_safe_queue_enabled = true
+                              AND sa.grabber_safe_queue_enabled_at IS NOT NULL
+                              AND p.created_at >= sa.grabber_safe_queue_enabled_at
                               AND p.network = 'vk'
                               AND coalesce(po.content_kind, 'post') <> 'story'
                               AND po.source_type IN ('grabber', 'rss')

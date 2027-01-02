@@ -44,6 +44,7 @@ import ru.posts.persistence.jdbc.OutboxJdbc;
 import ru.posts.persistence.jdbc.PublicationLifecycleJdbc;
 import ru.posts.persistence.jdbc.RemotePostRegistryJdbc;
 import ru.posts.persistence.jdbc.VkAccountIncidentJdbc;
+import ru.posts.persistence.vkqueue.VkGrabberQueueConfig;
 import ru.posts.persistence.vkqueue.VkGrabberQueueJdbc;
 import ru.posts.publisher.channel.ChannelAccessResolver;
 import ru.posts.publisher.config.PublisherProperties;
@@ -203,37 +204,85 @@ class VkGrabberSafeQueueProcessorIT {
     }
 
     @Test
-    void manualPostGoesImmediatelyAndDoesNotConsumeGrabberCap() {
+    void manualPostGoesImmediatelyEvenWhenCapFullAndConsumesBudget() {
         Seed seed = seedAccount(true, 1);
         bindChannel(seed, "vk");
         Instant t0 = clock.instant();
 
-        // Manual post publishes immediately at t0
+        // Manual post publishes immediately at t0 and consumes the daily budget (1/1)
         PubRef manual = seedPublication(seed, "vk", "post", "manual", t0);
         markQueued(manual.id());
         processor.process(manual.id());
         assertThat(vkCreatedCount.get()).isEqualTo(1);
 
-        // Grabber post STILL gets its cap=1 slot immediately (manual did not consume grabber cap!)
+        // Grabber post at t0 is deferred because manual post consumed the daily budget
         PubRef grabber1 = seedPublication(seed, "vk", "post", "grabber", t0);
         markQueued(grabber1.id());
         processor.process(grabber1.id());
-        assertThat(vkCreatedCount.get()).isEqualTo(2);
+        assertThat(vkCreatedCount.get()).isEqualTo(1);
+        String g1State =
+                jdbc.queryForObject("SELECT state FROM publications WHERE id = ?", String.class, grabber1.id());
+        assertThat(g1State).isEqualTo("failed_retryable");
+        String g1Err =
+                jdbc.queryForObject("SELECT error_code FROM publications WHERE id = ?", String.class, grabber1.id());
+        assertThat(g1Err).isEqualTo(VkGrabberQueueConfig.REASON_DAILY_CAP);
 
-        // 2nd grabber post is deferred by gap/cap
-        PubRef grabber2 = seedPublication(seed, "vk", "post", "grabber", t0);
-        markQueued(grabber2.id());
-        processor.process(grabber2.id());
-        assertThat(vkCreatedCount.get()).isEqualTo(2);
-        String g2State =
-                jdbc.queryForObject("SELECT state FROM publications WHERE id = ?", String.class, grabber2.id());
-        assertThat(g2State).isEqualTo("failed_retryable");
-
-        // Another manual post STILL publishes immediately right now!
+        // Another manual post STILL publishes immediately right now even though cap is full!
         PubRef manual2 = seedPublication(seed, "vk", "post", "manual", t0);
         markQueued(manual2.id());
         processor.process(manual2.id());
+        assertThat(vkCreatedCount.get()).isEqualTo(2);
+    }
+
+    @Test
+    void preExistingGrabberDeliveryPublishesUnthrottledAfterEnableAndCountsTowardLimit() {
+        Seed seed = seedAccount(false, 2);
+        bindChannel(seed, "vk");
+        Instant t0 = clock.instant();
+
+        // Create pre-existing grabber deliveries BEFORE enabling mode (including one >24h old)
+        PubRef pre1 = seedPublication(seed, "vk", "post", "grabber", t0);
+        PubRef pre2 = seedPublication(seed, "vk", "post", "grabber", t0);
+        PubRef preOld = seedPublication(seed, "vk", "post", "grabber", t0);
+        jdbc.update(
+                "UPDATE publications SET created_at = ? WHERE id = ?",
+                Timestamp.from(t0.minus(Duration.ofMinutes(10))),
+                pre1.id());
+        jdbc.update(
+                "UPDATE publications SET created_at = ? WHERE id = ?",
+                Timestamp.from(t0.minus(Duration.ofMinutes(5))),
+                pre2.id());
+        jdbc.update(
+                "UPDATE publications SET created_at = ? WHERE id = ?",
+                Timestamp.from(t0.minus(Duration.ofHours(30))),
+                preOld.id());
+
+        // Enable safe-queue mode at t0 with limit = 2
+        var boot = queueJdbc.enableSafeQueueMode(seed.accountId(), 2, "Europe/Samara", t0, new Random(5L));
+        assertThat(boot.reservedDeliveries()).isEqualTo(0);
+
+        // Pre-existing deliveries remain untouched and publish immediately (no 180s gap, no freshness cancel)
+        markQueued(pre1.id());
+        markQueued(pre2.id());
+        markQueued(preOld.id());
+        processor.process(pre1.id());
+        processor.process(pre2.id());
+        processor.process(preOld.id());
         assertThat(vkCreatedCount.get()).isEqualTo(3);
+
+        // Post-enable grabber delivery is subject to the queue and deferred by the cap consumed above
+        PubRef postEnable = seedPublication(seed, "vk", "post", "grabber", t0.plusSeconds(1));
+        jdbc.update(
+                "UPDATE publications SET created_at = ? WHERE id = ?",
+                Timestamp.from(t0.plusSeconds(1)),
+                postEnable.id());
+        markQueued(postEnable.id());
+        clock.set(t0.plusSeconds(1));
+        processor.process(postEnable.id());
+        assertThat(vkCreatedCount.get()).isEqualTo(3);
+        String postState =
+                jdbc.queryForObject("SELECT state FROM publications WHERE id = ?", String.class, postEnable.id());
+        assertThat(postState).isEqualTo("failed_retryable");
     }
 
     @Test
@@ -389,13 +438,14 @@ class VkGrabberSafeQueueProcessorIT {
                 """
                 INSERT INTO social_accounts (
                     id, workspace_id, network, external_user_id, display_name,
-                    grabber_safe_queue_enabled, grabber_daily_limit, timezone
-                ) VALUES (?, ?, 'vk', ?, 'VK Acc', ?, ?, 'Europe/Samara')
+                    grabber_safe_queue_enabled, grabber_safe_queue_enabled_at, grabber_daily_limit, timezone
+                ) VALUES (?, ?, 'vk', ?, 'VK Acc', ?, ?, ?, 'Europe/Samara')
                 """,
                 accId,
                 wsId,
                 "vk-u-" + accId,
                 enabled,
+                enabled ? Timestamp.from(Instant.parse("2020-01-01T00:00:00Z")) : null,
                 dailyLimit);
         UUID chId = seedChannel(wsId, accId, "vk", "-100");
         return new Seed(wsId, accId, chId);

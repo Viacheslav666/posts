@@ -3,6 +3,7 @@ package ru.posts.persistence.vkqueue;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -39,10 +40,15 @@ public class VkGrabberQueueJdbc {
     public record AccountSettings(
             UUID accountId,
             boolean enabled,
+            Instant enabledAt,
             int dailyLimit,
             String timezone,
             Instant publishPausedUntil,
-            String publishPauseReason) {}
+            String publishPauseReason) {
+        public ZoneId zoneId() {
+            return VkGrabberQueueConfig.resolveZoneId(timezone);
+        }
+    }
 
     public record DeliveryRef(UUID publicationId, Instant publicationRunAt, Instant earliestAt) {}
 
@@ -119,7 +125,8 @@ public class VkGrabberQueueJdbc {
         }
         return jdbc.sql(
                         """
-                        SELECT id, grabber_safe_queue_enabled, grabber_daily_limit, timezone,
+                        SELECT id, grabber_safe_queue_enabled, grabber_safe_queue_enabled_at,
+                               grabber_daily_limit, timezone,
                                publish_paused_until, publish_pause_reason
                         FROM social_accounts
                         WHERE id = :id
@@ -131,20 +138,34 @@ public class VkGrabberQueueJdbc {
 
     @Transactional
     public void updateAccountSettings(UUID accountId, boolean enabled, int dailyLimit, String timezone) {
+        updateAccountSettings(accountId, enabled, dailyLimit, timezone, enabled ? Instant.now() : null);
+    }
+
+    @Transactional
+    public void updateAccountSettings(
+            UUID accountId, boolean enabled, int dailyLimit, String timezone, Instant enabledAt) {
         Objects.requireNonNull(accountId, "accountId");
         int clamped = Math.max(
                 VkGrabberQueueConfig.MIN_DAILY_LIMIT, Math.min(VkGrabberQueueConfig.MAX_DAILY_LIMIT, dailyLimit));
         String tz = timezone == null || timezone.isBlank() ? VkGrabberQueueConfig.DEFAULT_TIMEZONE : timezone.trim();
+        Timestamp enabledAtTs = enabled ? Timestamp.from(enabledAt == null ? Instant.now() : enabledAt) : null;
         jdbc.sql(
                         """
                         UPDATE social_accounts
                         SET grabber_safe_queue_enabled = :enabled,
+                            grabber_safe_queue_enabled_at = CASE
+                                WHEN :enabled = false THEN NULL
+                                WHEN grabber_safe_queue_enabled = true AND grabber_safe_queue_enabled_at IS NOT NULL
+                                    THEN grabber_safe_queue_enabled_at
+                                ELSE :enabledAt
+                            END,
                             grabber_daily_limit = :limit,
                             timezone = :tz,
                             updated_at = now()
                         WHERE id = :id
                         """)
                 .param("enabled", enabled)
+                .param("enabledAt", enabledAtTs)
                 .param("limit", clamped)
                 .param("tz", tz)
                 .param("id", accountId)
@@ -152,8 +173,10 @@ public class VkGrabberQueueJdbc {
     }
 
     /**
-     * Enables safe-queue mode for an account and immediately bootstraps its sliding-window history
-     * and already-queued grabber VK wall deliveries under the per-account lock.
+     * Enables safe-queue mode for an account at {@code now}. Pre-existing deliveries created before
+     * {@code grabber_safe_queue_enabled_at} are left completely untouched (no reservation, no
+     * {@code next_attempt_at} shift, no freshness cancellation); only post-enable grabber VK wall
+     * deliveries enter the 180-300s queue.
      */
     @Transactional
     public BootstrapResult enableSafeQueueMode(
@@ -161,7 +184,7 @@ public class VkGrabberQueueJdbc {
         Objects.requireNonNull(accountId, "accountId");
         Instant clockNow = now == null ? Instant.now() : now;
         Random rng = random == null ? ThreadLocalRandom.current() : random;
-        updateAccountSettings(accountId, true, dailyLimit, timezone);
+        updateAccountSettings(accountId, true, dailyLimit, timezone, clockNow);
         Optional<AccountSettings> locked = lockAccount(accountId);
         if (locked.isEmpty() || !locked.get().enabled()) {
             return new BootstrapResult(0, 0);
@@ -221,72 +244,10 @@ public class VkGrabberQueueJdbc {
 
     private BootstrapResult bootstrapEnabledAccountLocked(AccountSettings settings, Instant clockNow, Random rng) {
         UUID accountId = settings.accountId();
-        Instant cutoff = clockNow.minus(VkGrabberQueueConfig.SLIDING_WINDOW);
+        Instant enabledAt = ensureEnabledAtLocked(settings, clockNow);
 
-        // 1. Seed 24h sliding-window history from succeeded grabber VK wall publications.
-        List<SucceededPubRow> succeeded = jdbc.sql(
-                        """
-                        SELECT p.id, p.run_at, COALESCE(p.published_at, p.run_at) AS sent_at,
-                               p.remote_post_id, p.created_at
-                        FROM publications p
-                        JOIN posts po ON po.id = p.post_id
-                        JOIN channels c ON c.id = p.channel_id
-                        WHERE c.social_account_id = :accountId
-                          AND p.network = 'vk'
-                          AND coalesce(po.content_kind, 'post') <> 'story'
-                          AND po.source_type IN ('grabber', 'rss')
-                          AND p.state = 'succeeded'
-                          AND COALESCE(p.published_at, p.run_at) > :cutoff
-                          AND NOT EXISTS (
-                              SELECT 1 FROM vk_grabber_slot_reservations r
-                              WHERE r.publication_id = p.id
-                                AND r.state = 'consumed'
-                          )
-                        ORDER BY COALESCE(p.published_at, p.run_at) ASC, p.id ASC
-                        """)
-                .param("accountId", accountId)
-                .param("cutoff", Timestamp.from(cutoff))
-                .query((rs, rowNum) -> new SucceededPubRow(
-                        rs.getObject("id", UUID.class),
-                        rs.getTimestamp("run_at").toInstant(),
-                        rs.getTimestamp("sent_at").toInstant(),
-                        rs.getString("remote_post_id"),
-                        rs.getTimestamp("created_at") == null
-                                ? clockNow
-                                : rs.getTimestamp("created_at").toInstant()))
-                .list();
-
-        int seeded = 0;
-        for (SucceededPubRow row : succeeded) {
-            int inserted = jdbc.sql(
-                            """
-                            INSERT INTO vk_grabber_slot_reservations (
-                                id, social_account_id, publication_id, publication_run_at,
-                                slot_at, plan_version, shift_reason, state,
-                                actual_sent_at, remote_post_id, queued_at,
-                                created_at, updated_at
-                            ) VALUES (
-                                :id, :accountId, :pubId, :pubRunAt,
-                                :sentAt, 1, 'bootstrap_history', 'consumed',
-                                :sentAt, :remotePostId, :queuedAt,
-                                :now, :now
-                            )
-                            """)
-                    .param("id", UuidV7.generate())
-                    .param("accountId", accountId)
-                    .param("pubId", row.id())
-                    .param("pubRunAt", Timestamp.from(row.runAt()))
-                    .param("sentAt", Timestamp.from(row.sentAt()))
-                    .param("remotePostId", row.remotePostId())
-                    .param("queuedAt", Timestamp.from(row.createdAt()))
-                    .param("now", Timestamp.from(clockNow))
-                    .update();
-            if (inserted > 0) {
-                seeded++;
-            }
-        }
-
-        // 2. Reserve already-queued grabber VK wall deliveries that lack an active reservation.
+        // Self-heal ONLY post-enable grabber VK wall deliveries (p.created_at >= enabledAt)
+        // that lack an active reservation. Pre-existing deliveries are never touched.
         List<UnreservedPubRow> unreserved = jdbc.sql(
                         """
                         SELECT p.id, p.run_at, p.post_id, p.created_at,
@@ -300,6 +261,7 @@ public class VkGrabberQueueJdbc {
                           AND po.source_type IN ('grabber', 'rss')
                           AND p.state IN ('pending', 'queued', 'failed_retryable')
                           AND p.remote_post_id IS NULL
+                          AND p.created_at >= :enabledAt
                           AND NOT EXISTS (
                               SELECT 1 FROM vk_grabber_slot_reservations r
                               WHERE r.publication_id = p.id
@@ -308,6 +270,7 @@ public class VkGrabberQueueJdbc {
                         ORDER BY COALESCE(p.next_attempt_at, p.run_at) ASC, p.id ASC
                         """)
                 .param("accountId", accountId)
+                .param("enabledAt", Timestamp.from(enabledAt))
                 .query((rs, rowNum) -> new UnreservedPubRow(
                         rs.getObject("id", UUID.class),
                         rs.getTimestamp("run_at").toInstant(),
@@ -319,17 +282,18 @@ public class VkGrabberQueueJdbc {
                 .list();
 
         if (unreserved.isEmpty()) {
-            return new BootstrapResult(seeded, 0);
+            return new BootstrapResult(0, 0);
         }
 
+        ZoneId zone = settings.zoneId();
         VkGrabberSlotPlanner.AccountHistory history =
-                loadAccountHistory(accountId, settings.publishPausedUntil(), clockNow);
+                loadAccountHistory(accountId, settings.publishPausedUntil(), zone, clockNow);
         List<VkGrabberSlotPlanner.SlotRequest> reqs = unreserved.stream()
                 .map(u -> new VkGrabberSlotPlanner.SlotRequest(
                         u.id(), u.runAt(), u.earliestAt().isAfter(clockNow) ? u.earliestAt() : clockNow))
                 .toList();
         List<VkGrabberSlotPlanner.PlannedSlot> planned =
-                VkGrabberSlotPlanner.planBatch(history, reqs, clockNow, settings.dailyLimit(), rng);
+                VkGrabberSlotPlanner.planBatch(history, reqs, clockNow, settings.dailyLimit(), zone, rng);
 
         Map<UUID, UnreservedPubRow> byPubId = new HashMap<>(unreserved.size());
         for (UnreservedPubRow u : unreserved) {
@@ -390,7 +354,7 @@ public class VkGrabberQueueJdbc {
                 reserved++;
             }
         }
-        return new BootstrapResult(seeded, reserved);
+        return new BootstrapResult(0, reserved);
     }
 
     /**
@@ -445,10 +409,12 @@ public class VkGrabberQueueJdbc {
             return new ReservationResult(true, List.of());
         }
 
+        ensureEnabledAtLocked(settings, clockNow);
+        ZoneId zone = settings.zoneId();
         VkGrabberSlotPlanner.AccountHistory history =
-                loadAccountHistory(accountId, settings.publishPausedUntil(), clockNow);
+                loadAccountHistory(accountId, settings.publishPausedUntil(), zone, clockNow);
         List<VkGrabberSlotPlanner.PlannedSlot> planned =
-                VkGrabberSlotPlanner.planBatch(history, toPlan, clockNow, settings.dailyLimit(), rng);
+                VkGrabberSlotPlanner.planBatch(history, toPlan, clockNow, settings.dailyLimit(), zone, rng);
 
         Instant expiresAt = clockNow.plus(ttl);
         List<VkGrabberSlotPlanner.PlannedSlot> persisted = new ArrayList<>(planned.size());
@@ -586,6 +552,14 @@ public class VkGrabberQueueJdbc {
             return SendPermit.defer(clockNow.plusSeconds(60), VkGrabberQueueConfig.REASON_UNKNOWN_OUTCOME);
         }
 
+        // 2b. Pre-existing grabber delivery created before safe-queue mode was enabled for this
+        //     account bypasses the 180-300s queue, freshness expiry, and daily cap (behaves like
+        //     mode OFF), while still counting toward the dual-window limit once published.
+        Instant enabledAt = ensureEnabledAtLocked(settings, clockNow);
+        if (resOpt.isEmpty() && pub.createdAt() != null && pub.createdAt().isBefore(enabledAt)) {
+            return SendPermit.bypassModeOff();
+        }
+
         // 3. Check grabber freshness expiry (per-rule TTL, default PT24H).
         Instant queuedAt = pub.createdAt() == null ? clockNow : pub.createdAt();
         Instant effectiveExpiresAt = resOpt.isPresent() && resOpt.get().expiresAt() != null
@@ -659,14 +633,16 @@ public class VkGrabberQueueJdbc {
         // 5b. No active reservation (pre-existing delivery, restored from waiting_permissions,
         //     or retry after recordSendRefused): plan a proper random-gap slot under the account
         //     lock instead of bypassing the 180-300s planner.
+        ZoneId zone = settings.zoneId();
         if (resOpt.isEmpty()) {
             VkGrabberSlotPlanner.AccountHistory history =
-                    loadAccountHistory(accountId, settings.publishPausedUntil(), clockNow);
+                    loadAccountHistory(accountId, settings.publishPausedUntil(), zone, clockNow);
             List<VkGrabberSlotPlanner.PlannedSlot> planned = VkGrabberSlotPlanner.planBatch(
                     history,
                     List.of(new VkGrabberSlotPlanner.SlotRequest(publicationId, publicationRunAt, clockNow)),
                     clockNow,
                     settings.dailyLimit(),
+                    zone,
                     rng);
             VkGrabberSlotPlanner.PlannedSlot slot = planned.getFirst();
             UUID newResId = UuidV7.generate();
@@ -737,11 +713,11 @@ public class VkGrabberQueueJdbc {
 
         // 6. Check hard 180s minimum gap since last actual send or unknown-outcome attempt.
         Instant lastActualOrUnknown = loadLastActualOrUnknown(accountId);
-        List<Instant> consumedWindow = loadConsumedWindowTimestamps(accountId, clockNow);
+        List<Instant> consumedWindow = loadConsumedWindowTimestamps(accountId, zone, clockNow);
         if (lastActualOrUnknown != null
                 && clockNow.isBefore(lastActualOrUnknown.plusSeconds(VkGrabberQueueConfig.MIN_GAP_SECONDS))) {
             Instant nextSlot = VkGrabberSlotPlanner.nextSlotAfterActual(
-                    lastActualOrUnknown, consumedWindow, settings.dailyLimit(), rng);
+                    lastActualOrUnknown, consumedWindow, settings.dailyLimit(), zone, rng);
             ReservationRow current = resOpt.get();
             shiftReservation(
                     current.id(),
@@ -758,10 +734,10 @@ public class VkGrabberQueueJdbc {
             return SendPermit.defer(resOpt.get().slotAt(), VkGrabberQueueConfig.REASON_WAITING_SLOT);
         }
 
-        // 8. Check sliding 24h cap (now - 24h, now].
-        if (consumedWindow.size() >= settings.dailyLimit()) {
-            Instant nextAvailable =
-                    VkGrabberSlotPlanner.satisfySlidingCap(consumedWindow, clockNow, settings.dailyLimit());
+        // 8. Check dual daily cap: sliding 24h (now - 24h, now] AND calendar day [00:00, 24:00) in account TZ.
+        Instant nextAvailable =
+                VkGrabberSlotPlanner.satisfyDualCap(consumedWindow, clockNow, settings.dailyLimit(), zone);
+        if (nextAvailable.isAfter(clockNow)) {
             if (lastActualOrUnknown != null) {
                 Instant minGapAt = lastActualOrUnknown.plusSeconds(VkGrabberQueueConfig.MIN_GAP_SECONDS);
                 if (nextAvailable.isBefore(minGapAt)) {
@@ -1073,11 +1049,13 @@ public class VkGrabberQueueJdbc {
                         JOIN publications p ON p.id = r.publication_id AND p.run_at = r.publication_run_at
                         JOIN posts po ON po.id = p.post_id
                         WHERE sa.grabber_safe_queue_enabled = true
+                          AND sa.grabber_safe_queue_enabled_at IS NOT NULL
+                          AND p.created_at >= sa.grabber_safe_queue_enabled_at
                           AND r.state = 'reserved'
                           AND r.expires_at IS NOT NULL
                           AND r.expires_at <= :now
                           AND po.source_type IN ('grabber', 'rss')
-                          AND p.state NOT IN ('succeeded', 'cancelled', 'failed_permanent', 'in_progress')
+                          AND p.state IN ('pending', 'queued', 'failed_retryable')
                         ORDER BY r.social_account_id ASC, r.id ASC
                         """)
                 .param("now", Timestamp.from(ts))
@@ -1105,6 +1083,7 @@ public class VkGrabberQueueJdbc {
                 FROM publications p
                 JOIN posts po ON po.id = p.post_id
                 JOIN channels c ON c.id = p.channel_id
+                JOIN social_accounts sa ON sa.id = c.social_account_id
                 LEFT JOIN automation_rules ar ON ar.id::text = po.source_ref->>'ruleId'
                 LEFT JOIN vk_grabber_slot_reservations r
                        ON r.publication_id = p.id
@@ -1116,7 +1095,10 @@ public class VkGrabberQueueJdbc {
                         ELSE NULL
                     END AS effective_expires_at
                 ) e
-                WHERE p.network = 'vk'
+                WHERE sa.grabber_safe_queue_enabled = true
+                  AND sa.grabber_safe_queue_enabled_at IS NOT NULL
+                  AND p.created_at >= sa.grabber_safe_queue_enabled_at
+                  AND p.network = 'vk'
                   AND coalesce(po.content_kind, 'post') <> 'story'
                   AND po.source_type IN ('grabber', 'rss')
                   AND p.state IN ('pending', 'queued', 'failed_retryable')
@@ -1188,11 +1170,15 @@ public class VkGrabberQueueJdbc {
                         FROM publications p
                         JOIN posts po ON po.id = p.post_id
                         JOIN channels c ON c.id = p.channel_id
+                        JOIN social_accounts sa ON sa.id = c.social_account_id
                         LEFT JOIN automation_rules ar ON ar.id::text = po.source_ref->>'ruleId'
                         LEFT JOIN vk_grabber_slot_reservations r
                                ON r.publication_id = p.id
                               AND r.state IN ('reserved', 'in_flight', 'unknown_outcome')
-                        WHERE p.network = 'vk'
+                        WHERE sa.grabber_safe_queue_enabled = true
+                          AND sa.grabber_safe_queue_enabled_at IS NOT NULL
+                          AND p.created_at >= sa.grabber_safe_queue_enabled_at
+                          AND p.network = 'vk'
                           AND coalesce(po.content_kind, 'post') <> 'story'
                           AND po.source_type IN ('grabber', 'rss')
                           AND p.state IN ('pending', 'queued', 'failed_retryable')
@@ -1420,13 +1406,15 @@ public class VkGrabberQueueJdbc {
         int extraGap = VkGrabberQueueConfig.MIN_GAP_SECONDS
                 + rng.nextInt(VkGrabberQueueConfig.MAX_GAP_SECONDS - VkGrabberQueueConfig.MIN_GAP_SECONDS + 1);
         Instant earliest = clockNow.plusSeconds(extraGap);
+        ZoneId zone = settings.zoneId();
         VkGrabberSlotPlanner.AccountHistory history =
-                loadAccountHistory(accountId, settings.publishPausedUntil(), clockNow);
+                loadAccountHistory(accountId, settings.publishPausedUntil(), zone, clockNow);
         VkGrabberSlotPlanner.PlannedSlot slot = VkGrabberSlotPlanner.planBatch(
                         history,
                         List.of(new VkGrabberSlotPlanner.SlotRequest(publicationId, publicationRunAt, earliest)),
                         clockNow,
                         settings.dailyLimit(),
+                        zone,
                         rng)
                 .getFirst();
 
@@ -1521,10 +1509,34 @@ public class VkGrabberQueueJdbc {
             return 0;
         }
         AccountSettings settings = locked.get();
+        Instant enabledAt = ensureEnabledAtLocked(settings, clockNow);
+
+        // Exclude pre-existing deliveries created before safe-queue mode was enabled for this account.
+        List<UUID> candidateIds =
+                deliveries.stream().map(DeliveryRef::publicationId).distinct().toList();
+        Set<UUID> eligibleIds = new HashSet<>(jdbc.sql(
+                        """
+                        SELECT id
+                        FROM publications
+                        WHERE id IN (:ids)
+                          AND created_at >= :enabledAt
+                        """)
+                .param("ids", candidateIds)
+                .param("enabledAt", Timestamp.from(enabledAt))
+                .query(UUID.class)
+                .list());
+        List<DeliveryRef> eligibleDeliveries = deliveries.stream()
+                .filter(d -> eligibleIds.contains(d.publicationId()))
+                .toList();
+        if (eligibleDeliveries.isEmpty()) {
+            return 0;
+        }
 
         // Capture stored queued_at / expires_at from existing reservations before releasing them.
-        List<UUID> pubIds =
-                deliveries.stream().map(DeliveryRef::publicationId).distinct().toList();
+        List<UUID> pubIds = eligibleDeliveries.stream()
+                .map(DeliveryRef::publicationId)
+                .distinct()
+                .toList();
         Map<UUID, QueuedExpiry> priorExpiries = new HashMap<>();
         jdbc.sql(
                         """
@@ -1568,16 +1580,17 @@ public class VkGrabberQueueJdbc {
                 .param("now", Timestamp.from(clockNow))
                 .update();
 
+        ZoneId zone = settings.zoneId();
         VkGrabberSlotPlanner.AccountHistory history =
-                loadAccountHistory(accountId, settings.publishPausedUntil(), clockNow);
-        List<VkGrabberSlotPlanner.SlotRequest> reqs = deliveries.stream()
+                loadAccountHistory(accountId, settings.publishPausedUntil(), zone, clockNow);
+        List<VkGrabberSlotPlanner.SlotRequest> reqs = eligibleDeliveries.stream()
                 .map(d -> new VkGrabberSlotPlanner.SlotRequest(
                         d.publicationId(),
                         d.publicationRunAt(),
                         d.earliestAt() != null && d.earliestAt().isAfter(baseEarliest) ? d.earliestAt() : baseEarliest))
                 .toList();
         List<VkGrabberSlotPlanner.PlannedSlot> planned =
-                VkGrabberSlotPlanner.planBatch(history, reqs, baseEarliest, settings.dailyLimit(), rng);
+                VkGrabberSlotPlanner.planBatch(history, reqs, baseEarliest, settings.dailyLimit(), zone, rng);
 
         int count = 0;
         for (VkGrabberSlotPlanner.PlannedSlot slot : planned) {
@@ -1751,7 +1764,8 @@ public class VkGrabberQueueJdbc {
     private Optional<AccountSettings> lockAccount(UUID accountId) {
         return jdbc.sql(
                         """
-                        SELECT id, grabber_safe_queue_enabled, grabber_daily_limit, timezone,
+                        SELECT id, grabber_safe_queue_enabled, grabber_safe_queue_enabled_at,
+                               grabber_daily_limit, timezone,
                                publish_paused_until, publish_pause_reason
                         FROM social_accounts
                         WHERE id = :id
@@ -1762,17 +1776,54 @@ public class VkGrabberQueueJdbc {
                 .optional();
     }
 
-    private VkGrabberSlotPlanner.AccountHistory loadAccountHistory(UUID accountId, Instant pausedUntil, Instant now) {
-        Instant cutoff = now.minus(VkGrabberQueueConfig.SLIDING_WINDOW);
+    private Instant ensureEnabledAtLocked(AccountSettings settings, Instant clockNow) {
+        if (settings.enabledAt() != null) {
+            return settings.enabledAt();
+        }
+        jdbc.sql(
+                        """
+                        UPDATE social_accounts
+                        SET grabber_safe_queue_enabled_at = :now,
+                            updated_at = now()
+                        WHERE id = :id AND grabber_safe_queue_enabled = true AND grabber_safe_queue_enabled_at IS NULL
+                        """)
+                .param("now", Timestamp.from(clockNow))
+                .param("id", settings.accountId())
+                .update();
+        return clockNow;
+    }
+
+    private static Instant dualWindowCutoff(Instant now, ZoneId zone) {
+        Instant slidingCutoff = now.minus(VkGrabberQueueConfig.SLIDING_WINDOW);
+        Instant dayStart = now.atZone(zone).toLocalDate().atStartOfDay(zone).toInstant();
+        return dayStart.isBefore(slidingCutoff) ? dayStart : slidingCutoff;
+    }
+
+    private VkGrabberSlotPlanner.AccountHistory loadAccountHistory(
+            UUID accountId, Instant pausedUntil, ZoneId zone, Instant now) {
+        Instant cutoff = dualWindowCutoff(now, zone);
         List<Instant> windowTimestamps = jdbc.sql(
                         """
-                        SELECT COALESCE(r.actual_sent_at, r.slot_at) AS ts
-                        FROM vk_grabber_slot_reservations r
-                        JOIN publications p ON p.id = r.publication_id AND p.run_at = r.publication_run_at
-                        WHERE r.social_account_id = :accountId
-                          AND r.state IN ('reserved', 'in_flight', 'consumed', 'unknown_outcome')
-                          AND p.state NOT IN ('cancelled', 'failed_permanent')
-                          AND COALESCE(r.actual_sent_at, r.slot_at) > :cutoff
+                        SELECT ts
+                        FROM (
+                            SELECT COALESCE(p.published_at, p.run_at) AS ts
+                            FROM publications p
+                            JOIN channels c ON c.id = p.channel_id
+                            JOIN posts po ON po.id = p.post_id
+                            WHERE c.social_account_id = :accountId
+                              AND p.network = 'vk'
+                              AND p.state = 'succeeded'
+                              AND COALESCE(p.published_at, p.run_at) >= :cutoff
+                              AND coalesce(po.content_kind, 'post') <> 'story'
+                            UNION ALL
+                            SELECT COALESCE(r.actual_sent_at, r.slot_at) AS ts
+                            FROM vk_grabber_slot_reservations r
+                            JOIN publications p ON p.id = r.publication_id AND p.run_at = r.publication_run_at
+                            WHERE r.social_account_id = :accountId
+                              AND r.state IN ('reserved', 'in_flight', 'consumed', 'unknown_outcome')
+                              AND p.state NOT IN ('succeeded', 'cancelled', 'failed_permanent')
+                              AND COALESCE(r.actual_sent_at, r.slot_at) >= :cutoff
+                        ) w
                         ORDER BY ts ASC
                         """)
                 .param("accountId", accountId)
@@ -1821,17 +1872,30 @@ public class VkGrabberQueueJdbc {
                 .orElse(null);
     }
 
-    private List<Instant> loadConsumedWindowTimestamps(UUID accountId, Instant now) {
-        Instant cutoff = now.minus(VkGrabberQueueConfig.SLIDING_WINDOW);
+    private List<Instant> loadConsumedWindowTimestamps(UUID accountId, ZoneId zone, Instant now) {
+        Instant cutoff = dualWindowCutoff(now, zone);
         return jdbc.sql(
                         """
-                        SELECT COALESCE(r.actual_sent_at, r.updated_at) AS ts
-                        FROM vk_grabber_slot_reservations r
-                        JOIN publications p ON p.id = r.publication_id AND p.run_at = r.publication_run_at
-                        WHERE r.social_account_id = :accountId
-                          AND r.state IN ('consumed', 'unknown_outcome')
-                          AND p.state NOT IN ('cancelled', 'failed_permanent')
-                          AND COALESCE(r.actual_sent_at, r.updated_at) > :cutoff
+                        SELECT ts
+                        FROM (
+                            SELECT COALESCE(p.published_at, p.run_at) AS ts
+                            FROM publications p
+                            JOIN channels c ON c.id = p.channel_id
+                            JOIN posts po ON po.id = p.post_id
+                            WHERE c.social_account_id = :accountId
+                              AND p.network = 'vk'
+                              AND p.state = 'succeeded'
+                              AND COALESCE(p.published_at, p.run_at) >= :cutoff
+                              AND coalesce(po.content_kind, 'post') <> 'story'
+                            UNION ALL
+                            SELECT COALESCE(r.actual_sent_at, r.updated_at) AS ts
+                            FROM vk_grabber_slot_reservations r
+                            JOIN publications p ON p.id = r.publication_id AND p.run_at = r.publication_run_at
+                            WHERE r.social_account_id = :accountId
+                              AND r.state IN ('consumed', 'unknown_outcome')
+                              AND p.state NOT IN ('succeeded', 'cancelled', 'failed_permanent')
+                              AND COALESCE(r.actual_sent_at, r.updated_at) >= :cutoff
+                        ) w
                         ORDER BY ts ASC
                         """)
                 .param("accountId", accountId)
@@ -1926,10 +1990,12 @@ public class VkGrabberQueueJdbc {
     }
 
     private static AccountSettings mapSettings(java.sql.ResultSet rs) throws java.sql.SQLException {
+        Timestamp enabledAt = rs.getTimestamp("grabber_safe_queue_enabled_at");
         Timestamp paused = rs.getTimestamp("publish_paused_until");
         return new AccountSettings(
                 rs.getObject("id", UUID.class),
                 rs.getBoolean("grabber_safe_queue_enabled"),
+                enabledAt == null ? null : enabledAt.toInstant(),
                 rs.getInt("grabber_daily_limit"),
                 rs.getString("timezone"),
                 paused == null ? null : paused.toInstant(),
@@ -1955,8 +2021,6 @@ public class VkGrabberQueueJdbc {
             Instant pubCreatedAt,
             String ruleFreshnessTtl,
             Long ruleFreshnessHours) {}
-
-    private record SucceededPubRow(UUID id, Instant runAt, Instant sentAt, String remotePostId, Instant createdAt) {}
 
     private record UnreservedPubRow(UUID id, Instant runAt, UUID postId, Instant createdAt, Instant earliestAt) {}
 
