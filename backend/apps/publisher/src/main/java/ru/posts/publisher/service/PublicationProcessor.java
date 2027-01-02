@@ -315,6 +315,7 @@ public class PublicationProcessor {
             transactionTemplate.executeWithoutResult(status -> remotePostRegistryJdbc.insertIntent(
                     claim.channelId(), claim.idempotencyKey(), intentFingerprint, intentExpires));
 
+            boolean legacyBypass = false;
             if (safeQueueEnabled) {
                 Instant guardNow = clock.instant();
                 VkGrabberQueueJdbc.SendPermit permit = vkGrabberQueueJdbc.tryAcquireSendPermit(
@@ -328,7 +329,10 @@ public class PublicationProcessor {
                         safeQueueRandom);
                 switch (permit.outcome()) {
                     case BYPASS_MODE_OFF -> {
-                        // Mode OFF: identical to legacy behaviour.
+                        // Pre-existing grabber delivery (created before the account enabled the
+                        // mode): identical to legacy behaviour, including the VK account limiter
+                        // and VK native postponed publish_date.
+                        legacyBypass = true;
                     }
                     case STALE -> {
                         transactionTemplate.executeWithoutResult(
@@ -356,7 +360,16 @@ public class PublicationProcessor {
                 }
             }
 
-            if (safeQueueEnabled) {
+            if (legacyBypass && "vk".equals(claim.network())) {
+                String accountKey = channelAccessResolver.rateLimitKey(claim.channelId());
+                RateLimitDecision pace = vkAccountPublishLimiter.tryAcquire(accountKey);
+                if (!pace.allowed()) {
+                    deferLimiter(claim, pace.waitTime(), "rate_limited", "waiting for VK account publish slot");
+                    return true;
+                }
+            }
+
+            if (safeQueueEnabled && !legacyBypass) {
                 content = stripVkPublishDate(content);
             }
 
@@ -400,7 +413,9 @@ public class PublicationProcessor {
                             ctx,
                             false,
                             lostScopes);
-                    content = safeQueueEnabled ? stripVkPublishDate(enriched.content()) : enriched.content();
+                    content = safeQueueEnabled && !legacyBypass
+                            ? stripVkPublishDate(enriched.content())
+                            : enriched.content();
                     fingerprint = contentFingerprint(claim, content);
                     result = invokeSocial(ctx, content, claim);
                 } else {
