@@ -335,13 +335,13 @@ class VkGrabberQueuePr2IntegrationTest {
         // Post-enable grabber delivery created at/after enabledAt IS reserved by bootstrap and respects
         // the cap=2 already consumed by doneManual + doneGrabber!
         PubRef postEnable = seedPublication(seed, "grabber", now, now.plusSeconds(1));
-        var second = queueJdbc.bootstrapAllEnabledAccounts(now.plusSeconds(1), new Random(3L));
+        var second = queueJdbc.bootstrapEnabledAccount(seed.accountId(), now.plusSeconds(1), new Random(3L));
         assertThat(second.reservedDeliveries()).isEqualTo(1);
         Instant postSlot = slotAt(postEnable.id());
         assertThat(postSlot).isAfterOrEqualTo(now.minus(Duration.ofHours(3)).plus(Duration.ofHours(24)));
 
         // Idempotent second bootstrap does nothing
-        var third = queueJdbc.bootstrapAllEnabledAccounts(now.plusSeconds(2), new Random(3L));
+        var third = queueJdbc.bootstrapEnabledAccount(seed.accountId(), now.plusSeconds(2), new Random(3L));
         assertThat(third.reservedDeliveries()).isEqualTo(0);
     }
 
@@ -844,7 +844,9 @@ class VkGrabberQueuePr2IntegrationTest {
         assertThat(resB.planned()).hasSize(1);
         assertThat(resB.planned().getFirst().slotAt()).isEqualTo(afterMidnightSamara);
 
-        // Move accA limit to 6 -> gA2 gets immediate slot even with 5 wall + 1 story + 1 TG!
+        // Release gA's future reservation and raise accA limit to 6 -> gA2 gets immediate slot
+        // even with 5 succeeded VK wall posts + 1 VK story + 1 TG post (proving story & TG excluded)!
+        queueJdbc.cancelReservation(gA.id(), gA.runAt(), afterMidnightSamara, false);
         queueJdbc.updateAccountSettings(accA.accountId(), true, 6, "Europe/Samara");
         PubRef gA2 = seedPublication(accA, "grabber", afterMidnightSamara, afterMidnightSamara);
         var permitA2 = queueJdbc.tryAcquireSendPermit(
